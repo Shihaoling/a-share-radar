@@ -29,6 +29,8 @@ class Client:
         self.minute_inputs={}
         self.next_batch=0
         self.batch_failures=0
+        self.network_outage=False
+        self.next_probe=0
 
     def close(self):
         if self.connection is not None:
@@ -68,10 +70,20 @@ class Client:
             if timer.monotonic()<self.cooldown:
                 raise
             print("mobile cash deferred",type(exc).__name__,flush=True)
-            data=flow.request(url)
+            data=self.standard(url)
             if url==flow.SNAPSHOT:
                 self.exchanges=data
             return data
+
+    def standard(self,url):
+        try:
+            return flow.request(url)
+        except OSError as exc:
+            if getattr(exc,"code",None) in (401,403,429):
+                delay=(getattr(exc,"headers",None) or {}).get("Retry-After","")
+                wait=int(delay) if delay.isdecimal() and len(delay)<8 else 0
+                self.cooldown=timer.monotonic()+max(4*3600,wait)
+            raise
 
     def read(self,url):
         if url not in index_orders.RESOURCES and url not in repairs.URLS.values():
@@ -129,19 +141,70 @@ class Client:
             raise OSError("minute source unavailable")
         return self.minute_inputs[url]
 
-    def freshen(self,now):
-        if self.exchanges is not None or timer.monotonic()<max(self.cooldown,self.next_batch):
+    def delayed_directory(self,now):
+        """Reuse the live session only after a network disconnect on a prior slot."""
+        original=self.index_inputs.get(h5.QUOTES)
+        if not original:
+            return
+        # Give a delayed table one more quote tick, without delaying the
+        # original publication or shifting a stamp to a different minute.
+        target=now.replace(second=12,microsecond=0)
+        delay=(target-flow.shanghai_now()).total_seconds()
+        if delay>12 or delay<-2:
+            return
+        if delay>0:
+            timer.sleep(delay)
+        if not 0<=(flow.shanghai_now()-target).total_seconds()<3 or timer.monotonic()<self.cooldown:
             return
         try:
-            if index_orders.freshen(self.index_inputs,now,flow.request):
+            return self.read(h5.QUOTES)
+        finally:
+            # read() updates the normal response cache even when it fails.
+            # Only freshen() may merge individually verified, missing legs.
+            self.index_inputs[h5.QUOTES]=original
+
+    def freshen(self,now,observed=None):
+        tick=timer.monotonic()
+        if self.exchanges is not None or tick<max(self.cooldown,self.next_probe):
+            return
+        delayed=tick<self.next_batch
+        if delayed and not self.network_outage:
+            return
+
+        def probe(url):
+            # The intervening daily/minute requests may already have used
+            # this slot. A new sample cannot repair a missed boundary then.
+            elapsed=(flow.shanghai_now()-now.replace(second=0,microsecond=0)).total_seconds()
+            if not 0<=elapsed<15:
+                return
+            self.next_probe=timer.monotonic()+45
+            return self.delayed_directory(now) if delayed else self.standard(url)
+
+        try:
+            count=index_orders.freshen(self.index_inputs,now,probe,observed=observed,clock=flow.shanghai_now)
+            if count and not delayed:
                 self.batch_failures=0
-                self.next_batch=timer.monotonic()+45
+                self.network_outage=False
+            if count:
+                print("order boundary recovered","directory" if delayed else "batch",count,flush=True)
+            return count
         except repairs.ERRORS as exc:
-            self.batch_failures+=1
-            self.next_batch=timer.monotonic()+min(600,60*2**min(self.batch_failures-1,4))
-            if getattr(exc,"code",None) in (401,403,429):
-                self.cooldown=timer.monotonic()+4*3600
+            if delayed:
+                self.next_probe=timer.monotonic()+120
+            else:
+                self.batch_failures+=1
+                self.network_outage=(isinstance(exc,(OSError,HTTPException,EOFError))
+                                     and not getattr(exc,"code",None))
+                floor=180 if self.network_outage else 60
+                self.next_batch=timer.monotonic()+min(600,max(floor,60*2**min(self.batch_failures-1,4)))
             print("order snapshot batch deferred",type(exc).__name__,flush=True)
+
+    def publish_indices(self,now,*,output=flow.OUT,live_root=LIVE):
+        first=index_orders.collect(now,self.read,self.index_inputs,output,
+                                   live_root=live_root,exchanges=self.exchanges)
+        if first is not None and self.freshen(now,first):
+            index_orders.collect(now,self.read,self.index_inputs,output,
+                                 live_root=live_root,exchanges=self.exchanges)
 
 
 def close_pending(now,output=flow.OUT):
@@ -188,9 +251,7 @@ def run():
             client.start_slot()
             flow.collect(now,fetch=client,live_root=LIVE)
             try:
-                client.freshen(now)
-                index_orders.collect(now,client.read,client.index_inputs,
-                                     live_root=LIVE,exchanges=client.exchanges)
+                client.publish_indices(now)
             except Exception as exc:
                 # A bad directory or disk error must not stop aggregate quotes.
                 print("index orders deferred",type(exc).__name__,flush=True)

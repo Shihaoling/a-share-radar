@@ -1,12 +1,14 @@
 """Production source contracts for the mainland index sub-chart."""
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
+from http.client import RemoteDisconnected
 import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/"deploy/tencent-preview")]
@@ -14,6 +16,7 @@ import index_orders as io
 import order_h5 as h5
 import index_order_minutes as repair
 import order_push as push
+import order_session as session
 
 DAY="2026-12-24"
 SYMBOL="sh000300"
@@ -47,6 +50,111 @@ def snapshot(key,t):
 
 
 class IndexOrders(unittest.TestCase):
+    def test_disconnected_batch_rechecks_only_next_missing_boundary_after_publishing(self):
+        client=session.Client()
+        clock=[when("10:05:06")]
+        def advance(seconds):
+            clock[0]+=timedelta(seconds=seconds)
+        with (TemporaryDirectory() as folder,
+              patch.object(session.timer,"monotonic",side_effect=lambda:clock[0].timestamp()),
+              patch.object(session.timer,"sleep",side_effect=advance) as wait,
+              patch.object(session.flow,"shanghai_now",side_effect=lambda value=None:value or clock[0]),
+              patch.object(session.flow,"request",side_effect=RemoteDisconnected()) as batch):
+            out=Path(folder)
+            def last(key):
+                return json.loads((out/f"index-orders-{key}.json").read_bytes())["samples"][-1][0]
+            def delayed(url):
+                self.assertEqual(url,h5.QUOTES)
+                self.assertEqual(clock[0],when("10:06:12"))
+                self.assertEqual(last("sh000001"),"10:06:03")
+                self.assertEqual(last("sh000300"),"10:05:33")
+                data=directory("10:06:09")
+                client.index_inputs[url]=data
+                return data
+            client.index_inputs[h5.QUOTES]=directory("10:04:33")
+            with patch.object(client,"read",side_effect=delayed) as recheck:
+                client.publish_indices(clock[0],output=out,live_root=None)
+                batch.assert_called_once_with(io.SIX_QUOTES)
+                recheck.assert_not_called()
+                # No extra half-minute probe or extra request with all six current.
+                for t in ("10:05:36","10:06:06"):
+                    clock[0]=when(t)
+                    client.index_inputs[h5.QUOTES]=directory(t)
+                    client.freshen(clock[0])
+                recheck.assert_not_called()
+                prior=directory("10:05:33")
+                prior["diff"][:2]=directory("10:06:03")["diff"][:2]
+                client.index_inputs[h5.QUOTES]=prior
+                client.publish_indices(clock[0],output=out,live_root=None)
+                for i,k in enumerate(io.INDICES):
+                    self.assertEqual(last(k),"10:06:03" if i<2 else "10:06:09")
+                client.freshen(clock[0])
+                recheck.assert_called_once_with(h5.QUOTES)
+                wait.assert_called_once_with(6)
+                self.assertEqual(batch.call_count,1)
+
+    def test_failed_recheck_preserves_first_directory_and_respects_retry_window(self):
+        client=session.Client()
+        original=directory("10:04:33")
+        client.index_inputs[h5.QUOTES]=original
+        client.network_outage=True
+        client.next_batch=float('inf')
+        def failed(url):
+            client.index_inputs[url]=None
+            raise OSError("transport interrupted")
+        with (patch.object(client,"read",side_effect=failed) as probe,
+              patch.object(session.flow,"shanghai_now",return_value=when("10:05:12")),
+              patch.object(session.timer,"monotonic",return_value=100)):
+            client.freshen(when("10:05:06"))
+            self.assertIs(client.index_inputs[h5.QUOTES],original)
+            self.assertGreaterEqual(client.next_probe,220)
+            client.freshen(when("10:05:06"))
+            probe.assert_called_once_with(h5.QUOTES)
+
+    def test_no_delayed_read_when_throttled_late_or_first_read_failed(self):
+        client=session.Client()
+        client.index_inputs[h5.QUOTES]=directory("10:04:33")
+        error=HTTPError(io.SIX_QUOTES,429,"rate limited",{"Retry-After":"20000"},None)
+        with (patch.object(session.flow,"request",side_effect=error) as batch,
+              patch.object(client,"read") as probe,
+              patch.object(session.timer,"monotonic",return_value=100),
+              patch.object(session.flow,"shanghai_now",return_value=when("10:05:06")) as wall,
+              patch.object(session.timer,"sleep") as wait):
+            client.freshen(when("10:05:06"))
+            self.assertEqual(client.cooldown,20100)
+            self.assertFalse(client.network_outage)
+            wall.return_value=when("10:06:06")
+            client.freshen(when("10:06:06"))
+            batch.assert_called_once()
+            client.network_outage=True
+            client.next_batch=1000
+            client.next_probe=0
+            client.freshen(when("10:06:06"))
+            client.cooldown=0
+            with patch.object(session.flow,"shanghai_now",return_value=when("10:06:16")):
+                client.freshen(when("10:06:06"))
+                self.assertEqual(client.next_probe,0)
+            client.next_probe=0
+            client.index_inputs[h5.QUOTES]=None
+            wall.return_value=when("10:07:06")
+            client.freshen(when("10:07:06"))
+            wait.assert_not_called()
+            probe.assert_not_called()
+
+    def test_recheck_rejects_counter_rollbacks_and_wrong_minute_even_with_valid_totals(self):
+        primary=directory("10:04:33")
+        recovered=directory("10:05:09")
+        for field in ("f64","f65"):
+            recovered["diff"][0][field]-=1
+        recovered["diff"][1]["f124"]=int(when("10:05:16").timestamp())
+        recovered["diff"][2]["f124"]=int(when("10:04:56").timestamp())
+        recovered["diff"][3]["f124"]=int(when("10:05:09","2026-12-23").timestamp())
+        seen={h5.QUOTES:primary}
+        n=io.freshen(seen,when("10:05:06"),lambda _:recovered,clock=lambda:when("10:05:12"))
+        self.assertEqual(n,2)
+        for i,value in enumerate(io.observations(seen[h5.QUOTES],when("10:05:12")).values()):
+            self.assertEqual(value[1][0],"10:04:33" if i<4 else "10:05:09")
+
     def test_batched_fallback_only_replaces_stale_verified_boundaries(self):
         now=when("10:05:06")
         primary=directory("10:04:33")

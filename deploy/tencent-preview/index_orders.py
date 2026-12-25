@@ -85,25 +85,33 @@ def supplement(observed, now, live_root, exchanges):
                 observed[key] = point
 
 
-def freshen(seen,now,read):
+def freshen(seen,now,read,*,observed=None,clock=None):
     """At a stale whole-minute boundary try ONE batch, never six polls."""
     if (now.second>=20 or not (time(9,30)<=now.time()<time(11,31)
                                or time(13)<=now.time()<time(15,1))):
         return
     old=seen.get(h5.QUOTES) or {}
-    observed=observations(old,now)
+    # The first publication also includes validated live exchange pushes.
+    # Do not spend a recovery read replacing one of those observations.
+    observed=observations(old,now) if observed is None else observed
+    boundary=now.replace(second=0,microsecond=0).timestamp()
     stale={k for k in INDICES if k not in observed or
-           (now-datetime.fromisoformat(observed[k][0])).total_seconds()>15}
+           abs(boundary-datetime.fromisoformat(observed[k][0]).timestamp())>15}
     if not stale:
         return
     incoming=read(SIX_QUOTES)
-    points=observations(incoming,now)
+    if not incoming:
+        return
+    received=clock() if clock else now
+    points=observations(incoming,received)
     rows={(r.get("f13"),r.get("f12")):r for r in incoming.get("diff",[]) if isinstance(r,dict)}
     backup={}
     for key in stale & points.keys():
         stamp=points[key][0]
-        if (-6<=(now-datetime.fromisoformat(stamp)).total_seconds()<=15
-                and (key not in observed or stamp>observed[key][0])):
+        at=datetime.fromisoformat(stamp)
+        if (-6<=(received-at).total_seconds()<=15 and abs(at.timestamp()-boundary)<=15
+                and (key not in observed or (stamp>observed[key][0] and
+                     all(v>=u for u,v in zip(observed[key][1][1:],points[key][1][1:]))))):
             backup[key]=rows[INDICES[key][:2]]
     if not backup:
         return
@@ -257,3 +265,4 @@ def collect(now, read, seen, output=flow.OUT, *, live_root=None, exchanges=None)
         except (OSError,ValueError,TypeError,KeyError,IndexError):
             print("index publication deferred",key,flush=True)
     print("index orders",day,len(observed),"of",len(INDICES),"new samples",advanced,flush=True)
+    return observed
