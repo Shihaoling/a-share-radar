@@ -4,9 +4,11 @@ from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
+import signal
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -313,6 +315,76 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT SUM(attempts) FROM minute_recovery_tasks").fetchone(), (0,))
         self.assertEqual(recovery.meta(self.db, "next_request"), "")
 
+    def test_busy_archive_cannot_make_open_hours_or_fresh_deferrals_block(self):
+        gate = self.path / "shared.lock"
+        with (gate.open("a") as held, gate.open("a") as probe,
+              patch.object(signal, "setitimer") as alarm):
+            recovery.fcntl.flock(held, recovery.fcntl.LOCK_EX)
+            for minute, borrow in (("09:28", True), ("10:09", True), ("12:00", True),
+                                   ("15:04", True), ("19:03", False), ("23:59", True)):
+                with self.assertRaises(recovery._Failure) as failure:
+                    recovery.take_recovery_slot(probe, borrow, self.at(minute))
+                self.assertEqual(failure.exception.code, "relay_busy")
+            with (patch.object(signal, "getitimer", return_value=(1.5, 0)),
+                  self.assertRaises(recovery._Failure)):
+                recovery.take_recovery_slot(probe, True, self.at("19:09"))
+            alarm.assert_not_called()
+
+    def test_evening_wait_times_out_without_spending_an_attempt_or_losing_priority(self):
+        gate = self.path / "shared-gate.json"
+        previous = signal.getsignal(signal.SIGALRM)
+        self.now = self.at("19:03")
+        with (patch.dict(os.environ, {"RADAR_SERVICE_GATE_FILE": str(gate)}),
+              patch.object(recovery, "shanghai_now", side_effect=lambda: self.now),
+              patch.object(recovery, "EVENING_LOCK_WAIT", .04),
+              gate.with_suffix(".lock").open("a") as held):
+            recovery.fcntl.flock(held, recovery.fcntl.LOCK_EX)
+            for minute in ("19:03", "19:08"):
+                self.now = self.at(minute)
+                result = self.cycle(lambda borrow: recovery.low_priority_client("test", borrow))
+                self.assertEqual(result["status"], "waiting")
+        self.assertEqual(float(recovery.meta(self.db, "busy_since")), self.at("19:03").timestamp())
+        self.assertEqual(recovery.meta(self.db, "next_request"), "")
+        self.assertEqual(self.db.execute("SELECT SUM(attempts) FROM minute_recovery_tasks").fetchone(), (0,))
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0, 0))
+        self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
+
+    def test_evening_wait_rechecks_cooldown_and_releases_lock_before_download(self):
+        gate = self.path / "shared-gate.json"
+        lock_path = gate.with_suffix(".lock")
+        previous = signal.getsignal(signal.SIGALRM)
+        real_timer = signal.setitimer
+        with (patch.dict(os.environ, {"RADAR_SERVICE_GATE_FILE": str(gate)}),
+              patch.object(recovery, "shanghai_now", return_value=self.at("20:10")),
+              lock_path.open("a") as held, lock_path.open("a") as other):
+            def arm(which, seconds):
+                value = real_timer(which, seconds)
+                if seconds:
+                    release.start()
+                return value
+
+            for cooldown in (30, 0):
+                recovery.fcntl.flock(held, recovery.fcntl.LOCK_EX)
+                release = threading.Timer(.025, recovery.fcntl.flock, (held, recovery.fcntl.LOCK_UN))
+                with (patch.object(signal, "setitimer", side_effect=arm),
+                      patch.object(recovery, "gate_state", return_value=(cooldown, 0, "rate_limited"))):
+                    if cooldown:
+                        with self.assertRaises(recovery._Failure) as failure:
+                            with recovery.low_priority_client("test", True):
+                                self.fail("cooldown was ignored")
+                        self.assertEqual(failure.exception.code, "rate_limited")
+                        self.assertTrue(failure.exception.deferred)
+                    else:
+                        with recovery.low_priority_client("test", True) as client:
+                            with self.assertRaises(BlockingIOError):
+                                recovery.fcntl.flock(other, recovery.fcntl.LOCK_EX | recovery.fcntl.LOCK_NB)
+                            client.reserve(recovery.API, {"primary": True})
+                            recovery.fcntl.flock(other, recovery.fcntl.LOCK_EX | recovery.fcntl.LOCK_NB)
+                            self.assertEqual(json.loads(gate.read_text())["last_api"], recovery.API)
+                release.join()
+                self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0, 0))
+                self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
+
     def test_five_second_live_traffic_yields_one_bounded_slot_after_persistent_deferrals(self):
         from pipeline import data_service, stock_api
 
@@ -328,7 +400,7 @@ class RecoveryTests(unittest.TestCase):
               patch.object(recovery.time, "time", side_effect=lambda: self.now.timestamp()),
               patch.object(recovery.time, "monotonic", side_effect=lambda: self.now.timestamp()),
               patch.object(recovery.time, "sleep", side_effect=advance),
-              patch.object(recovery, "_Client") as client):
+              patch.object(recovery, "IndexMinuteClient") as client):
             client.return_value.request.side_effect = admit
             client.return_value.last = None
             for tick in range(6):

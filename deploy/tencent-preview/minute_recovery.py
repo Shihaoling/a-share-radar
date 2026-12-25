@@ -6,7 +6,9 @@ import json
 import math
 import os
 from pathlib import Path
+import signal
 import sqlite3
+import threading
 import time
 from typing import NamedTuple
 
@@ -23,6 +25,7 @@ from recovery_priority import GapLedger, due_stamp
 
 API = "idx_mins"
 HEADLINE_REVISIT = 15 * 60
+EVENING_LOCK_WAIT = 18  # leave the 11 s request budget and cleanup inside the 40 s service
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS minute_recovery (
     id TEXT NOT NULL, minute TEXT NOT NULL, source_stamp TEXT NOT NULL,
@@ -222,16 +225,54 @@ def next_task(db, now, ledger=None, *, opening_checks=False):
     return task
 
 
+def take_recovery_slot(lock, borrow_slot, now):
+    """Join a busy archive queue only after five minutes of evening deferrals."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    except BlockingIOError:
+        pass
+    # The standalone timer runs on the main thread. Never replace a caller's
+    # own deadline, or let an archive block a live, lunch or pre-open tick.
+    if (not borrow_slot or not (15, 5) <= (now.hour, now.minute) < (23, 59)
+            or is_trading_day(now.date()) is not True
+            or threading.current_thread() is not threading.main_thread()
+            or any(signal.getitimer(signal.ITIMER_REAL))):
+        raise _Failure("relay_busy", deferred=True)
+
+    def expired(signum, frame):
+        raise _Failure("relay_busy", deferred=True)
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, EVENING_LOCK_WAIT)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+class IndexMinuteClient(_Client):
+    def __init__(self, token, lock):
+        super().__init__(token, {"max_requests": 1, "timeout_seconds": 4, "budget_seconds": 11,
+                                 "min_interval_seconds": 6}, shanghai_now())
+        self.lock = lock
+
+    def reserve(self, api, options):
+        ticket = super().reserve(api, options)
+        # The shared gate now owns the start timestamp. Other workers may
+        # queue while we download, still subject to the same gap and quotas.
+        fcntl.flock(self.lock, fcntl.LOCK_UN)
+        return ticket
+
+
 @contextmanager
 def low_priority_client(token, borrow_slot):
     if not token or not credential_matches(token):
         raise _Failure("credential_mismatch", 3600, deferred=True)
     gate = Path(os.environ["RADAR_SERVICE_GATE_FILE"])
     with gate.with_suffix(".lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise _Failure("relay_busy", deferred=True) from None
+        take_recovery_slot(lock, borrow_slot, shanghai_now())
         cooldown, gap, reason = gate_state(API)
         if cooldown:
             raise _Failure(reason, math.ceil(cooldown), deferred=True)
@@ -239,8 +280,7 @@ def low_priority_client(token, borrow_slot):
         # Briefly hold a free slot after sustained deferrals to let the gap expire.
         if gap > (6 if borrow_slot else 1.5):
             raise _Failure("relay_busy", deferred=True)
-        yield _Client(token, {"max_requests": 1, "timeout_seconds": 4, "budget_seconds": 11,
-                              "min_interval_seconds": 6}, shanghai_now())
+        yield IndexMinuteClient(token, lock)
 
 
 def store_points(db, task, rows, received):
