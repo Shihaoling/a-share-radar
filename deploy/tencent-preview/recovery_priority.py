@@ -6,8 +6,10 @@ gaps they still see, resolve the ones they repaired, and take the highest scorin
 work in the next scheduled window. Lower-priority backfill windows step aside
 while a recently observed quote gap remains open.
 """
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time as day_time
+import json
 from pathlib import Path
 import time as clock
 
@@ -106,12 +108,26 @@ def chunks(items, size=400):
         yield items[start:start + size]
 
 
+_bounded_writes = ContextVar("bounded_recovery_writes", default=False)
+
+
+@contextmanager
+def bounded_writes():
+    """Don't spend a scheduled market sweep waiting on the independent ledger."""
+    token = _bounded_writes.set(True)
+    try:
+        yield
+    finally:
+        _bounded_writes.reset(token)
+
+
 def _write(path, task):
-    with closing(collector_connect(path)) as db:
+    short = _bounded_writes.get()
+    with closing(collector_connect(path, **({"timeout": .35} if short else {}))) as db:
         def run():
             with db:
                 return task(db)
-        return retry_locked(run, attempts=4, base=0.4)
+        return retry_locked(run, attempts=3 if short else 4, base=.12 if short else .4)
 
 
 def _read(path, task):
@@ -128,11 +144,14 @@ class GapLedger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         _write(self.path, lambda db: db.executescript(SCHEMA))
 
-    def observe(self, kind, gaps, now=None):
+    def observe(self, kind, gaps, now=None, *, refresh=True):
         """Register gaps still missing; the first sighting fixes their age.
 
         ``gaps`` accepts plain keys (first seen now) or ``(key, missing_since)``
         pairs. A previously resolved gap that reappears starts a new lifetime.
+        A read from the local cache may discover a new or reopened gap, but
+        it cannot confirm that an existing gap is still missing upstream.
+        Pass refresh=False for such replays to preserve the priority clock.
         """
         seen = epoch(now)
         rows = []
@@ -143,14 +162,15 @@ class GapLedger:
             return 0
 
         def task(db):
-            db.executemany("""UPDATE recovery_gaps SET missing_since=?,last_seen=?,resolved_at=NULL
+            db.executemany("""UPDATE recovery_gaps SET missing_since=?,last_seen=?,resolved_at=NULL,attempts=0
                               WHERE kind=? AND gap_key=? AND resolved_at IS NOT NULL""",
                            ((since, seen, kind, key) for kind, key, since, seen in rows))
             db.executemany("""INSERT OR IGNORE INTO recovery_gaps
                               (kind,gap_key,missing_since,last_seen) VALUES(?,?,?,?)""", rows)
-            db.executemany("""UPDATE recovery_gaps SET last_seen=?
-                              WHERE kind=? AND gap_key=? AND resolved_at IS NULL""",
-                           ((seen, kind, key) for kind, key, _since, seen in rows))
+            if refresh:
+                db.executemany("""UPDATE recovery_gaps SET last_seen=?
+                                  WHERE kind=? AND gap_key=? AND resolved_at IS NULL""",
+                               ((seen, kind, key) for kind, key, _since, seen in rows))
             return len(rows)
 
         return _write(self.path, task)
@@ -168,7 +188,53 @@ class GapLedger:
 
         return _write(self.path, task)
 
-    def rank(self, kind, keys, now=None):
+    def resolve_observed(self, kind, read_receipts):
+        """Acknowledge only the observation that produced each durable receipt.
+
+        Read the committed receipts after taking the ledger writer lock. Even
+        another observation in the same second must either be visible to this
+        local read or acquire the ledger writer afterwards and reopen the key.
+        The caller retains the receipts on contention.
+        """
+        with closing(collector_connect(self.path, timeout=0.2, wal=False)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = ((done, done, kind, str(key), seen) for key, seen, done in read_receipts() if done >= seen)
+            return db.executemany("""UPDATE recovery_gaps SET resolved_at=?,last_seen=?
+                                  WHERE kind=? AND gap_key=? AND last_seen=? AND resolved_at IS NULL""",
+                                  rows).rowcount
+
+    def open_keys(self, kind, prefix):
+        """Return only the requested queue, without scoring unrelated history."""
+        return _read(self.path, lambda db: [r[0] for r in db.execute(
+            """SELECT gap_key FROM recovery_gaps WHERE kind=? AND resolved_at IS NULL
+               AND substr(gap_key,1,?)=? ORDER BY gap_key""", (kind, len(prefix), prefix))])
+
+    def attempted(self, kind, keys, *, window=None):
+        """Count completed exact-code checks, including confirmed empty replies."""
+        rows = [(kind, key) for key in set(keys)]
+        if not rows:
+            return 0
+
+        def task(db):
+            selected = rows
+            if window is not None:
+                # The same public reply may be replayed after the DB commit but
+                # before the report is published. Count it once, atomically.
+                db.execute("BEGIN IMMEDIATE")
+                key = "attempted/" + kind
+                record = db.execute("SELECT value FROM recovery_meta WHERE key=?", (key,)).fetchone()
+                current = json.loads(record[0]) if record else {}
+                seen = set(current.get("keys", ())) if current.get("window") == window else set()
+                selected = [pair for pair in rows if pair[1] not in seen]
+                seen.update(pair[1] for pair in selected)
+                db.execute("INSERT OR REPLACE INTO recovery_meta VALUES(?,?)",
+                           (key, json.dumps({"window": window, "keys": sorted(seen)})))
+            return db.executemany("""UPDATE recovery_gaps SET attempts=attempts+1
+                                   WHERE kind=? AND gap_key=? AND resolved_at IS NULL""", selected).rowcount
+
+        return _write(self.path, task)
+
+    def rank(self, kind, keys, now=None, *, preserve_ties=False):
         """Return keys ordered by priority; unregistered keys count as brand new."""
         seen = epoch(now)
         keys = [str(key) for key in keys]
@@ -181,7 +247,10 @@ class GapLedger:
             rows = _read(self.path, lambda db, group=group, sql=sql:
                          db.execute(sql, [kind, *group]).fetchall())
             first.update(dict(rows))
-        return sorted(keys, key=lambda key: (-score(kind, first.get(key, seen), seen), key))
+        # A caller may already have sorted same-day symbols by the time they
+        # were last tried. Preserve that order on equal scores.
+        return sorted(keys, key=lambda key: (-score(kind, first.get(key, seen), seen),
+                                             "" if preserve_ties else key))
 
     def pending(self, kind=None, now=None):
         seen = epoch(now)
@@ -220,9 +289,11 @@ class GapLedger:
         if kind == "quote":
             return False
         seen = epoch(now)
-        urgent = [row for row in self.pending("quote", seen)
-                  if DEFER_AFTER_SECONDS <= row["age_seconds"] <= DEFER_UNTIL_SECONDS
-                  and seen - row["last_seen"] <= RECENT_OBSERVATION_SECONDS]
+        urgent = _read(self.path, lambda db: db.execute(
+            """SELECT 1 FROM recovery_gaps WHERE resolved_at IS NULL AND kind='quote'
+               AND missing_since BETWEEN ? AND ? AND last_seen>=? LIMIT 1""",
+            (seen-DEFER_UNTIL_SECONDS, seen-DEFER_AFTER_SECONDS,
+             seen-RECENT_OBSERVATION_SECONDS)).fetchone())
         if not urgent:
             self.reset_deferral(kind)
             return False

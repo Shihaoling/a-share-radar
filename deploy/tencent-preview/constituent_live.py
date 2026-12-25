@@ -53,6 +53,11 @@ def stock_observations(stocks, now, *, recent=True, per_minute=False):
         key = (code,at[:16]) if per_minute else code
         if key not in observed or at > observed[key]['quote_at']:
             observed[key] = dict(code=code, price=price, change_pct=change, quote_at=at)
+            if row.get('volume_unit') == 'share':
+                for field in ('volume', 'amount'):
+                    value = row.get(field)
+                    if type(value) in (int,float) and math.isfinite(value) and value >= 0:
+                        observed[key][field] = value
             prior = row.get('previous_close')
             if (type(prior) in (float, int) and math.isfinite(prior) and prior > 0 and
                     math.isclose((price/prior-1)*100, change, abs_tol=0.000001)):
@@ -82,7 +87,7 @@ def minute_sample(code, day, total, members, *, rebuilt=False):
             count, total, int(rebuilt))
 
 
-def summarize(db, code, roster, stocks, now, *, include_points=True, normalized=False):
+def summarize(db, code, roster, stocks, now, *, include_points=True, normalized=False, persist=True):
     day = now.date().isoformat()
     codes = roster_codes(roster)
     if normalized:
@@ -99,7 +104,7 @@ def summarize(db, code, roster, stocks, now, *, include_points=True, normalized=
     qualifies = sample is not None
     latest = max((r['quote_at'] for r in members), default=None)
     oldest = min((r['quote_at'] for r in members), default=None)
-    if qualifies:
+    if qualifies and persist:
         db.execute(WRITE_MINUTE, sample)
     if not include_points:
         return

@@ -1,6 +1,7 @@
 """One explicit, bounded diagnostic of HISTORICAL minutes, with safe reason codes."""
 import json,os
 from pathlib import Path
+from .data_service import primary_token
 from .calendar import shanghai_now,previous_trading_day,is_trading_day
 from .primary_minutes import _Client,_Failure,minute_points,collect_primary_minutes
 from .run import atomic_json,load
@@ -18,7 +19,7 @@ def run(root=None,client=None,now=None):
     root=Path(root) if root else Path(__file__).resolve().parents[1];now=shanghai_now(now)
     path=root/'web/data/minute-access.json';prior=load(path,{})
     if prior.get('request_id')==VERSION:return prior
-    token=os.environ.get('STOCK_API_TOKEN','')
+    token=primary_token()
     if (not token or not credential_matches(token)) and client is None:return {'status':'missing_key'}
     client=client or _Client(token,{'max_requests':4,'budget_seconds':50,'min_interval_seconds':4},now)
     day=previous_trading_day(now.date()).isoformat()

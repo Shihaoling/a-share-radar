@@ -107,7 +107,7 @@
       const bounds = nav.getBoundingClientRect();
       return buttons.map(button => {
         const rect = button.getBoundingClientRect();
-        return {x:rect.left-bounds.left-nav.clientLeft,y:rect.top-bounds.top-nav.clientTop,
+        return {x:rect.left-bounds.left-nav.clientLeft+nav.scrollLeft,y:rect.top-bounds.top-nav.clientTop+nav.scrollTop,
           width:rect.width,height:rect.height};
       });
     }
@@ -148,17 +148,17 @@
       }
       const dx = next.x-start.x, dy = next.y-start.y;
       const distance = Math.hypot(dx,dy);
-      const duration = 490+Math.min(180,distance*.56);
+      const duration = 284+Math.min(134,distance*.46);
       const started = performance.now();
       nav.classList.add('glass-nav-moving');
       function frame(now) {
-        const time = Math.min(1,(now-started)/duration);
+        const time = Math.max(0,Math.min(1,(now-started)/duration));
         if (time === 1) {
           draw(next);
           nav.classList.remove('glass-nav-moving');
           return;
         }
-        const progress = time*time*(3-2*time);
+        const progress = time*(.6+time*(1.8-1.4*time));
         const wave = Math.sin(time*Math.PI);
         const stretch = wave*Math.min(13,distance*.11);
         const horizontal = Math.abs(dx)>Math.abs(dy);
@@ -173,7 +173,14 @@
       animation=requestAnimationFrame(frame);
     }
 
-    new ResizeObserver(() => { if (selected) layout(selected,false); }).observe(nav);
+    let resizeFrame=0;
+    new ResizeObserver(() => {
+      if (!selected || resizeFrame) return;
+      resizeFrame=requestAnimationFrame(() => {
+        resizeFrame=0;
+        if (selected && nav.isConnected) layout(selected,false);
+      });
+    }).observe(nav);
     reducedMotion.addEventListener('change', () => {
       if (!target) return;
       cancelAnimationFrame(animation);

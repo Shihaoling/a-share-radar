@@ -1,0 +1,12 @@
+[Unit]
+Description=Schedule fund valuation portfolio
+
+[Timer]
+Unit=ashare-fund-valuation-input@portfolio.service
+OnCalendar=*-*-* 22:51:47 Asia/Shanghai
+OnCalendar=*-*-* 05:19:47 Asia/Shanghai
+AccuracySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

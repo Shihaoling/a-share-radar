@@ -27,7 +27,7 @@ class SameGateTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "gate.json"
-        env = patch.dict(os.environ, {"RADAR_SERVICE_GATE_FILE": str(self.path)}, clear=True)
+        env = patch.dict(os.environ, {"RADAR_SERVICE_GATE_FILE": str(self.path),"PRIMARY_DATA_TOKEN":"ac"*28}, clear=True)
         env.start()
         self.addCleanup(env.stop)
 

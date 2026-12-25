@@ -1,6 +1,8 @@
 """Aggregate the shared gate locally and expose privacy-filtered administrator totals."""
 from contextlib import closing
 from datetime import date, datetime
+from hashlib import sha256
+from functools import lru_cache
 import json
 import math
 import os
@@ -14,9 +16,16 @@ from pipeline.calendar import SHANGHAI, market_session, shanghai_now
 from pipeline.data_service import METERED_APIS, request_usage as gate_usage, gate_state
 from pipeline.minimax_prompts import LEGACY_ASSISTANT_STAGE, STAGES as CONFIGURABLE_MODEL_STAGES
 from pipeline.public_fields import remove_usage
-from pipeline.request_policy import read_policy, RELAY_EXPIRES_AT
+from pipeline.request_policy import read_policy
+from pipeline.model_plan import plan_status
 from pipeline.usage_meter import COLUMNS, connect, counts, db_path, period_at
 from relay_common import STATE
+from model_progress import model_progress
+from disclosure_interest import publish as publish_interest
+from public_snapshot_db import file_version, readonly, snapshot_query
+from recovery_receipts import board_gaps, schedule
+from quote_cadence import Cadence, period_keys, rows as quote_rows, window_key
+from market_opening import FILES as OPENING_FILES, market_opening, published_facts, settled_session
 
 MINUTE_RETENTION = 8*86400
 HOUR_RETENTION = 366*86400
@@ -54,6 +63,61 @@ def intervals(db,provider,start,end,previous):
                         ON CONFLICT DO UPDATE SET minutes=minutes+1""",(provider,minute//3600*3600,period))
 
 
+QUOTE_APIS = ("rt_idx_k", "rt_k", "rt_etf_k")
+QUOTE_RESULTS = ("ok", "empty", "timeout", "limited", "invalid", "other")
+
+
+def quote_result(event):
+    outcome = event.get("outcome")
+    if outcome == "ok":
+        return "empty" if event.get("row_count") == 0 else "ok"
+    if event.get("transport") in ("open_timeout", "read_timeout"):
+        return "timeout"
+    if outcome in ("http_429", "provider_429", "provider_rate_limited", "rate_limited"):
+        return "limited"
+    if outcome in ("invalid_payload", "response_too_large"):
+        return "invalid"
+    return "other"
+
+
+def intraday_quality(db, now):
+    """Read the latest observed mainland trading session, with backup attempts separate."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_attempts'").fetchone():
+        return None
+    stamp, = db.execute("SELECT max(started) FROM quote_attempts WHERE started BETWEEN ? AND ?",
+                        (now-MINUTE_RETENTION,now)).fetchone()
+    if stamp is None:
+        return None
+    start = datetime.fromtimestamp(stamp,SHANGHAI).replace(hour=0,minute=0,second=0,microsecond=0)
+    buckets={"all":{}}
+    for at,api,route,result,duration in db.execute("""SELECT started,api,route,result,duration FROM quote_attempts
+            WHERE started BETWEEN ? AND ?""",(start.timestamp(),stamp)):
+        local=datetime.fromtimestamp(at,SHANGHAI)
+        views=("all",*period_keys(local))
+        part=window_key(local)
+        if part and part not in views:
+            views+=("window_"+part,)
+        for period in views:
+            groups=buckets.setdefault(period,{})
+            key=(api,route)
+            if key not in groups:
+                groups[key]=dict(api=api,route=route,duration=[],requests=0,**dict.fromkeys(QUOTE_RESULTS,0))
+            item=groups[key]
+            item["requests"]+=1
+            item[result]+=1
+            item["duration"].append(duration)
+    def summary(groups):
+        for item in groups.values():
+            item.update(latency(item.pop("duration")))
+        return [groups[api,route] for api in QUOTE_APIS for route in ("primary","backup") if (api,route) in groups]
+    daily=summary(buckets.pop("all"))
+    values={name:summary(groups) for name,groups in buckets.items()}
+    return dict(day=start.date().isoformat(),through=iso(stamp),groups=daily,
+                periods={name:rows for name,rows in values.items() if not name.startswith("window_")},
+                windows={"opening":values.get("opening",[]),**{
+                    key:values.get("window_"+key,[]) for key in ("late_morning","early_afternoon","closing")}})
+
+
 def sample_relay(db, events, generation, now, *, primary=False):
     provider = "relay_primary" if primary else "relay"
     receipts = "primary_receipts" if primary else "receipts"
@@ -84,6 +148,10 @@ def sample_relay(db, events, generation, now, *, primary=False):
         counts(db,stamp,provider,scope,start=old is None,success=outcome=="ok" if done else None,
                finished=row.get("finished_at"))
         db.execute("INSERT OR REPLACE INTO "+receipts+" VALUES(?,?)",(seq,int(done)))
+        if (not primary and done and scope in QUOTE_APIS and row.get("route") in ("primary","backup")
+                and period_at(stamp) == "trading"):
+            db.execute("INSERT OR IGNORE INTO quote_attempts VALUES (?,?,?,?,?,?,?)",
+                       (stamp, generation, seq, scope, row["route"], quote_result(row), row.get("duration_ms")))
         if primary and done:
             db.execute("""INSERT INTO primary_outcomes VALUES(?,?,1)
                         ON CONFLICT DO UPDATE SET requests=requests+1""",(scope,outcome))
@@ -99,6 +167,9 @@ def sample_relay(db, events, generation, now, *, primary=False):
 
 def sample(path, gate, now):
     with closing(connect(path)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS quote_attempts (
+            started REAL, generation REAL, seq INTEGER, api TEXT, route TEXT, result TEXT, duration INTEGER,
+            PRIMARY KEY(started, generation, seq)) WITHOUT ROWID""")
         if state_value(db,"model_window_since") is None:
             first, = db.execute("SELECT min(started_at) FROM model_events").fetchone()
             set_value(db,"model_window_since",now if first is None else min(now,first))
@@ -119,45 +190,16 @@ def sample(path, gate, now):
             db.execute("DELETE FROM meter WHERE grain='m' AND stamp<?",(now-MINUTE_RETENTION,))
             db.execute("DELETE FROM meter WHERE grain='h' AND stamp<?",(now-HOUR_RETENTION,))
             db.execute("DELETE FROM coverage WHERE minute<?",(now-MINUTE_RETENTION,))
+            db.execute("DELETE FROM quote_attempts WHERE started<?",(now-MINUTE_RETENTION,))
             db.execute("DELETE FROM coverage_hours WHERE hour<?",(now-HOUR_RETENTION,))
+            db.execute("DELETE FROM model_efforts WHERE event_id IN (SELECT id FROM model_events WHERE started_at<?)",(now-2*86400,))
+            db.execute("DELETE FROM model_results WHERE event_id IN (SELECT id FROM model_events WHERE started_at<?)",(now-2*86400,))
             db.execute("DELETE FROM model_events WHERE started_at<?",(now-2*86400,))
             set_value(db,"pruned",now)
 
 
-def readonly(path,immutable=False):
-    uri = Path(path).resolve().as_uri()+"?mode=ro"+("&immutable=1" if immutable else "")
-    return sqlite3.connect(uri,uri=True,timeout=1)
-
-
-def file_version(path):
-    stat = path.stat()
-    return stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns
-
-
-def stable_main_file(path):
-    if any(Path(str(path)+suffix).exists() for suffix in ("-wal","-shm","-journal")):
-        return None
-    return file_version(path)
-
-
 def aggregate_row(path,query):
-    for _ in range(2):
-        try:
-            with closing(readonly(path)) as db:
-                return db.execute(query).fetchone()
-        except sqlite3.OperationalError as error:
-            if getattr(error,"sqlite_errorcode",0)&255 not in (sqlite3.SQLITE_READONLY,sqlite3.SQLITE_CANTOPEN):
-                raise
-            # A read-only mount cannot create SQLite's WAL-side files for a
-            # checkpointed, idle database. Only consult the stable main file.
-            version = stable_main_file(path)
-            if version is not None:
-                with closing(readonly(path,immutable=True)) as db:
-                    row = db.execute(query).fetchone()
-                if stable_main_file(path)==version:
-                    return row
-    with closing(readonly(path)) as db:
-        return db.execute(query).fetchone()
+    return snapshot_query(path,query,reader=readonly)
 
 
 def historical(state):
@@ -230,44 +272,99 @@ def statistics(db,provider,now,scope_ids):
     return periods,scopes,observed
 
 
-def rolling_model(db,now):
+def latency(durations):
+    samples = sorted(ms for ms in durations if type(ms) is int and ms>=0)
+    n = len(samples)
+    return dict(samples=n, median_ms=(samples[n//2]+samples[(n-1)//2])/2 if n else None,
+                p90_ms=samples[(9*n-1)//10] if n else None, high_ms=samples[-1] if n else None)
+
+
+def model_quality(rows):
+    """Aggregate a single consistent set of request receipts, including rejected output."""
+    accepted = failed = 0
+    reasons = {}
+    durations = []
+    efforts = {}
+    rejected_tokens, rejected_ms = [], []
+    inputs, outputs, totals = [], [], []
+    for _, _, ok, duration, kind, effort, inp, out, total in rows:
+        if effort:
+            efforts[effort] = efforts.get(effort, 0) + 1
+        for values, item in ((inputs,inp), (outputs,out), (totals,total)):
+            if item is not None:
+                values.append(item)
+        accepted += ok == 1
+        failed += ok == 0
+        if ok == 0:
+            reasons[kind or "legacy"] = reasons.get(kind or "legacy", 0) + 1
+            if total is not None:
+                rejected_tokens.append(total)
+            if duration is not None:
+                rejected_ms.append(duration)
+        if duration is not None:
+            durations.append(duration)
+
+    def measured(values, requests):
+        return sum(values) if values or not requests else None
+
+    n = len(rows)
+    return dict(requests=n, accepted=accepted, failed=failed, pending=n-failed-accepted,
+                input_tokens=measured(inputs,n), output_tokens=measured(outputs,n),
+                total_tokens=measured(totals,n), token_receipts=len(totals),
+                failed_tokens=measured(rejected_tokens,failed), failed_token_receipts=len(rejected_tokens),
+                failed_ms=measured(rejected_ms,failed), failed_samples=len(rejected_ms),
+                failures=reasons, efforts=efforts, **latency(durations))
+
+
+def window_usage(db, now, plan):
+    """Never attribute the account's percentage changes to individual API calls."""
+    if not plan or not plan.get("closed_windows"):
+        return
+    since=state_value(db,"model_window_since")
+    if since is None:
+        return
+    for row in plan["closed_windows"]:
+        start,end=row["start"],row["end"]
+        if start<max(since,now-2*86400) or end>now:
+            continue
+        count,receipts,tokens=db.execute("""SELECT COUNT(*),COUNT(total_tokens),SUM(total_tokens)
+             FROM model_events WHERE started_at>=? AND started_at<?""",(start,end)).fetchone()
+        row.update(requests=count,token_receipts=receipts,total_tokens=tokens if count else 0)
+
+
+def rolling_model(db,now,plan=None):
     since = state_value(db,"model_window_since")
     if since is None:
         return {}
     result = {}
-    for seconds in (60,3600,86400):
-        start = max(now-seconds,since)
-        observed = min(seconds,max(0,int(now-since)))
-        zero = (0,)+(None,)*3+(0,)
-        def usage(row):
-            requests, inp, out, total, receipts = row
-            return dict(requests=requests,input_tokens=0 if not requests else inp,output_tokens=0 if not requests else out,
-                        total_tokens=0 if not requests else total,token_receipts=receipts)
-
-        rows = dict((scope,values) for scope,*values in db.execute("""SELECT scope,count(*),sum(input_tokens),
-            sum(output_tokens),sum(total_tokens),count(total_tokens) FROM model_events
-            WHERE started_at>=? AND started_at<=? GROUP BY scope""",(start,now)))
-        values = list(rows.values())
-        total = tuple(sum(v for v in column if v is not None) if any(v is not None for v in column) else None
-                      for column in zip(*values)) if values else zero
-        result[str(seconds)] = {**usage(total),"observed_seconds":observed,
-                                "scopes":{scope:usage(rows.get(scope,zero)) for scope in MODEL_STAGES}}
+    # One snapshot for counts, durations and Token usage. A request completing
+    # while the dashboard refreshes cannot be "pending" and billed simultaneously.
+    details = list(db.execute("""SELECT e.started_at,e.scope,e.accepted,r.duration_ms,r.result,p.effort,
+                              e.input_tokens,e.output_tokens,e.total_tokens FROM model_events e
+                              LEFT JOIN model_results r ON e.id=r.event_id LEFT JOIN model_efforts p ON e.id=p.event_id
+                              WHERE e.started_at>=? AND e.started_at<=?""",(max(now-86400,since),now)))
+    windows=[(str(n),now-n) for n in (60,3600,86400)]
+    if plan and plan["fresh"]:
+        windows.append(("plan",plan["interval"]["start"]))
+    for name,lower in windows:
+        start = max(lower,since)
+        scoped = {}
+        window = [row for row in details if row[0]>=start]
+        for detail in window:
+            scoped.setdefault(detail[1],[]).append(detail)
+        result[name] = {**model_quality(window), "observed_seconds":max(0,int(now-start)),
+                        "scopes":{scope:model_quality(scoped.get(scope,())) for scope in MODEL_STAGES}}
     return result
 
 
 def sources_for(state,gate,last,history,now):
     sources = []
-    apis = (gate or {}).get("apis",{})
+    # Keep the published source ID for existing clients, but only primary receipts prove connectivity.
     if "relay_primary" in last:
         cooling = (gate or {}).get("primary_host_until",0)>now if gate else None
         sources.append(dict(id="sxdata",route="primary",name="行情与资讯主接口",label="行情与资讯主接口",
                             connected=True,status="cooling_down" if cooling else "connected",
                             cooling_down=cooling,last_success_at=iso(last["relay_primary"]),expires_at=None))
-    elif any(api.get("outcomes",{}).get("ok",0)>0 for api in apis.values()) or "relay" in last:
-        cooling = gate_state("__request_usage_host__")[0]>0 if gate else None
-        sources.append(dict(id="sxdata",name="行情与资讯接口",label="行情与资讯接口",
-                            connected=True,status="cooling_down" if cooling else "connected",
-                            cooling_down=cooling,last_success_at=iso(last.get("relay")),expires_at=RELAY_EXPIRES_AT))
     known = [entry["last_success_at"] for entry in (history["news_analysis"],history["training_labels"])
              if entry.get("last_success_at")]
     if "minimax" in last:
@@ -287,6 +384,333 @@ def sources_for(state,gate,last,history,now):
     return sources
 
 
+def model_recovery(state, now):
+    """Administrative summary only; never expose keys, raw errors, or lease identifiers."""
+    path = state/"news/minimax-cooldown.sqlite3"
+    if not path.is_file():
+        return None
+    try:
+        with closing(readonly(path)) as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT until FROM cooldown WHERE id=1").fetchone()
+            if not row:
+                return {"state": "open"}
+            info = None
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery'").fetchone():
+                info = db.execute("SELECT kind,origin,attempts,lease_until FROM recovery WHERE id=1").fetchone()
+            kinds = {"quota":"套餐或配额限制", "rate":"短期限流", "busy":"服务繁忙", "auth":"认证异常",
+                     "redirect":"上游重定向", "balance":"余额不足"}
+            origins = {"provider":"服务商指定", "local":"本站渐进重试", "fixed":"本站固定等待"}
+            return {"state": "waiting" if row[0] > now else "checking" if info and info[3] > now else "eligible",
+                    "retry_at":iso(row[0]), "reason":kinds.get(info[0] if info else "", "历史冷却记录"),
+                    "origin":origins.get(info[1] if info else "", "来源未记录"), "attempts":info[2] if info else None}
+    except (OSError, sqlite3.Error, ValueError, OverflowError):
+        return None
+
+
+def last_recovery_check(report):
+    """Before per-run checks the evening collector kept only its latest receipt."""
+    at=report["checked_at"]
+    statuses=report["daily"]
+    suspended=report["stock_full_session_suspensions"]
+    attempts=report["last_exact"]
+    if not isinstance(suspended,list) or not isinstance(attempts,dict):
+        raise ValueError
+    daily={}
+    for name,item in statuses.items():
+        missing=item["missing"]
+        if not isinstance(missing,list):
+            raise ValueError
+        daily[name]={"new":item["new"],"missing":len(missing)}
+    # last_exact is cumulative and also contains individual valuation attempts.
+    exact=sum(stamp==at and not key.startswith("valuation/") for key,stamp in attempts.items())
+    return dict(at=at,daily=daily,exact=exact,suspensions=len(suspended),
+                minute_gaps=report.get("index_minutes",{}).get("remaining_clock_minutes"))
+
+
+def recovery_attempts(state, *, now=None):
+    """Report failed and interrupted attempts even if the daily snapshot is older."""
+    path = Path(state)/"asset-research/evening-gap-health.json"
+    try:
+        if not 0 < path.stat().st_size <= 16000:
+            return None
+        raw = json.loads(path.read_bytes())
+        day = date.fromisoformat(raw["trade_date"])
+        stamp = time.time() if now is None else now
+        runs = []
+        for row in raw["runs"][-8:]:
+            at = datetime.fromisoformat(row["at"])
+            if not at.tzinfo or at.astimezone(SHANGHAI).date() < day:
+                continue
+            status = row["status"]
+            if status not in ("running","partial","failed","ready","interrupted"):
+                continue
+            if status=="running" and stamp-at.timestamp()>660:
+                status = "interrupted"
+            issues = {k:v for k,v in row.get("issues",{}).items()
+                      if k in ("minutes","ledger","sweep","daily","valuation")
+                      and v in ("queue_busy","not_ready","database_busy","database_error","unavailable","deferred")}
+            runs.append(dict(at=at.isoformat(timespec="seconds"),status=status,issues=issues,
+                             local=row.get("local") is True))
+        if not runs:
+            return None
+        result = dict(day=day.isoformat(), runs=runs)
+        for key in ("last_success","last_local_success"):
+            if raw.get(key):
+                at = datetime.fromisoformat(raw[key])
+                if at.tzinfo:
+                    result[key] = at.isoformat(timespec="seconds")
+        return result
+    except (OSError, AttributeError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        return None
+
+
+def recovery_runs(state):
+    attempts = recovery_attempts(state)
+    snapshot = _recovery_snapshot(state)
+    if attempts:
+        snapshot = snapshot or {"day":attempts["day"],"checks":[]}
+        snapshot["attempts"] = attempts
+    history = schedule(Path(state)/"asset-research")
+    if history:
+        snapshot = snapshot or {"day":history[0]["day"],"checks":[]}
+        snapshot["windows"] = history
+    return snapshot
+
+
+def _recovery_snapshot(state):
+    """Sanitized, time-indexed receipts. A minute check may finish after a sweep."""
+    def counter(value):
+        if type(value)!=int or not 0<=value<=10_000_000:
+            raise ValueError
+        return value
+    try:
+        path=Path(state)/"asset-research/evening-gap-report.json"
+        if not 0<path.stat().st_size<=1_500_000:
+            return None
+        report=json.loads(path.read_bytes())
+        day=date.fromisoformat(report["trade_date"]).isoformat()
+        checks=[]
+        legacy="checks" not in report
+        runs=[last_recovery_check(report)] if legacy else report["checks"]
+        for row in runs[-8:]:
+            at=datetime.fromisoformat(row["at"])
+            if not at.tzinfo or at.astimezone(SHANGHAI).date().isoformat()<day:
+                continue
+            by_kind=row["daily"]
+            if not by_kind or set(by_kind)-{"stock","index","exchange_sector","sw","ths"}:
+                continue
+            item=dict(at=at.isoformat(timespec="seconds"),suspensions=counter(row["suspensions"]),
+                      new=sum(counter(g["new"]) for g in by_kind.values()),
+                      missing=sum(counter(g["missing"]) for g in by_kind.values()),
+                      missing_by_kind={k:counter(v["missing"]) for k,v in by_kind.items()},
+                      exact=counter(row["exact"]))
+            if row.get("minute_gaps") is not None:
+                item["minute_gaps"]=counter(row["minute_gaps"])
+            if row.get("delisted") is not None:
+                item["delisted"]=counter(row["delisted"])
+            if isinstance(row.get("ths_estimates"),dict):
+                est={k:counter(row["ths_estimates"][k]) for k in ("full","partial","unavailable")}
+                if sum(est.values())==item["missing_by_kind"].get("ths"):
+                    item["ths_estimates"]=est
+            if row.get("prior_daily"):
+                prior={k:counter(row["prior_daily"][k]) for k in ("no_history","older","recent")}
+                if sum(prior.values())==item["missing"]:
+                    item.update(prior)
+            checks.append(item)
+        if not checks:
+            return None
+    except (OSError,KeyError,AttributeError,TypeError,ValueError,OverflowError,RecursionError):
+        return None
+    result=dict(day=day,checks=checks)
+    if report.get("next_check"):
+        try:
+            next_at = datetime.fromisoformat(report["next_check"])
+            if next_at.tzinfo:
+                result["next_check"] = next_at.isoformat(timespec="seconds")
+        except (ValueError,TypeError,OverflowError):
+            pass
+    if legacy:
+        result["latest_only"]=True
+    # Keep the original sweep immutable. Only display a later ledger count
+    # if all the missing codes have a matching entry for the same day.
+    resolved = set()
+    try:
+        missing={code for item in report["daily"].values() for code in item["missing"]}
+        if missing and len(missing)==checks[-1]["missing"] and all(type(c) is str and c for c in missing):
+            prefix="daily|"+day+"|"
+            rows=snapshot_query(Path(state)/"recovery/gaps.sqlite3",
+                "SELECT gap_key,resolved_at FROM recovery_gaps WHERE kind='quote' AND gap_key>=? AND gap_key<?",
+                (prefix,prefix[:-1]+"}"),many=True)
+            times={k[len(prefix):]:v for k,v in rows if k.startswith(prefix)}
+            since=datetime.fromisoformat(checks[-1]["at"]).timestamp()
+            if missing<=times.keys() and all(times[c] is None or since<=times[c]<=time.time() for c in missing):
+                remaining=sum(times[c] is None for c in missing)
+                if remaining<len(missing):
+                    result["daily_pending"]=remaining
+                    resolved = {c for c in missing if times[c] is not None}
+    except (OSError,TypeError,KeyError,ValueError,AttributeError,OverflowError,sqlite3.Error):
+        pass
+    try:
+        boards = report["daily"]["ths"]["missing"]
+        if (isinstance(boards, list) and all(isinstance(c, str) for c in boards)
+                and len(set(boards)) == checks[-1]["missing_by_kind"].get("ths")):
+            details = board_gaps(path.parent, report, set(boards), resolved)
+            if details:
+                result.update(boards=details, boards_pending=len(set(boards)-resolved))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    try:
+        info=report.get("index_minutes",{})
+        targets=set(info.get("remaining_by_symbol",{}))
+        gaps=checks[-1].get("minute_gaps")
+        if gaps==0:
+            result["minutes_complete"]=True
+        elif gaps and targets and sum(counter(n) for n in info["remaining_by_symbol"].values())==gaps:
+            path = Path(state)/"relay/minute-observations.sqlite3"
+            columns = snapshot_query(path, "PRAGMA table_info(minute_recovery_tasks)", (), many=True)
+            # End-labelled bars can complete a source request while leaving a
+            # missing 09:30 or 13:00 observation. Do not call those clock gaps filled.
+            strict = " AND outcome='covered'" if any(c[1]=="outcome" for c in columns) else ""
+            done=snapshot_query(path,
+                   "SELECT id FROM minute_recovery_tasks WHERE day=? AND complete=1"+strict,(day,),many=True)
+            result["minutes_complete"]=targets<={r[0] for r in done}
+    except (OSError,TypeError,KeyError,ValueError,AttributeError,sqlite3.Error):
+        pass
+    return result
+
+
+def collection_health(state):
+    """Expose only counters, valid dates and known states to authenticated administrators."""
+    rows = []
+    errors = {"api_denied":"数据源拒绝请求","http_error":"上游 HTTP 错误","transport_error":"网络中断",
+              "rate_limited":"上游限流","upstream_cooldown":"共享冷却","local_rate_limit":"本地限流",
+              "budget_exhausted":"共享请求排队超时","shared_spacing":"调度间隔","adaptive_spacing":"调度间隔","relay_busy":"其他任务正在采集",
+              "invalid_payload":"数据格式异常","invalid_parameters":"上游不接受查询参数",
+              "authorization_denied":"上游鉴权失败","points_insufficient":"接口额度不足",
+              "permission_denied":"接口权限不足","unsupported_api":"接口不可用"}
+    def project(path, name):
+        try:
+            doc = json.loads(path.read_bytes())
+            status = doc.get("state")
+            if status not in ("waiting","partial","ready","invalid"):
+                return
+            row = {"name":name,"state":status}
+            for key in ("checked_at","last_success","retry_at","from","through"):
+                if doc.get(key):
+                    row[key]=datetime.fromisoformat(doc[key]).isoformat() if key not in ("from","through") else date.fromisoformat(doc[key]).isoformat()
+            for key in ("reports","changed","groups","complete","remaining","indexed","incomplete","deferred","eligible","pages"):
+                if type(doc.get(key)) is int and doc[key]>=0:
+                    row[key]=doc[key]
+            if status=="waiting":
+                row["reason"]=("原文暂不可读" if name=="研报正文" else
+                               errors.get(doc.get("reason")) or errors.get(doc.get("error"),"等待后续采集"))
+            rows.append(row)
+        except (OSError,ValueError,AttributeError,TypeError):
+            return
+    project(Path(state)/"research-reports/collection.json","券商研报")
+    project(Path(state)/"research-reports/index-status.json","研报正文")
+    for path in sorted((Path(state)/"fund-valuations/cache").glob("coverage-????????.json"),reverse=True)[:2]:
+        try:
+            period=datetime.strptime(path.stem[9:],"%Y%m%d").date().isoformat()
+        except ValueError:
+            continue
+        project(path,"基金持仓 · "+period)
+    return rows
+
+
+@lru_cache(maxsize=2)
+def board_times(path, version):
+    """Times of qualified THS readings only. Discard codes, names and values."""
+    if not 0<version[2]<=2_000_000:
+        return ()
+    packet=json.loads(path.read_bytes())
+    if packet.get("source")!="sxdata_board_summary" or packet.get("schema_version")!=1:
+        return ()
+    stamps=[]
+    for _,_,raw in quote_rows("board-live-summary",packet):
+        if not isinstance(raw,str) or raw[:10]!=packet.get("trade_date"):
+            continue
+        try:
+            value=datetime.fromisoformat(raw)
+            if value.tzinfo and value.astimezone(SHANGHAI).date().isoformat()==packet["trade_date"]:
+                stamps.append(value.timestamp())
+        except (OSError,ValueError,OverflowError):
+            continue
+    return tuple(sorted(stamps))
+
+
+def benchmark_checks(state, now):
+    """Keep internal fetch timestamps distinct from the issuer's field dates."""
+    root = state/"asset-research/valuation-history"
+    out = []
+    for code in ("SPX","DJI","IXIC"):
+        try:
+            path = root/f"check-{code}.json"
+            if not 0 < path.stat().st_size < 2048:
+                continue
+            sample = json.loads(path.read_bytes())
+            if not isinstance(sample, dict) or sample.get("code") != code or sample.get("status") not in (
+                    "pending_close","reported","partial","unrecognized","not_disclosed","fetch_failed","write_failed"):
+                continue
+            checked = datetime.fromisoformat(sample["checked_at"])
+            if not checked.tzinfo or checked.timestamp() > now+2:
+                continue
+            day = checked.astimezone(SHANGHAI).date().isoformat()
+            cutoff = date.fromisoformat(sample["cutoff"]).isoformat()
+            if sample.get("day") != day or cutoff > day:
+                continue
+            row = dict(code=code, status=sample["status"], checked_at=checked.isoformat(timespec="seconds"),
+                       close_date=cutoff if code!="IXIC" else None)
+            for key in ("pe_date","yield_date"):
+                value = sample.get(key)
+                if value is not None and ("2000-01-01" <= value <= cutoff) and date.fromisoformat(value).isoformat()==value:
+                    row[key] = value
+            out.append(row)
+        except (OSError, TypeError, ValueError, KeyError, OverflowError):
+            continue
+    return out
+
+
+def capture_status(state,now):
+    """An active asset HTTP process is not proof that its sampling loop is alive."""
+    fields=("intraday","boards","cleanup","watches")
+    info={"state":"unknown"}
+    try:
+        file=state/"asset-research/capture-health.json"
+        if not 0<file.stat().st_size<=8192:
+            raise ValueError
+        sample=json.loads(file.read_bytes())
+        at=sample.get("checked_at")
+        errors=sample["errors"]
+        ok=sample["last_ok"]
+        if (sample["schema_version"]!=1 or not isinstance(errors,dict) or not isinstance(ok,dict)
+                or type(at) not in (int,float) or not 0<at<=now+2):
+            raise ValueError
+        failed=[k for k in fields if k in errors or ok.get(k)!=at]
+        info=dict(checked_at=iso(at),failed=failed,
+                  state="stale" if now-at>=90 else "partial" if failed else "ok")
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,OverflowError,RecursionError):
+        pass
+    # The second check catches a healthy loop that receives no usable input.
+    # Wait three minutes after each open. Do not alarm overnight or at lunch.
+    local=datetime.fromtimestamp(now,SHANGHAI)
+    time_of_day=local.hour*60+local.minute
+    measuring=(market_session(local)["is_trading_day"] is True and
+               (573<=time_of_day<690 or 783<=time_of_day<900))
+    file=state/"quote-output/board-live-summary.json"
+    try:
+        times=board_times(file,file_version(file))
+        eligible=[stamp for stamp in times if stamp<=now]
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
+        eligible=[]
+    if eligible:
+        info.update(board_at=iso(eligible[-1]),boards=len(eligible))
+    if measuring:
+        info["recent_boards"]=sum(t>=now-180 for t in eligible)
+    return info
+
+
 def dashboard(now=None,state=STATE):
     now = time.time() if now is None else now
     state = Path(state)
@@ -298,7 +722,8 @@ def dashboard(now=None,state=STATE):
     empty = {k:dict.fromkeys((*KEYS,"avg_requests_per_minute"),None)|{"minutes":0} for k in (*STAGES,"unknown")}
     relay = dict(periods=empty,scopes={})
     primary = dict(periods=empty,scopes={},since=None,through=None,observed=None)
-    minimax = dict(periods=empty,scopes={},historical=history,observed=None,rolling={},
+    minimax = dict(periods=empty,scopes={},historical=history,observed=None,rolling={},recovery=model_recovery(state,now),
+                   plan=plan_status(path.parent,now), progress=model_progress(state,iso(now)[:10]),
                    scope_labels={stage:entry[0] for stage,entry in MODEL_STAGES.items()})
     api_primary = {key:value.get("routes",{}).get("primary",0) for key,value in (gate or {}).get("apis",{}).items()
                    if value.get("routes",{}).get("primary",0)}
@@ -311,13 +736,16 @@ def dashboard(now=None,state=STATE):
                 relay["periods"],relay["scopes"],relay["observed"] = statistics(db,"relay",now,
                     (gate or {}).get("apis",{}))
                 primary["periods"],primary["scopes"],primary["observed"] = statistics(db,"relay_primary",now,api_primary)
+                relay["intraday_quality"] = intraday_quality(db,now)
                 primary.update(since=iso(state_value(db,"relay_primary_since")),
                                through=iso(state_value(db,"relay_primary_through")))
                 for scope,outcome,requests in db.execute("SELECT scope,outcome,requests FROM primary_outcomes"):
                     primary_outcomes.setdefault(scope,{})[outcome] = requests
                 minimax["periods"],minimax["scopes"],minimax["observed"] = statistics(db,"minimax",now,
                     MODEL_STAGES)
-                minimax["rolling"] = rolling_model(db,now)
+                minimax["plan"] = plan_status(path.parent,now,db)
+                window_usage(db,now,minimax["plan"])
+                minimax["rolling"] = rolling_model(db,now,minimax["plan"])
                 for provider,prefix in (("relay","relay"),("minimax","model")):
                     since = state_value(db,prefix+"_since")
                     through = state_value(db,prefix+"_through")
@@ -339,13 +767,15 @@ def dashboard(now=None,state=STATE):
         outcomes = sum(sum(api.get("outcomes",{}).values()) for api in apis.values())
         cum = dict(since=iso(gate["since"]),requests=sum(api.get("starts",0) for api in apis.values()),
                    success=all_ok,failed=outcomes-all_ok,peak_60s=gate["peak_60s"])
-    relay.update(expires_at=RELAY_EXPIRES_AT,rolling_60s=gate["starts_last_60s"] if gate and gate.get("since") is not None else None,
+    relay.update(expires_at=None,rolling_60s=gate["starts_last_60s"] if gate and gate.get("since") is not None else None,
                  limit_per_minute=limit,cumulative=cum,
                  apis={key:{**{name:value[name] for name in ("starts","legacy","outcomes","deferred","transport","routes")
                                    if name in value},
                             "periods":relay["scopes"].get(key,{}).get("periods",empty)}
                        for key,value in apis.items() if key in METERED_APIS or key=="other"})
     metered = gate is not None and gate.get("since") is not None
+    primary["latency"] = latency(row.get("duration_ms") for row in (gate or {}).get("recent",())
+                                 if row.get("route")=="primary")
     primary.update(cumulative={"requests":sum(api_primary.values())} if metered else None,
                    rolling_60s=sum(row.get("route")=="primary" and now-60<row["started_at"]<=now
                                    for row in gate["recent"]) if metered else None,
@@ -354,15 +784,21 @@ def dashboard(now=None,state=STATE):
                               "outcomes":primary_outcomes.get(key),
                               "periods":primary["scopes"].get(key,{}).get("periods",empty)}
                          for key in api_primary.keys()|primary_outcomes.keys()})
+    relay["recovery_runs"]=recovery_runs(state)
+    relay["capture"]=capture_status(state,now)
+    relay["benchmark_checks"]=benchmark_checks(state,now)
     return dict(schema_version=1,as_of=iso(now),coverage=coverage,relay=relay,primary=primary,minimax=minimax,
-                sources=sources_for(state,gate,last,history,now))
+                collections=collection_health(state),sources=sources_for(state,gate,last,history,now))
 
 
-def write_snapshot(path,data):
+def write_snapshot(path,data,*,as_template=False):
     path.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as stream:
         try:
-            json.dump(data,stream,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+            if as_template:
+                stream.write(template_json(data))
+            else:
+                json.dump(data,stream,ensure_ascii=False,allow_nan=False,separators=(",",":"))
             stream.flush()
             os.replace(stream.name,path)
         finally:
@@ -412,7 +848,7 @@ def public_training_progress(raw):
     if len({row["day"] for row in days})!=len(days):
         raise ValueError("duplicate training progress day")
     result = dict(top,schema_version=1,start_day=begin,end_day_exclusive=end,days=days,
-                  source="SXData / 财联社快讯" if raw.get("source")=="SXData / 财联社快讯" else "历史快讯")
+                  source="财联社快讯" if raw.get("source") in ("财联社快讯", "SXData / 财联社快讯") else "历史快讯")
     for k in ("generated_at","collection_retry_at","collection_inflight_until","label_retry_at","export_at","final_archived_at"):
         result[k] = progress_stamp(raw.get(k))
     if not result["generated_at"]:
@@ -473,6 +909,109 @@ def public_feed(raw,required,source_ids=None):
     return remove_usage(raw)
 
 
+# Fields read by the overview's quotes, daily charts, board filters and constituent table.
+# Its live intraday points, events and valuation details have separate publications.
+OVERVIEW_QUOTE_FIELDS = (
+    "price", "change_pct", "previous_close", "pre_close", "date", "as_of", "quote_date",
+    "quote_timestamp", "timestamp_quality", "provider", "amount", "volume", "volume_unit", "open", "high", "low",
+)
+OVERVIEW_ENTITY_FIELDS = OVERVIEW_QUOTE_FIELDS + (
+    "id", "code", "ts_code", "index_code", "name", "market", "taxonomy", "level", "kind",
+    "intro", "keywords", "rank_basis", "weight_pct", "market_cap", "market_cap_date",
+    "upstream", "downstream", "drivers", "vendor_pe", "vendor_pb", "vendor_valuation_date",
+)
+OVERVIEW_BAR_FIELDS = (
+    "date", "close", "value", "change_pct", "pct_chg", "previous_close", "pre_close",
+    "provider", "source", "as_of", "complete", "is_complete", "kind", "frequency",
+)
+OVERVIEW_CLOSE_FIELDS = ("open", "high", "low", "volume", "volume_unit", "amount", "amount_unit")
+
+
+def overview_fields(row, fields):
+    if not isinstance(row, dict):
+        raise ValueError("invalid overview record")
+    return {key: row[key] for key in fields if key in row}
+
+
+def overview_entity(row):
+    entity = overview_fields(row, OVERVIEW_ENTITY_FIELDS)
+    for key in ("daily_quote", "live_quote"):
+        if isinstance(row.get(key), dict):
+            entity[key] = overview_fields(row[key], OVERVIEW_QUOTE_FIELDS)
+    if "history" in row:
+        # This is the same provider selection used by the production dashboard's trustedDaily.
+        bars = [bar for bar in row["history"] or []
+                if (bar.get("provider") or bar.get("source") or row.get("provider")) == "stock_api"]
+        # OHLC and raw volume are used only for the latest day's fact strip.
+        entity["history"] = [overview_fields(bar, OVERVIEW_BAR_FIELDS +
+                             (OVERVIEW_CLOSE_FIELDS if index >= len(bars)-2 else ()))
+                             for index, bar in enumerate(bars)]
+    if "market_cap_history" in row:
+        entity["market_cap_history"] = [overview_fields(point, ("date", "value")) for point in row["market_cap_history"] or []]
+    return entity
+
+
+def public_overview(base, research):
+    if base.get("schema_version", 1) != 1 or not all(isinstance(base.get(k), list) for k in ("market", "sectors")):
+        raise ValueError("invalid overview source")
+    result = overview_fields(base, ("schema_version", "generated_at", "data_mode", "status", "market_session",
+                                    "sources", "sources_url", "notices", "unavailable_sections"))
+    result["schema_version"] = 1
+    entities = research.get("entities") or {}
+    moneyflow = research.get("moneyflow") or {}
+    flows = moneyflow.get("stocks") or {}
+    for key in ("market", "sectors"):
+        items = []
+        for row in base[key]:
+            row = {**row, **(entities.get(row.get("id")) or {})}
+            item = overview_entity(row)
+            if "stocks" in row:
+                stocks = []
+                for member in row["stocks"] or []:
+                    stock = overview_entity(member)
+                    flow = flows.get(member.get("ts_code"))
+                    if flow:
+                        stock["moneyflow"] = {**overview_fields(flow, ("net_mf_amount",)), "date": moneyflow.get("trade_date")}
+                    elif isinstance(member.get("moneyflow"), dict):
+                        stock["moneyflow"] = overview_fields(member["moneyflow"], ("net_mf_amount", "date"))
+                    stocks.append(stock)
+                item["stocks"] = stocks
+            items.append(item)
+        result[key] = items
+    checks = research.get("data_checks")
+    if checks is None:
+        checks = base.get("data_checks") or []
+    result["data_checks"] = [overview_fields(check, ("entity_id", "status", "field", "target_date",
+                                                     "actual_date", "checked_at")) for check in checks]
+    if research.get("generated_at"):
+        result["research_as_of"] = research["generated_at"]
+    return result
+
+
+def workspace_view(overview):
+    """Index charts and board constituents for first paint, without 31 unrelated series."""
+    if overview.get("schema_version") != 1 or not isinstance(overview.get("market"), list):
+        raise ValueError("invalid overview projection")
+    def recent(board):
+        out = dict(board)
+        for key in ("history", "market_cap_history"):
+            if key in out:
+                out[key] = sorted(out[key], key=lambda row: row.get("date") or "")[-2:]
+        return out
+    return {**overview, "sectors": [recent(board) for board in overview["sectors"]]}
+
+
+def workspace_liquidity(packet, prefix=("index:", "sector:")):
+    """An index/sector list should not load all Chinese stock histories."""
+    if packet.get("schema_version") != 1 or not isinstance(packet.get("items"), dict):
+        raise ValueError("invalid liquidity projection")
+    items = {key: row for key, row in packet["items"].items()
+             if key.startswith(prefix) and isinstance(row, dict)}
+    if not items:
+        raise ValueError("empty index and sector liquidity")
+    return {"schema_version": 1, "generated_at": packet.get("generated_at"), "items": items}
+
+
 def live_health(state):
     """Build the public health snapshot from current collector state, not a stale file."""
     now = shanghai_now()
@@ -523,6 +1062,170 @@ def live_health(state):
     return remove_usage(payload)
 
 
+def template_json(data):
+    # HTML parses character references and closing tags even inside a template.
+    # JSON escapes preserve the original text after JSON.parse without markup.
+    encoded=json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+    return encoded.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
+
+
+OPENING_CARDS = {
+    "economic-calendar": ("economicCalendar","official_economic_calendar",23000),
+    "market-reading": ("marketReading","minimax_market_reading",14000),
+    "weekend-brief": ("weekendBrief","weekend_market_brief",8500),
+}
+
+
+def opening_card(name,raw,today):
+    """Use the same dated public packets as the full dashboard. Drop worker metadata."""
+    key,source,limit=OPENING_CARDS[name]
+    if (not isinstance(raw,dict) or raw.get("schema_version")!=1 or raw.get("source")!=source):
+        return None
+    if key=="economicCalendar":
+        data=current_calendar(raw)
+        if data["month"]!=today[:7] or data["schedule_day"]>today:
+            return None
+    elif key=="weekendBrief":
+        fields=("week_start","week_end","market_through","next_trade_day","generated_at","sections")
+        if not raw["market_through"]<=today<=raw["next_trade_day"]:
+            return None
+        data={field:raw[field] for field in fields}
+        stamps=raw.get("section_times")
+        if isinstance(stamps,dict):
+            older={k:stamps[k] for k in ("week_news","market") if isinstance(stamps.get(k),str)
+                   and 16<=len(stamps[k])<=40 and stamps[k]<raw["generated_at"]}
+            if older:
+                data["section_times"]=older
+        if isinstance(raw.get("activity"),dict):
+            data["activity"]=raw["activity"]
+            if len(template_json(data).encode())+100>limit:
+                data.pop("activity")
+    else:
+        if raw["trade_date"]!=today:
+            return None
+        fields=("trade_date","status","last_slot","last_trade_reading","recent_close","signals","close_facts","regime",
+                "triggers","news","summary","announcements","as_of","generated_at","released_indicators")
+        data={field:raw[field] for field in fields if field in raw}
+    payload=remove_usage({**data,"source":source,"schema_version":1})
+    if key=="marketReading" and "regime" in payload:
+        # An optional, bounded comparison must not displace the signal card.
+        # The original byte budget for the rest of the payload is unchanged.
+        extra=len(template_json(payload["regime"]).encode())
+        if extra<=4000:
+            limit+=extra+10
+        else:
+            payload.pop("regime")
+    if len(template_json(payload).encode())<=limit:
+        return key,payload
+    return None
+
+
+def opening_parts(snapshot):
+    """Streaming order matters. Quotes are usable before the heavier optional packets arrive."""
+    revision = sha256(template_json(snapshot).encode()).hexdigest()[:24]
+    core = {k:v for k,v in snapshot.items() if k not in ("quick", "cards")}
+    core["revision"] = revision
+    extra = {"source":"market_extra", "schema_version":1, "revision":revision,
+             "day":snapshot["day"], "issued_at":snapshot["issued_at"]}
+    facts = snapshot.get("quick") or {}
+    if facts:
+        core["quick"] = {k:v for k,v in facts.items() if k in ("date","metrics")}
+        extra["quick"] = {k:v for k,v in facts.items() if k not in ("date","metrics")}
+    if snapshot.get("cards"):
+        extra["cards"] = snapshot["cards"]
+    return core, extra
+
+
+def publish_opening(state, previous=None):
+    """Only serialize when an input changes. Nginx inserts this as inert, escaped JSON."""
+    paths = {name:state/"quote-output"/(name+".json") for name in (*OPENING_FILES,*OPENING_CARDS)}
+    current = shanghai_now()
+    settled = settled_session(current)
+    # Recheck exchange closes after hours only. A stale intraday publication
+    # must not become fresh again when a non-quote feed or the clock changes.
+    version = (current.date(),settled,int(current.timestamp()//600) if settled else None,
+               *(file_version(p) if p.is_file() else None for p in paths.values()))
+    destination = state/"request-usage"/"public-market-opening.json"
+    primary = destination.with_name("public-market-core.json")
+    appendix = destination.with_name("public-market-extra.json")
+    if version==previous and all(p.is_file() for p in (primary, appendix, destination)):
+        return version
+    feeds = {}
+    extras = {}
+    for name,p in paths.items():
+        if not p.is_file():
+            continue
+        try:
+            packet=json.loads(p.read_bytes())
+            if name in OPENING_CARDS:
+                card=opening_card(name,packet,current.date().isoformat())
+                if card:
+                    extras[card[0]]=card[1]
+            elif isinstance(packet,dict):
+                feeds[name]=packet
+        except (ValueError,OSError,TypeError,AttributeError,KeyError,OverflowError,RecursionError):
+            if name not in OPENING_CARDS and name not in {"market-fundamentals","etf-share-moves"}:
+                raise
+    if not feeds.get("live-quotes") and not feeds.get("daily-market"):
+        return previous
+    data = market_opening(feeds,current)
+    if not settled and data.get("session")!="closed":
+        observed=max((q.get("quote_timestamp","") for q in data["market"]),default="")
+        if observed and observed[:10]==data["day"]:
+            data["issued_at"]=min(observed,data["issued_at"])
+    try:
+        facts=published_facts(feeds,current,state/"asset-research/research.sqlite3")
+        size=len(json.dumps({**data,"quick":facts},ensure_ascii=False,allow_nan=False,separators=(",",":")).encode())
+        if size>93000:
+            facts.pop("closes",None)
+        if facts and len(json.dumps(facts,ensure_ascii=False).encode())<38000:
+            data["quick"]=facts
+    except (AttributeError,KeyError,ValueError,TypeError,OSError):
+        # Failure of an optional shortcut must not take the main chart down.
+        pass
+    # Only allow fragments that cannot end a template, cause entity expansion or become SSI.
+    body = json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+    if len(body.encode()) > 96000 or any(c in body for c in "<>&"):
+        raise ValueError("invalid opening snapshot")
+    # The chart is mandatory. Cards that do not fit use their normal endpoints.
+    used=len(body.encode())+32
+    for key,packet in extras.items():
+        size=len(template_json({key:packet}).encode())
+        if used+size<=96000:
+            data.setdefault("cards",{})[key]=packet
+            used+=size
+    # Each replacement is atomic. If a read straddles an update, the client
+    # rejects the mismatched appendix and reloads those optional feeds only.
+    core, extra = opening_parts(data)
+    write_snapshot(appendix,extra,as_template=True)
+    write_snapshot(primary,core,as_template=True)
+    # Retain the previous single-packet format for older deployments.
+    write_snapshot(destination,data,as_template=True)
+    return version
+
+
+
+def current_calendar(raw):
+    """Keep the active Shanghai month, including the original release values and references."""
+    if not (isinstance(raw,dict) and raw.get("source")=="official_economic_calendar"
+            and raw.get("schema_version")==1 and isinstance(raw.get("events"),list)
+            and isinstance(raw.get("analysis"),dict) and isinstance(raw.get("indicators"),dict)):
+        raise ValueError("invalid calendar source")
+    month = date.fromisoformat(raw["schedule_day"]).isoformat()[:7]
+    events = []
+    for row in raw["events"]:
+        stamp = datetime.fromisoformat(row["at"].replace("Z","+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("ambiguous calendar release time")
+        if stamp.astimezone(SHANGHAI).strftime("%Y-%m")==month:
+            events.append({k:row[k] for k in ("at","indicator","period","source_url","release_url","release_data",
+                                               "release_levels","release_analysis") if k in row})
+    codes = {row["indicator"] for row in events}
+    return dict(schema_version=1,source=raw["source"],schedule_day=raw["schedule_day"],updated_at=raw["updated_at"],
+                month=month,events=events,indicators={k:v for k,v in raw["indicators"].items() if k in codes},
+                analysis={k:v for k,v in raw["analysis"].items() if k in codes})
+
+
 def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/data"),strict=False):
     # Current provider status and timestamps live in the small source directory.
     # A new success timestamp must not invalidate the large market snapshot.
@@ -545,6 +1248,42 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
             failed.append(name)
             print("public snapshot unavailable:",name,file=sys.stderr,flush=True)
     try:
+        folder = state / "request-usage"
+        research_path = folder / "public-research.json"
+        research_version = file_version(research_path) if research_path.is_file() else None
+        def overview(raw):
+            research = json.loads(research_path.read_bytes()) if research_version else {}
+            return public_overview(raw, research)
+        versions["overview-view"] = project_file(folder / "public-view.json", folder / "public-overview-view.json",
+                                                  overview, versions.get("overview-view"), research_version)
+        if strict and versions["overview-view"] is None:
+            failed.append("overview-view")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        failed.append("overview-view")
+        print("public snapshot unavailable: overview-view", file=sys.stderr, flush=True)
+    # Only re-read on file changes. Failure leaves the last atomic snapshot in
+    # place and cannot prevent the other collectors or metering from publishing.
+    for name, source, project in (
+        ("economic-calendar-current", state/"quote-output/economic-calendar.json", current_calendar),
+        ("workspace-view", state/"request-usage/public-overview-view.json", workspace_view),
+        ("workspace-liquidity", state/"quote-output/valuation-history/liquidity.json", workspace_liquidity),
+        ("index-liquidity", state/"quote-output/valuation-history/liquidity.json",
+         lambda raw: workspace_liquidity(raw, "index:")),
+    ):
+        try:
+            versions[name] = project_file(source, state/"request-usage"/("public-"+name+".json"),
+                                          project, versions.get(name))
+            if strict and source.exists() and versions[name] is None:
+                failed.append(name)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            failed.append(name)
+            print("public snapshot unavailable:", name, file=sys.stderr, flush=True)
+    try:
+        versions["market-opening"] = publish_opening(state,versions.get("market-opening"))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        # The browser can still use the normal independently refreshed feeds.
+        print("public snapshot unavailable: market-opening",file=sys.stderr,flush=True)
+    try:
         write_snapshot(state/"request-usage/public-health.json",live_health(state))
         versions["health"] = "live"
     except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
@@ -563,19 +1302,28 @@ def main():
     if sys.argv[1:]==["--publish-public"]:
         publish_feeds(state,versions,strict=True)
         return
+    cadence = Cadence(state/"request-usage/quote-histograms.json")
     while True:
+        tick = time.monotonic()
         publish_feeds(state,versions)
         try:
             now = time.time()
             sample(path,live_gate(),now)
             data = dashboard(now,state)
+            # Scan only published files, including qualified THS component samples.
+            data["relay"]["publication_timing"] = cadence.scan(state/"quote-output",time.time())
             write_snapshot(state/"request-usage/admin-dashboard.json",data)
+            if not cadence.save(write_snapshot):
+                print("quote histogram save failed",file=sys.stderr,flush=True)
             if now >= next_publish:
                 publish_sources(state,data)
+                if not publish_interest(state,now,write_snapshot):
+                    print("private document priorities unavailable",file=sys.stderr,flush=True)
                 next_publish = now+60
         except (OSError,ValueError,sqlite3.Error,TypeError,KeyError):
             print("request usage snapshot unavailable",file=sys.stderr,flush=True)
-        time.sleep(10)
+        # Keep wall-time spacing stable when a large quote file takes longer to read.
+        time.sleep(max(2,10-(time.monotonic()-tick)))
 
 
 if __name__=="__main__":

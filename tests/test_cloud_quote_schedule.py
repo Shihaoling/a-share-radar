@@ -39,16 +39,138 @@ def collect(schedule, start, seconds, costs=()):
 
 
 class CloudQuoteScheduleTests(unittest.TestCase):
+    def test_retry_wakes_for_late_shared_permit_without_adding_a_slot(self):
+        for minute,second in ((1,11),(2,41)):
+            opening=at("15:%02d:%02d"%(minute,second))
+            now=opening-timedelta(seconds=1)
+            first=opening+timedelta(seconds=3.5)
+            schedule=QuoteSchedule(ACTIVE)
+            starts=[]
+            while now<opening+timedelta(seconds=8):
+                batch=schedule.admit(now,missing_close=True,
+                    shared_gate=lambda *_:(0,max(0,(first-now).total_seconds()),"shared_spacing"))
+                if batch:
+                    starts.append((batch,now))
+                    schedule.finish(now)
+                pause=schedule.loop_delay(now,missing_close=True)
+                self.assertGreater(pause,0)
+                now+=timedelta(seconds=pause)
+            self.assertEqual(starts,[("rt_k",first)])
+            self.assertEqual(schedule.loop_delay(opening,missing_close=False),2)
+            self.assertEqual(schedule.loop_delay(at("15:48:10"),missing_close=True),2)
+
+    def test_missing_close_only_uses_bounded_stock_slots_on_trading_days(self):
+        schedule = QuoteSchedule(ACTIVE)
+        for stamp in ("15:01:03","15:01:33","15:01:41","15:03:11","15:48:41","16:01:11"):
+            self.assertIsNone(schedule.admit(at(stamp), missing_close=True))
+        self.assertIsNone(schedule.admit(at("15:01:11")+timedelta(days=2), missing_close=True))
+        self.assertIsNone(schedule.admit(at("15:01:11"), missing_close=False))
+        self.assertEqual(schedule.admit(at("15:01:11"), missing_close=True), "rt_k")
+        schedule.finish(at("15:01:12"),deferred=True,sent=False)
+        self.assertIsNone(schedule.admit(at("15:01:13"), missing_close=True))
+        self.assertEqual(schedule.admit(at("15:02:41"), missing_close=True), "rt_k")
+        schedule.finish(at("15:02:43"),retry_after=120)
+        self.assertIsNone(schedule.admit(at("15:04:41"), missing_close=True))
+        self.assertIsNone(schedule.admit(at("15:07:11"), missing_close=False))
+
     def test_active_profile_keeps_each_lane_on_its_own_half_minute(self):
         for opening in ("09:30:00", "13:00:00"):
             start = at(opening)
             events = collect(QuoteSchedule(ACTIVE),start,120)
             self.assertEqual([(int((stamp-start).total_seconds()),batch) for stamp,batch in events],
                              [(k+sec,batch) for k in (0,60) for sec,batch in
-                              ((3,"rt_idx_k"),(11,"rt_k"),(33,"rt_idx_k"),(41,"rt_k"))])
+                              ((3,"rt_idx_k"),(10,"rt_k"),(35,"rt_idx_k"),(42,"rt_k"))])
             slow = QuoteSchedule(ACTIVE)
             slow.gap = 15
             self.assertEqual([batch for _,batch in collect(slow,start,120)], ["rt_idx_k","rt_k"]*2)
+
+    def test_final_pair_after_each_cutoff_obeys_limits_and_never_opens_a_holiday(self):
+        for start in (at("11:30:00"),at("15:00:00")):
+            self.assertEqual(collect(QuoteSchedule(ACTIVE),start,120),
+                             [(start+timedelta(seconds=33),"rt_idx_k"),(start+timedelta(seconds=41),"rt_k")])
+            self.assertFalse(collect(QuoteSchedule(PROFILE),start,120))
+            self.assertFalse(collect(QuoteSchedule(ACTIVE),start+timedelta(days=2),120))
+            limited=QuoteSchedule(ACTIVE)
+            limited.gap=15
+            self.assertEqual(collect(limited,start,80),
+                             [(start+timedelta(seconds=11),"rt_idx_k"),(start+timedelta(seconds=41),"rt_k")])
+            hold=QuoteSchedule(ACTIVE)
+            self.assertEqual(hold.admit(start-timedelta(seconds=18)),"rt_k")
+            hold.finish(start-timedelta(seconds=13),retry_after=120,host=True)
+            self.assertFalse(collect(hold,start,120))
+
+    def test_gate_wait_and_unsent_turn_keep_actual_cap_and_do_not_replay(self):
+        schedule = QuoteSchedule(ACTIVE)
+        self.assertIsNone(schedule.admit(at("09:30:03"),shared_gate=lambda *_:(0,2.08,"shared_spacing")))
+        self.assertAlmostEqual(schedule.poll_delay(at("09:30:05")),.08,places=5)
+        self.assertEqual(schedule.admit(at("09:30:05.080")),"rt_idx_k")
+        schedule.finish(at("09:30:05.100"),deferred=True,sent=False)
+        self.assertEqual(len(schedule.starts),0)
+        self.assertIsNone(schedule.admit(at("09:30:05.600")))
+        self.assertEqual(schedule.admit(at("09:30:11")),"rt_k")
+        schedule.finish(at("09:30:11.5"),deferred=True,sent=True)
+        self.assertEqual(len(schedule.starts),1)
+        self.assertAlmostEqual(schedule.poll_delay(at("09:30:32.948")),.052,places=5)
+
+    def test_evening_recovery_has_one_staggered_trigger_per_hour(self):
+        config=(DEPLOY/"ashare-market-gap-recovery.timer").read_text().splitlines()
+        self.assertEqual([v for v in config if v.startswith("OnCalendar=")],
+                         ["OnCalendar=Mon..Fri *-*-* 19,20,21:00:23 Asia/Shanghai"])
+        self.assertIn("RandomizedDelaySec=6s",config)
+        self.assertIn("Unit=ashare-market-gap-recovery@session.service",config)
+        self.assertIn("Persistent=true",config)
+        service=(DEPLOY/"ashare-market-fundamentals-history.service").read_text()
+        writable=[line for line in service.splitlines() if line.startswith("ReadWritePaths=")]
+        self.assertIn("/var/lib/ashare-radar-preview/asset-research/valuation-history"," ".join(writable))
+
+    def test_all_scheduled_starts_leave_room_for_the_shared_gate(self):
+        from quote_schedule import QUOTE_SLOTS
+        import re
+        starts=[s for s,_ in QUOTE_SLOTS]
+        for unit, rule in (("etf-liquidity", "*"),("company-announcements","*"),
+                           ("research-report-collect","*"),("preview-news@","00/2")):
+            content = (DEPLOY/("ashare-"+unit+".timer")).read_text()
+            line = next(r for r in content.splitlines() if "10,13,14:"+rule+":" in r)
+            starts.extend(map(int,re.search(r":([0-9,]+) Asia/Shanghai",line)[1].split(",")))
+        starts.sort()
+        self.assertEqual(len(starts),9)
+        self.assertGreaterEqual(min(v-u for u,v in zip(starts,starts[1:]+[starts[0]+60])),6)
+        for unit in ("news-context","minute-recovery"):
+            self.assertIn(":22 Asia/Shanghai",(DEPLOY/("ashare-"+unit+".timer")).read_text())
+
+    def test_slow_background_reader_cannot_take_a_quote_slot_or_bypass_the_gate(self):
+        from tempfile import TemporaryDirectory
+        from relay_common import relay_guard
+        from pipeline import data_service
+        import fcntl, os
+        with TemporaryDirectory() as tmp:
+            file=Path(tmp)/"gate.json"
+            with patch.dict(os.environ,RADAR_SERVICE_GATE_FILE=str(file)), \
+                    patch.object(data_service,"read_policy",return_value={"limit_60s":100}), \
+                    patch.object(data_service.time,"time",return_value=1000) as clock, relay_guard():
+                self.assertIsNotNone(data_service.reserve_request("news",6,15,primary=True)[3])
+                with relay_guard(quotes=True):
+                    with file.with_suffix(".quotes.lock").open("a") as other:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    self.assertEqual(data_service.reserve_request("rt_idx_k",5,10,primary=True)[2],"shared_spacing")
+                    clock.return_value=1006
+                    self.assertIsNotNone(data_service.reserve_request("rt_idx_k",5,10,primary=True)[3])
+                    self.assertEqual(data_service.request_usage()["starts_last_60s"],2)
+
+    def test_live_profile_keeps_rolling_cap_and_alignment_with_scheduler_jitter(self):
+        now = start = at("09:30:00.001")
+        schedule=QuoteSchedule(ACTIVE)
+        events=[]
+        while now < start+timedelta(minutes=60):
+            batch = schedule.admit(now)
+            if batch:
+                events.append((now,batch))
+                now += timedelta(seconds=4.42 if batch=="rt_k" else 1.27)
+                schedule.finish(now)
+            now += timedelta(seconds=schedule.poll_delay(now)+.002)
+        self.assertEqual(Counter(b for _,b in events),{"rt_idx_k":120,"rt_k":120})
+        self.assertTrue(all((b[0]-a[0]).total_seconds()>=60 for a,b in zip(events,events[4:])))
 
     def test_slower_recovery_keeps_both_batches_and_retries_unsent_stock_turn(self):
         schedule = QuoteSchedule(PROFILE)

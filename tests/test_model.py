@@ -137,7 +137,7 @@ class ModelTests(unittest.TestCase):
         result = self.update(dashboard(history("2026-02-10")), when="2026-02-11T08:00:00+08:00")
         self.assertEqual(result["predictions"][0]["status"], "pending")
         self.assertIsNone(result["models"]["last_trained_at"])
-        result = self.update(dashboard(), when="2027-01-04T10:00:00+08:00")
+        result = self.update(dashboard(), when="2028-01-04T10:00:00+08:00")
         self.assertIsNone(result["predictions"][0]["target_date"])
         self.assertEqual(result["predictions"][0]["status"], "pending")
 

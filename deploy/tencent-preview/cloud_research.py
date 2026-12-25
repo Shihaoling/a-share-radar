@@ -1,21 +1,23 @@
-"""Post-close research and settlement of historical records using confirmed SXData rows."""
+"""Post-close research and settlement of historical records using confirmed primary provider rows."""
 
 from copy import deepcopy
-from datetime import time, timedelta
+from datetime import date, datetime, time, timedelta
 import json
 import math
 import os
 from pathlib import Path
 import shutil
 
+from pipeline.data_service import primary_token
 from pipeline.calendar import is_trading_day, shanghai_now
 from pipeline.equity_data import collect_equity_history
-from pipeline.funds import build_funds_snapshot, enrich_funds
+from pipeline.funds import build_funds_snapshot, enrich_funds, listed_nav_view
 from pipeline.metrics import compute_metrics
 from pipeline.model import DEFAULTS, _settle
 from pipeline.review import daily_review
 from pipeline.stock_api import FIELDS, _Failure, _attach_members, _members
 from pipeline.validation import validate_prices
+from listed_directory import publish_directory
 from market_daily import merge_daily, read_daily
 from market_reference import due_references, failed_reference
 from relay_common import STATE, relay_client, relay_guard
@@ -25,6 +27,7 @@ RUNTIME = Path("/opt/ashare-radar-preview/runtime")
 PRIVATE = STATE / "research"
 PUBLIC = STATE / "research-output/research.json"
 FUNDS_PUBLIC = STATE / "request-usage/public-funds.json"
+FUND_LIQUIDITY = STATE / "quote-output/fund-valuations/liquidity.json"
 
 
 def read(path, fallback=None):
@@ -32,6 +35,55 @@ def read(path, fallback=None):
         return json.loads(path.read_text())
     except FileNotFoundError:
         return fallback if fallback is not None else {}
+
+
+def listed_navs(today, path=FUND_LIQUIDITY, *, previous=None):
+    """Do not regress a published disclosure if the separate projection is late or unavailable."""
+    def packet(source, key):
+        try:
+            data = read(source) if source else {}
+            if isinstance(data, dict) and data.get("schema_version") == 1 and isinstance(data.get(key), str):
+                stamp = data[key]
+                cap = datetime.fromisoformat(stamp).date().isoformat() if key == "generated_at" else stamp
+                if date.fromisoformat(cap).isoformat() == cap <= today:
+                    return data, cap
+        except (OSError, ValueError):
+            pass
+        return {}, ""
+
+    projection, cap = packet(path, "as_of")
+    units = projection.get("listed_unit_nav")
+    result = {code: pair for code, pair in units.items() if isinstance(pair, list)
+              and len(pair) == 2 and isinstance(pair[0], str) and pair[0] <= cap} if isinstance(units, dict) else {}
+    prior, cap = packet(previous, "generated_at")
+    if prior.get("source") == "sxdata_fund_api" and isinstance(prior.get("funds"), list):
+        for row in prior["funds"]:
+            if not isinstance(row, dict) or not str(row.get("code")).endswith((".SH", ".SZ")):
+                continue
+            if isinstance(row.get("nav_date"), str) and row["nav_date"] <= cap:
+                latest = listed_nav_view(row, result, today)
+                if latest.get("nav"):
+                    result[row["code"]] = [latest["nav_date"], latest["nav"]]
+    return result
+
+
+def publish_funds_preview(output, packet):
+    """Publish the default ETF list first page with counts from the complete catalogue."""
+    funds = packet.get("funds", [])
+    rows = sorted(funds, key=lambda row: (-(row.get("aum_cny") or 0), row["code"]))
+    tags = {}
+    for row in funds:
+        for kind in {tag["type"] for tag in row.get("tags", [])}:
+            tags[kind] = tags.get(kind, 0) + 1
+    preview = {key: value for key, value in packet.items() if key != "funds"}
+    preview.update(fund_count=len(funds),
+                   index_count=len({row.get("index_code") or row.get("index_name") for row in funds
+                                    if row.get("index_code") or row.get("index_name")}),
+                   category_count=len(tags), category_counts=tags,
+                   latest_price_date=max((row.get("price_date") or "" for row in funds), default=""),
+                   funds=rows[:30])
+    publish(output.with_name(output.stem + "-preview.json"), preview)
+    return preview
 
 
 def history_directory():
@@ -169,13 +221,11 @@ def main():
         return
     PRIVATE.mkdir(parents=True,exist_ok=True)
     os.environ["RADAR_ALLOW_TRAINING"] = "false"
-    key_path = Path(os.environ["CREDENTIALS_DIRECTORY"])/"sxdata-token"
-    token = key_path.read_text().strip()
-    os.environ["STOCK_API_TOKEN"] = token
+    token = primary_token()
     config = read(RUNTIME/"config/settings.json")
     config.update(network_enabled=True,training_enabled=False)
     config["equity"] = {**config.get("equity",{}),"history_days":65,"enable_training":False,"max_requests":2}
-    config["funds"] = {**config.get("funds",{}),"max_requests":4,"min_interval_seconds":6}
+    config["funds"] = {**config.get("funds",{}),"max_requests":4,"min_interval_seconds":6,"include_exchange_funds":True}
     dashboard = read(RUNTIME/"web/data/dashboard.json")
     baseline = read(SOURCE)
     for group in ("market","sectors"):
@@ -220,6 +270,11 @@ def main():
               "fund_summary","valuation_coverage","membership_count","membership_as_of","membership_complete")
     entities = {item["id"]: {key:item[key] for key in fields if key in item}
                 for group in ("market","sectors") for item in dashboard[group]}
+    today = now.date().isoformat()
+    units = listed_navs(today, previous=FUNDS_PUBLIC)
+    for item in entities.values():
+        if item.get("funds"):
+            item["funds"] = [listed_nav_view(row, units, today) for row in item["funds"]]
     payload = {"schema_version":1,"source":"tencent_research","generated_at":now.isoformat(),
         "entities":entities,"daily_review":review,"data_checks":dashboard["data_checks"],
         "validation_summary":dashboard["validation_summary"],
@@ -228,11 +283,17 @@ def main():
         "equity_collection":dashboard.get("equity_collection"),"moneyflow":flows,
         "ledger":dashboard["ledger"],"training_enabled":False}
     publish(PUBLIC,payload)
-    fund_snapshot = build_funds_snapshot(dashboard, now)
-    publish(FUNDS_PUBLIC, fund_snapshot)
+    fund_snapshot = build_funds_snapshot(dashboard, now, listed_unit_nav=units)
+    fast_read = publish_directory(FUNDS_PUBLIC, fund_snapshot, publish)
+    publish_funds_preview(FUNDS_PUBLIC, fund_snapshot)
+    try:
+        from fund_history import merge_published_closes
+        merge_published_closes(fund_snapshot,now,output=FUNDS_PUBLIC.with_name("public-fund-history.json"))
+    except (OSError,KeyError,ValueError,TypeError,AttributeError) as exc:
+        print("Fund chart update deferred",type(exc).__name__,flush=True)
     print(json.dumps({"published":now.isoformat(),"review":review["settled_count"],
                       "fund":dashboard.get("fund_state",{}).get("status"),
-                      "fund_items":len(fund_snapshot.get("funds",[])),"flow":flows.get("status")}),flush=True)
+                      "fund_opening":fast_read,"fund_items":len(fund_snapshot.get("funds",[])),"flow":flows.get("status")}),flush=True)
 
 
 if __name__=="__main__":

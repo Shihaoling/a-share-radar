@@ -1,0 +1,23 @@
+[Unit]
+Description=Collect Shanghai and Shenzhen aggregate intraday order flows
+After=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+StateDirectory=ashare-radar-preview/relay/order-minutes
+StateDirectoryMode=0700
+UMask=0022
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/order_session.py
+RuntimeMaxSec=128min
+TimeoutStopSec=8s
+MemoryMax=120M
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/quote-output/capital-flows
+ProtectHome=yes
+PrivateTmp=yes

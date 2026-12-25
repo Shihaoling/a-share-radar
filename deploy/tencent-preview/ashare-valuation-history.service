@@ -1,0 +1,22 @@
+[Unit]
+Description=Publish dated asset valuations, historical comparisons and closing liquidity
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0022
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime:/opt/ashare-radar-preview/runtime/announcement-libs
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
+LoadCredential=primary-data-token:/etc/ashare-radar-preview/primary-data-token
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/valuation_history.py
+TimeoutStartSec=70min
+MemoryMax=512M
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview
+ProtectHome=yes
+PrivateTmp=yes

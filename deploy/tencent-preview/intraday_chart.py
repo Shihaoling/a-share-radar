@@ -84,14 +84,61 @@ def relative_changes(points, prior, percentage, benchmark, bench_points, day):
     return result
 
 
+def session_samples(store, days, *, indices=True):
+    """Read each feed once. Break ties in favour of observed ticks, then the later display feed."""
+    packets = []
+    for name in ("today-intraday", "minute-recovery", "overview-index-intraday"):
+        display = name == "overview-index-intraday"
+        if display and not indices:
+            continue
+        feed = store.feed(name)
+        if display and feed.get("source") != "sxdata_relay":
+            continue
+        for session in (feed.get("previous_session"), feed):
+            if isinstance(session, dict) and session.get("trade_date") in days:
+                packets.append(session)
+    for field in ("recovered", "series"):
+        for session in packets:
+            series = session.get(field)
+            if isinstance(series, dict):
+                yield session["trade_date"], series
+
+
 class IntradayCharts:
     def __init__(self, store):
         self.store = store
         self.seen = {}
         self.last_day = None
+        self.cleanup_date = self.cleanup_after = None
         with closing(store.db()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS chart_points(kind TEXT,code TEXT,day TEXT,minute TEXT,
                     stamp TEXT,price REAL,PRIMARY KEY(kind,code,day,minute)) WITHOUT ROWID""")
+
+    def expire(self, now, batch=24):
+        """Keep ten days without scanning all stock minutes under the writer lock.
+
+        chart_points is ordered by (kind, code, day, minute), not by day.
+        Seek one series at a time and delete only that series' expired prefix.
+        """
+        day = now.date()
+        if self.cleanup_date != day:
+            self.cleanup_date, self.cleanup_after = day, ("", "")
+        if self.cleanup_after is None:
+            return
+        cutoff = (day - timedelta(days=10)).isoformat()
+        cursor = self.cleanup_after
+        with closing(self.store.db()) as db:
+            for _ in range(batch):
+                row = db.execute("""SELECT kind,code,day FROM chart_points WHERE (kind,code)>(?,?)
+                                  ORDER BY kind,code,day,minute LIMIT 1""", cursor).fetchone()
+                if row is None:
+                    cursor = None
+                    break
+                cursor = (row[0], row[1])
+                if row[2] < cutoff:
+                    with db:
+                        db.execute("DELETE FROM chart_points WHERE kind=? AND code=? AND day<?", (*cursor, cutoff))
+        self.cleanup_after = cursor
 
     def capture(self, now):
         day = now.date().isoformat()
@@ -118,9 +165,6 @@ class IntradayCharts:
                         rows.append((key,r["id"],day,point[0][:16],*point))
         with closing(self.store.db()) as db, db:
             db.executemany(WRITE_CHART_POINT,rows)
-            if self.last_day != day:
-                cutoff = (now.date()-timedelta(days=10)).isoformat()
-                db.execute("DELETE FROM chart_points WHERE day<?",(cutoff,))
         self.last_day = day
         self.seen[path] = version
 
@@ -138,6 +182,7 @@ class IntradayCharts:
                 days.insert(1, prior)
         prices = {day: [] for day in days}
         changes = {day: [] for day in days}
+        index_samples = None
         if kind == "stock" or estimate:
             for stored_kind, target in [(kind,prices)] + ([("sector_change",changes)] if estimate else []):
                 for day in days:
@@ -149,20 +194,19 @@ class IntradayCharts:
                 changes[packet["day"]].extend(packet.get("series",{}).get(code,{}).items())
         else:
             ident = code[-2:].lower()+code[:6] if kind=="index" else code
-            for feed in ("today-intraday","minute-recovery"):
-                packet = self.store.feed(feed)
-                prior_packet = packet.get("previous_session") or {}
-                for observed in (packet, prior_packet):
-                    if observed.get("trade_date") in days:
-                        day_points = prices[observed["trade_date"]]
-                        day_points.extend(observed.get("series",{}).get(ident, []))
-                        day_points.extend(observed.get("recovered",{}).get(ident, []))
+            samples = list(session_samples(self.store, days, indices=kind=="index"))
+            if kind == "index":
+                index_samples = samples
+            for session_day, series in samples:
+                prices[session_day].extend(series.get(ident, []))
             if kind == "sector":
                 path = self.store.out / "sector-intraday" / (code+".json")
                 try:
                     packet=json.loads(path.read_bytes())
-                    if packet.get("id")==code and packet.get("trade_date") in days:
-                        prices[packet["trade_date"]].extend(packet.get("points",[]))
+                    for part in (packet,packet.get("previous_session")):
+                        if (isinstance(part,dict) and part.get("id")==code and part.get("trade_date") in days
+                                and isinstance(part.get("points"),list)):
+                            prices[part["trade_date"]].extend(part["points"])
                 except (OSError,ValueError,AttributeError):
                     pass
         if quote_day in days:
@@ -196,11 +240,21 @@ class IntradayCharts:
                        "权重股估算点位" if estimate else "中转站实际行情", max_gap_minutes=35 if heat else 3)
         for field in ("previous_close","open","high","low"):
             out[field] = quote[field] if not percentage and quote_day == day and finite(quote.get(field)) and quote[field]>0 else None
-        benchmark = self.store.live("index","000300.SH")
-        bench_points = [(benchmark.get("quote_timestamp"),benchmark.get("price"))]
-        for feed in ("today-intraday","minute-recovery"):
-            packet = self.store.feed(feed)
-            if packet.get("trade_date")==day:
-                bench_points.extend(packet.get("series",{}).get("sh000300",[]))
+        if kind == "index" and code == "000300.SH":
+            # The two legs must share the very same observation and previous close.
+            benchmark = quote
+            bench_points = out["points"]
+        else:
+            benchmark = self.store.live("index","000300.SH")
+            bench_points = []
+            if out["points"] and benchmark.get("quote_date") == day:
+                # Keep earlier observations in each minute for stocks sampled before
+                # the final display tick. relative_changes never looks ahead.
+                if index_samples is None:
+                    index_samples = session_samples(self.store, (day,))
+                for session_day, series in index_samples:
+                    if session_day == day:
+                        bench_points.extend(series.get("sh000300", []))
+                bench_points.append((benchmark.get("quote_timestamp"), benchmark.get("price")))
         out["relative"] = relative_changes(out["points"],out["previous_close"],percentage,benchmark,bench_points,day)
         return out

@@ -3,10 +3,11 @@
   const root=document.documentElement;
   const sunrise=6*60, sunset=18*60;
   const dawn=sunrise-30, dusk=sunset-30;
-  let displayed;
+  let lastLight, idleAt=0;
 
+  const clamp=n=>Math.min(1,Math.max(0,n));
   function ease(value) {
-    const t=Math.max(0,Math.min(1,value));
+    const t=clamp(value);
     return t*t*(3-2*t);
   }
 
@@ -15,9 +16,9 @@
       clock.getMilliseconds()/60000;
     const light=ease((minute-dawn)/60)*(1-ease((minute-dusk)/60));
     const twilight=4*light*(1-light);
-    const dayProgress=Math.max(0,Math.min(1,(minute-sunrise)/(sunset-sunrise)));
+    const dayProgress=clamp((minute-sunrise)/720);
     const nightMinute=minute<sunrise+30?minute+1440:minute;
-    const nightX=Math.max(0,Math.min(1,(nightMinute-sunset)/720));
+    const nightX=clamp((nightMinute-sunset)/720);
     const reflection=8+84*(dayProgress*light+nightX*(1-light));
     const mode=light>=.58?(minute<sunrise+30?'dawn':'day'):light>0&&minute>dusk?'dusk':'night';
     return {mode,light,twilight,reflection};
@@ -25,11 +26,15 @@
 
   function repaint() {
     const scene=localScene(new Date());
+    // A step of .05% moves the highlight by under one pixel on a laptop.
+    // Leave the inherited styles alone while WebKit is scrolling the page.
+    const x=Math.round(scene.reflection*20)/20+'%';
+    if(lastLight===x+scene.light)return;
+    lastLight=x+scene.light;
     root.style.setProperty('--market-daylight',scene.light.toFixed(5));
     root.style.setProperty('--market-twilight',scene.twilight.toFixed(5));
-    root.style.setProperty('--glass-light-x',scene.reflection.toFixed(4)+'%');
-    if(displayed===scene.mode)return;
-    displayed=scene.mode;
+    root.style.setProperty('--glass-light-x',x);
+    if(root.dataset.marketTheme===scene.mode)return;
     root.dataset.marketTheme=scene.mode;
     const chromeColors={day:'#edf6fc',dawn:'#ffeddf',dusk:'#2d2947',night:'#111c30'};
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',chromeColors[scene.mode]);
@@ -38,5 +43,6 @@
   repaint();
   document.addEventListener('DOMContentLoaded',repaint,{once:true});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)repaint();});
-  setInterval(()=>{if(!document.hidden)repaint();},1000);
+  addEventListener('scroll',()=>{idleAt=performance.now()+180;},{passive:true,capture:true});
+  setInterval(()=>{if(!document.hidden&&performance.now()>idleAt)repaint();},1000);
 })();

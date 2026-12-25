@@ -88,12 +88,23 @@ def snapshot(state, public, now):
     return trend_snapshot(market, boards, sessions, stocks, now)
 
 
+def publish_overview_trends(directory, packet):
+    # The overview only renders the index rows. The trend room uses the complete publication.
+    compact = {key: packet[key] for key in ("schema_version", "source", "method", "generated_at", "expected_date", "market")}
+    path = directory / "overview-trends.json"
+    if read(path) != compact:
+        publish(path, compact)
+
+
 def main():
     path = STATE / "quote-output/trends.json"
     packet = snapshot(STATE, PUBLIC, shanghai_now())
     old = read(path)
     if any(old.get(key) != value for key, value in packet.items() if key != "generated_at"):
         publish(path, packet)
+    else:
+        packet = old
+    publish_overview_trends(path.parent, packet)
 
 
 if __name__ == "__main__":

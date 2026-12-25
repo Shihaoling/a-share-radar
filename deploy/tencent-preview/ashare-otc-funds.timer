@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh public fund filings after the evening release and the following morning
+
+[Timer]
+OnCalendar=*-*-* 21:17:37 Asia/Shanghai
+OnCalendar=*-*-* 07:43:37 Asia/Shanghai
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

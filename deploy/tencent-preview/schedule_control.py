@@ -11,6 +11,7 @@ import time
 CONTROL_PATH = Path("/var/lib/ashare-radar-preview/account/schedule-control.json")
 PAUSE_MINUTES = (15, 60)
 PAUSABLE = {
+    "ashare-news-context.service": "快讯补充频道",
     "ashare-market-gap-recovery@session.service": "盘后缺口审计与补采",
     "ashare-stock-minute-recovery@session.service": "盘后个股分钟补采",
     "ashare-stock-minute-recovery@midday.service": "午间个股分钟补采",

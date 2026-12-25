@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 import gzip
 import json
 import os
@@ -11,8 +11,9 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
-from pipeline.calendar import previous_trading_day
+from pipeline.calendar import SHANGHAI, previous_trading_day
 from board_quote_watch import STOCK
+from closing_universe import MEMBERSHIP_FILE, roster
 
 
 class StockUniverse:
@@ -24,6 +25,8 @@ class StockUniverse:
         self.next_scan = 0
         self.files = {}
         self.codes = {}
+        self.listing_version = None
+        self.listed = set()
 
     def refresh(self, stamp):
         if stamp < self.next_scan:
@@ -59,9 +62,20 @@ class StockUniverse:
         for path in self.files.keys() - paths:
             del self.files[path]
             changed = True
-        if changed:
+        # Old constituent lists remain useful for history but must not keep
+        # re-enrolling a stock after a confirmed delisting date.
+        day = datetime.fromtimestamp(stamp, SHANGHAI).date().isoformat()
+        path = self.names.with_name(MEMBERSHIP_FILE)
+        try:
+            info = path.stat()
+            listing_version = (day, info.st_ino, info.st_mtime_ns)
+        except OSError:
+            listing_version = (day, None)
+        if changed or listing_version!=self.listing_version:
+            self.listing_version = listing_version
+            self.listed, retired = roster(path, day)
             all_codes = set().union(*(entry[1] for entry in self.files.values()))
-            self.codes = {c: c for c in sorted(all_codes)}
+            self.codes = {c: c for c in sorted((all_codes | self.listed)-retired.keys())}
 
 
 @dataclass
@@ -88,25 +102,47 @@ class StockMarketBatches:
         self.page_limits = {}
         self.market_response_failures = 0
         self.missing = set()
-        self.supplement_cursor = ''
+        # A page only has room for 480 minus the priority set. Keep the
+        # retry clock per code so residuals larger than a page can also back off.
+        self.supplement_due = {}  # code -> (next eligible time, consecutive empty results)
         self.next_supplement = 0
+        self.supplement_floor = 0
+
+    def reopen(self, stamp):
+        # The last trade before lunch or overnight does not establish a
+        # gap for the new session. Keep retry clocks until a real quote.
+        self.missing.clear()
+        if stamp >= self.split_until:
+            self.priority_next = False
+            self.market_response_failures = 0
 
     @staticmethod
     def group_for(code):
         return code[0] + '*' + code[-3:]
 
-    def choose(self, universe, base, watched, stamp):
+    def choose(self, universe, base, watched, stamp, *, settling=False, listed=None):
         if self.priority_next or not (universe.keys() - base.keys() - watched):
             return None
         pool = {**base, **universe}
         if stamp >= self.split_until:
-            if stamp >= self.next_supplement:
-                missing = sorted((self.missing & universe.keys()) - base.keys())
-                room = max(0, min(self.page_size, 480 - len(base)))
-                if missing and room:
-                    start = bisect_right(missing, self.supplement_cursor) % len(missing)
-                    extras = (missing[start:] + missing[:start])[:room]
-                    return StockPlan('supplement', {**base, **{c: c for c in extras}}, group=extras[-1])
+            if not settling and stamp >= self.supplement_floor and len(base) <= 480:
+                missing = self.missing & universe.keys()
+                if listed is not None:
+                    # Recheck the latest roster and active details at dispatch.
+                    # The archive may still contain hundreds of old symbols.
+                    missing = {c for c in missing if c in listed or c in base}
+                if missing:
+                    room = min(self.page_size, 480 - len(base))
+                    ready = sorted((self.supplement_due.get(code, (0, 0))[0], code) for code in missing)
+                    # A watched code in base still needs an exact request if
+                    # the wildcard missed it. It takes no extra page capacity.
+                    due_codes = [code for due, code in ready if due <= stamp]
+                    extras = [code for code in due_codes if code not in base][:room]
+                    # A newly viewed code has its own retry clock. It shares
+                    # the 180s floor but not an unrelated suspension's backoff.
+                    if (extras and stamp >= self.next_supplement) or any(c in base for c in due_codes):
+                        return StockPlan('supplement', {**base, **{c: c for c in extras}},
+                                         group=extras[-1] if extras else '')
             if len(pool) <= self.page_size:
                 return StockPlan('whole', pool)
             return StockPlan('whole', pool, self.full_selector)
@@ -122,18 +158,43 @@ class StockMarketBatches:
             return StockPlan('page', {c: c for c in chosen}, group=group)
         return StockPlan('group', {c: c for c in symbols}, group, group)
 
-    def finish(self, plan, observed, core, stamp):
+    def finish(self, plan, observed, core, stamp, *, listed=(), watched=()):
         if plan is None:
             self.priority_next = False
             return
         self.market_response_failures = 0
         count = len(observed & plan.symbols.keys())
         if plan.kind == 'supplement':
-            self.supplement_cursor = plan.group
-            self.next_supplement = stamp + 180
+            targets = plan.symbols.keys() & self.missing
+            # A denied/truncated batch with no reliable core is not evidence
+            # that a specific extra stock has no quote.
+            reliable = bool(count) and len(core.keys() & observed) >= .9 * len(core)
+            for code in targets:
+                due, failures = self.supplement_due.get(code, (0, 0))
+                # Details travel together in base. An early miss in a peer's
+                # turn cannot lengthen this code's own retry deadline.
+                if code not in observed and (not reliable or due > stamp):
+                    continue
+                missed = 0 if code in observed else min(3, failures + 1)
+                self.supplement_due[code] = stamp + (180, 360, 900, 1800)[missed], missed
+            first = min((self.supplement_due.get(c, (0, 0))[0] for c in self.missing), default=0)
+            self.supplement_floor = stamp + 180
+            self.next_supplement = max(self.supplement_floor, first)
             return
         if plan.kind == 'whole':
-            self.missing = plan.symbols.keys() - observed
+            missing = plan.symbols.keys() - observed
+            # Sector rosters retain historical and renamed codes. Do not
+            # spend full-market turns probing all of them. Keep accepting
+            # any valid wildcard quote and allow explicit detail requests.
+            if listed:
+                missing.intersection_update(set(listed).union(watched))
+            # Ordinary core misses do not trigger separate market sweeps.
+            missing.difference_update(core.keys() - set(watched))
+            if missing - self.missing:
+                self.next_supplement = min(self.next_supplement, stamp + 180)
+            self.missing = missing
+            self.supplement_due = {c: token for c, token in self.supplement_due.items()
+                                   if c in missing or (c not in observed and token[0] > stamp)}
             if count < .85 * len(plan.symbols) or len(core.keys() & observed) < .9 * len(core):
                 self.split_until = stamp + self.fallback_seconds
                 self.priority_next = True
@@ -148,12 +209,13 @@ class StockMarketBatches:
                 self.page_limits[plan.group] = max(1, count or len(plan.symbols)//2)
 
     def unavailable(self, plan, error, stamp):
-        # A failed transport supplies no quotes. Give the known direct batch
-        # the next allowed slot, retaining the group/page cursor for retry.
+        # A failed exact supplement says nothing about the wildcard. Resume
+        # it after the service cooldown, without a second exact-only turn.
         if plan is not None and error in ('transport_error', 'budget_exhausted'):
-            self.priority_next = True
+            self.priority_next = plan.kind != 'supplement'
             if plan.kind == 'supplement':
-                self.next_supplement = stamp + 180
+                self.missing.clear()
+                self.next_supplement = self.supplement_floor = stamp + 180
             if plan.kind == 'whole':
                 self.market_response_failures += 1
                 if self.market_response_failures >= 2:

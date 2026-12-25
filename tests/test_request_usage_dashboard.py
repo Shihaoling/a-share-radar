@@ -19,12 +19,209 @@ with patch.object(sys,"path",[str(DEPLOY),*sys.path]):
     import request_usage as usage
 
 
+
+class CaptureStatusTests(unittest.TestCase):
+    def test_thread_health_and_actual_market_observations_are_distinct(self):
+        with TemporaryDirectory() as root:
+            state=Path(root)
+            def ts(x):
+                return datetime.fromisoformat("2026-12-15T"+x+"+08:00").timestamp()
+            now=ts("10:10:00")
+            cap=state/"asset-research/capture-health.json"
+            board=state/"quote-output/board-live-summary.json"
+            self.assertEqual(usage.capture_status(state,now)["state"],"unknown")
+            meta=dict(schema_version=1,checked_at=now,errors={},last_ok=dict.fromkeys(
+                ["intraday","boards","cleanup","watches"],now),internal_name="private")
+            usage.write_snapshot(cap,meta)
+            row=dict(change_pct=.13,quoted_count=4,total_count=5,quote_at="2026-12-15T10:08:41+08:00")
+            packet=dict(schema_version=1,source="sxdata_board_summary",trade_date="2026-12-15",items={
+                "111111.TI":row,"222222.TI":dict(row,quoted_count=3),"333333.TI":dict(row,quote_at="2026-12-15T10:16:00+08:00"),
+                "444444.SI":row,"555555.TI":dict(row,quote_at="2026-12-15T10:01:01+08:00")})
+            usage.write_snapshot(board,packet)
+            data=usage.capture_status(state,now)
+            self.assertEqual((data["state"],data["boards"],data["recent_boards"]),("ok",2,1))
+            self.assertIn("10:08:41",data["board_at"])
+            self.assertNotIn(".TI",json.dumps(data))
+            self.assertNotIn("private",json.dumps(data))
+            self.assertEqual(usage.capture_status(state,now+90)["state"],"stale")
+            meta["errors"]={"watches":"TypeError: private"}
+            usage.write_snapshot(cap,meta)
+            info=usage.capture_status(state,now+10)
+            self.assertEqual(info["state"],"partial")
+            self.assertEqual(info["failed"],["watches"])
+            self.assertNotIn("private",json.dumps(info))
+            meta["errors"]={}
+            usage.write_snapshot(cap,meta)
+            usage.write_snapshot(board,dict(packet,items={}))
+            self.assertEqual(usage.capture_status(state,now)["recent_boards"],0)
+            for at in ("09:32:59","11:30:00","12:30:00","13:02:59","15:00:00"):
+                self.assertNotIn("recent_boards",usage.capture_status(state,ts(at)))
+            self.assertEqual(usage.capture_status(state,ts("13:03:00"))["recent_boards"],0)
+            self.assertEqual(usage.capture_status(state,ts("09:32:30"))["state"],"unknown")
+            cap.write_text("[")
+            self.assertEqual(usage.capture_status(state,now)["state"],"unknown")
+
+
+class RecoveryRunTests(unittest.TestCase):
+    def test_local_and_online_recovery_do_not_share_a_success_clock(self):
+        with TemporaryDirectory() as root:
+            path=Path(root)/"asset-research/evening-gap-health.json"
+            path.parent.mkdir()
+            before="2026-12-18T19:00:18+08:00"
+            after="2026-12-18T21:54:18+08:00"
+            payload=dict(trade_date="2026-12-18",last_success=before,last_local_success=after,
+                         runs=[dict(at=before,status="ready"),
+                               dict(at="2026-12-18T20:00:30+08:00",status="interrupted"),
+                               dict(at="2026-12-18T21:00:00+08:00",status="partial",
+                                    issues=dict(daily="unavailable",valuation="deferred",other="private")),
+                               dict(at=after,status="ready",local=True)])
+            path.write_text(json.dumps(payload))
+            data=usage.recovery_attempts(root)
+            self.assertEqual((data["last_success"],data["last_local_success"]),(before,after))
+            self.assertEqual(data["runs"][1]["status"],"interrupted")
+            self.assertEqual(data["runs"][2]["issues"],dict(daily="unavailable",valuation="deferred"))
+            self.assertTrue(data["runs"][3]["local"])
+
+    def test_legacy_file_is_one_check_and_excludes_prior_attempts_and_valuations(self):
+        with TemporaryDirectory() as root:
+            state=Path(root)
+            path=state/"asset-research/evening-gap-report.json"
+            path.parent.mkdir()
+            at="2026-12-15T21:00:28.879919+08:00"
+            info=dict(trade_date="2026-12-15",checked_at=at,stock_full_session_suspensions=["private-stock"],
+                      index_minutes=dict(remaining_clock_minutes=0),last_exact={
+                          "private-id":at,"valuation/private-id":at,"private-old":"2026-12-15T19:00:28+08:00"},
+                      daily=dict(stock=dict(new=7,missing=["private-id"]),ths=dict(new=2,missing=[])))
+            path.write_text(json.dumps(info))
+            actual=usage.recovery_runs(state)
+            self.assertTrue(actual["latest_only"] and actual["minutes_complete"])
+            row,=actual["checks"]
+            self.assertEqual((row["new"],row["missing"],row["exact"],row["suspensions"]),(9,1,1,1))
+            self.assertEqual(row["missing_by_kind"],dict(stock=1,ths=0))
+            self.assertNotIn("private",json.dumps(actual))
+            self.assertNotIn("daily_pending",actual)
+            (state/"recovery").mkdir()
+            with closing(sqlite3.connect(state/"recovery/gaps.sqlite3")) as db,db:
+                db.execute("CREATE TABLE recovery_gaps(kind,gap_key,resolved_at)")
+                db.execute("INSERT INTO recovery_gaps VALUES('quote','daily|2026-12-15|private-id',?)",
+                           (datetime.fromisoformat(at).timestamp()+30,))
+            latest=usage.recovery_runs(state)
+            self.assertEqual(latest["daily_pending"],0)
+            self.assertEqual(latest["checks"],actual["checks"])
+            self.assertNotIn("private",json.dumps(latest))
+            info["daily"]["stock"]["missing"]="bad"
+            path.write_text(json.dumps(info))
+            self.assertIsNone(usage.recovery_runs(state))
+            info["checks"]=[]
+            path.write_text(json.dumps(info))
+            self.assertIsNone(usage.recovery_runs(state))
+
+    def test_times_are_immutable_but_completed_tasks_update_the_standalone_status(self):
+        with TemporaryDirectory() as root:
+            state=Path(root)
+            path=state/"asset-research/evening-gap-report.json"
+            path.parent.mkdir()
+            (state/"relay").mkdir()
+            info=dict(trade_date="2026-12-15",index_minutes=dict(remaining_by_symbol={"private-id":9}),
+                      checks=[dict(at="2026-12-15T20:00:25+08:00",daily=dict(ths=dict(new=8,missing=13),
+                      stock=dict(new=3,missing=1)),minute_gaps=9,suspensions=3,exact=9,
+                      ths_estimates=dict(full=10,partial=1,unavailable=2,raw="private-id"),
+                      prior_daily=dict(no_history=8,older=2,recent=4),extra="private-id")])
+            path.write_text(json.dumps(info))
+            actual=usage.recovery_runs(state)
+            one,=actual["checks"]
+            self.assertEqual(one["ths_estimates"],dict(full=10,partial=1,unavailable=2))
+            self.assertEqual((one["new"],one["missing"],one["no_history"]),(11,14,8))
+            self.assertNotIn("private-id",json.dumps(actual))
+            self.assertNotIn("minutes_complete",actual)
+            with closing(sqlite3.connect(state/"relay/minute-observations.sqlite3")) as db,db:
+                db.execute("CREATE TABLE minute_recovery_tasks(day,id,complete)")
+                db.execute("INSERT INTO minute_recovery_tasks VALUES('2026-12-15','private-id',1)")
+            after=usage.recovery_runs(state)
+            self.assertTrue(after["minutes_complete"])
+            self.assertEqual(after["checks"],actual["checks"])
+            info["checks"][0]["minute_gaps"]=-1
+            path.write_text(json.dumps(info))
+            self.assertIsNone(usage.recovery_runs(state))
+
+
+class WindowUsageTests(unittest.TestCase):
+    def test_counts_are_exclusive_at_reset_and_missing_receipts_remain_unknown(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""CREATE TABLE state(key TEXT PRIMARY KEY,value REAL);
+                INSERT INTO state VALUES ('model_window_since',1000);
+                CREATE TABLE model_events(started_at REAL,total_tokens INTEGER);
+                INSERT INTO model_events VALUES(1000,150),(18999.99,NULL),(19000,NULL);""")
+            windows=[dict(start=0,end=1000),dict(start=1000,end=19000),
+                     dict(start=19000,end=37000),dict(start=37000,end=55000)]
+            usage.window_usage(db,55005,dict(closed_windows=windows))
+            self.assertNotIn("requests",windows[0])
+            self.assertEqual([v["requests"] for v in windows[1:]],[2,1,0])
+            self.assertEqual([v["token_receipts"] for v in windows[1:]],[1,0,0])
+            self.assertEqual([v["total_tokens"] for v in windows[1:]],[150,None,0])
+
+
+class CalendarProjectionTests(unittest.TestCase):
+    def sample(self):
+        return dict(schema_version=1,source="official_economic_calendar",schedule_day="2026-12-12",
+                    updated_at="2026-12-12T09:30:00+08:00",model="internal",
+                    events=[dict(indicator="fed",at="2026-11-30T19:00:00Z",period="2026-12",source_url="official",
+                                 release_levels=[dict(value=3.25)],release_data=dict(metrics=[dict(value=3.5)]),
+                                 release_analysis=dict(summary="public",references=[dict(title="News")]),unneeded="x"),
+                            dict(indicator="cpi",at="2026-12-31T17:00:00Z")],
+                    indicators=dict(fed=dict(name="FOMC"),cpi=dict(name="CPI")),
+                    analysis=dict(fed=dict(focus="FOMC"),cpi=dict(focus="CPI")))
+
+    def test_early_weekly_card_preserves_verified_section_times_only(self):
+        stamp="2026-12-13T18:00:00+08:00"
+        older="2026-12-12T12:00:00+08:00"
+        item=dict(schema_version=1,source="weekend_market_brief",week_start="2026-12-07",week_end="2026-12-11",
+                  market_through="2026-12-11",next_trade_day="2026-12-14",generated_at=stamp,sections={},
+                  section_times=dict(market=older,week_news=stamp,other="x"),section_receipts=dict(market="hidden"))
+        key,card=usage.opening_card("weekend-brief",item,"2026-12-13")
+        self.assertEqual(key,"weekendBrief")
+        self.assertEqual(card["section_times"],{"market":older})
+        self.assertNotIn("section_receipts",card)
+
+    def test_shanghai_month_and_actual_values(self):
+        feed=self.sample()
+        result=usage.current_calendar(feed)
+        self.assertEqual(result["month"],"2026-12")
+        self.assertEqual(set(result["analysis"]),{"fed"})
+        self.assertEqual(set(result["indicators"]),{"fed"})
+        self.assertNotIn("model",result)
+        self.assertEqual(len(feed["events"]),2)
+        self.assertEqual(result["events"],[{k:v for k,v in feed["events"][0].items() if k!="unneeded"}])
+
+    def test_current_month_fails_closed_and_full_calendar_survives(self):
+        for key,value in [("source","other"),("events",None),("schedule_day","12-2026"),
+                          ("events",[dict(indicator="fed",at="2026-12-01T16:00")])]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                usage.current_calendar({**self.sample(),key:value})
+        self.assertEqual(usage.current_calendar({**self.sample(),"schedule_day":"2026-10-01"})["events"],[])
+
+
 def when(clock):
     return datetime.fromisoformat("2026-11-19T"+clock+"+08:00").timestamp()
 
 
 def event(seq,api,clock,outcome="ok"):
     return dict(id=seq,api=api,started_at=when(clock),outcome=outcome)
+
+
+class CollectionReceiptTests(unittest.TestCase):
+    def test_whitelist_and_quarter_dates(self):
+        with TemporaryDirectory() as folder:
+            state=Path(folder)
+            usage.write_snapshot(state/"research-reports/collection.json",{"state":"waiting","error":"http_error","payload":"private"})
+            usage.write_snapshot(state/"fund-valuations/cache/coverage-20260930.json",
+                {"state":"partial","complete":284,"groups":289,"remaining":5,"extra":"private"})
+            items=usage.collection_health(state)
+            self.assertEqual(items[0]["reason"],"上游 HTTP 错误")
+            self.assertIn("2026-09-30",items[1]["name"])
+            self.assertNotIn("private",str(items))
+            self.assertIn("research_report",usage.METERED_APIS)
+            self.assertIn("fund_portfolio",usage.METERED_APIS)
 
 
 class UsageTests(unittest.TestCase):
@@ -47,8 +244,40 @@ class UsageTests(unittest.TestCase):
     def result(self,clock):
         return usage.dashboard(when(clock),self.state)
 
+    def test_quote_attempts_count_once_after_finish_and_exclude_non_trading_or_unsent(self):
+        self.gate["recent"]=[
+            dict(event(1,"rt_k","09:29:59"),route="primary",duration_ms=171),
+            dict(event(2,"rt_k","09:30:11","transport_error"),route="primary",duration_ms=8100,transport="open_timeout"),
+            dict(event(3,"rt_k","09:30:19"),route="backup",duration_ms=2300,row_count=359),
+            dict(event(4,"rt_idx_k","09:30:33"),route="primary",duration_ms=188,row_count=0),
+            dict(event(5,"rt_k","09:30:41","in_flight"),route="primary"),
+            dict(event(6,"news","09:30:49","http_429"),route="primary"),
+            dict(event(7,"rt_etf_k","09:30:55","invalid_payload"),route="primary",duration_ms=540)]
+        self.take("09:31:00")
+        self.gate["recent"][4].update(outcome="provider_429",duration_ms=390)
+        self.take("09:31:05")
+        self.take("09:31:06")
+        data=self.result("09:31:10")["relay"]["intraday_quality"]
+        self.assertEqual(data["day"],"2026-11-19")
+        ix,stock,backup,etf=data["groups"]
+        self.assertEqual((ix["empty"],ix["ok"],etf["invalid"]),(1,0,1))
+        self.assertEqual((stock["requests"],stock["timeout"],stock["limited"],stock["p90_ms"]),(2,1,1,8100))
+        self.assertEqual((backup["route"],backup["ok"]),("backup",1))
+
+    def test_quotes_split_at_open_and_lunch_by_send_time(self):
+        self.gate["recent"]=[dict(event(i,"rt_k",clock),route="primary",duration_ms=100*i,row_count=4)
+                             for i,clock in enumerate(("09:30:25","09:59:59","10:00:00","11:30:01","13:00:01"),1)]
+        self.take("13:00:05")
+        quality=self.result("13:01:00")["relay"]["intraday_quality"]
+        self.assertEqual(quality["groups"][0]["requests"],4)
+        self.assertEqual({k:v[0]["requests"] for k,v in quality["periods"].items()},
+                         dict(opening=2,morning=3,afternoon=1))
+        self.assertEqual(quality["periods"]["opening"][0]["p90_ms"],200)
+        self.assertEqual({k:v[0]["requests"] if v else 0 for k,v in quality["windows"].items()},
+                         dict(opening=2,late_morning=1,early_afternoon=1,closing=0))
+
     def test_finished_late_once_and_zero_minutes_use_wall_clock(self):
-        self.gate["recent"]=[event(1,"news","09:29:55"),event(2,"rt_idx_k","09:30:01","in_flight")]
+        self.gate["recent"]=[dict(event(1,"news","09:29:55"),route="primary"),event(2,"rt_idx_k","09:30:01","in_flight")]
         self.gate["apis"]={"news":{"starts":1,"outcomes":{"ok":1}},"rt_idx_k":{"starts":1,"outcomes":{}}}
         self.take("09:30:15")
         self.gate["recent"][1]["outcome"]="http_429"
@@ -122,6 +351,40 @@ class UsageTests(unittest.TestCase):
             return model.infer_article({"full_text":"secret-article","title":"secret-title"},{},
                                        "secret-key",prompt="secret-prompt",validator=lambda row:row)
 
+    def test_recent_timings_and_cause_allowlist(self):
+        self.assertEqual(usage.latency([10,30,50,None,-4,True,20]),dict(samples=4,median_ms=25,p90_ms=50,high_ms=50))
+        self.take("08:00:00")
+        with patch("pipeline.usage_meter.clock.time",return_value=when("08:55:00")):
+            query = model_start("market_reading")
+        with patch("pipeline.usage_meter.clock.time",return_value=when("08:55:01")):
+            model_finish(query,False,{},"secret")
+            model_finish(query,True,{})
+        data = self.result("09:00:00")["minimax"]["rolling"]["3600"]
+        self.assertEqual((data["median_ms"],data["failures"]),(1000,{"other":1}))
+        self.assertEqual((data["failed_ms"],data["failed_samples"]),(1000,1))
+        self.assertIsNone(data["failed_tokens"])
+        self.assertEqual(data["failed_token_receipts"],0)
+        with closing(connect(self.db)) as db:
+            self.assertNotIn("secret"," ".join(db.iterdump()))
+        self.assertEqual(model._failure_group(model.ModelFailure("http_429_plan_or_quota")),"quota")
+        self.assertEqual(model._failure_group(model.ModelFailure("invalid_analysis_invalid_json")),"format")
+
+    def test_plan_window_is_not_the_last_five_hours(self):
+        self.take("08:00:00")
+        with patch("pipeline.usage_meter.clock.time",return_value=when("08:59:59")):
+            before=model_start("market_reading","high")
+            model_finish(before,True,{"total_tokens":53})
+        with patch("pipeline.usage_meter.clock.time",return_value=when("09:00:00")):
+            new=model_start("news_analysis","low")
+            model_finish(new,True,{"total_tokens":27})
+        plan={"fresh":True,"interval":{"start":when("09:00:00")}}
+        with closing(connect(self.db)) as db:
+            result=usage.rolling_model(db,when("09:12:00"),plan)
+            self.assertEqual(result["plan"]["total_tokens"],27)
+            self.assertEqual(result["plan"]["scopes"]["news_analysis"]["efforts"],{"low":1})
+            self.assertEqual(result["3600"]["total_tokens"],80)
+            self.assertNotIn("plan",usage.rolling_model(db,when("09:12:00"),dict(plan,fresh=False)))
+
     def test_rolling_minimax_has_exact_second_boundaries_and_pending_receipts(self):
         self.take("08:00:00")
         with patch("pipeline.usage_meter.clock.time",return_value=when("08:59:29")):
@@ -136,6 +399,12 @@ class UsageTests(unittest.TestCase):
         recent = self.result("09:00:30")["minimax"]["rolling"]
         self.assertEqual((recent["60"]["requests"],recent["60"]["total_tokens"],recent["60"]["token_receipts"]),(2,6,1))
         self.assertEqual(recent["3600"]["total_tokens"],15)
+        self.assertEqual(recent["3600"]["failed_tokens"],6)
+        self.assertEqual(recent["3600"]["failed_token_receipts"],1)
+        self.assertEqual(recent["60"]["scopes"]["market_reading"]["failed_tokens"],6)
+        self.assertEqual(recent["3600"]["scopes"]["economic_release"]["failed_tokens"],0)
+        self.assertEqual(recent["60"]["scopes"]["trend_brief"]["failed_tokens"],0)
+        self.assertEqual(recent["60"]["pending"],1)
         self.assertEqual(recent["86400"]["observed_seconds"],3630)
         self.assertIsNone(recent["60"]["scopes"]["trend_brief"]["total_tokens"])
         self.assertEqual(recent["60"]["scopes"]["news_analysis"]["total_tokens"],0)
@@ -182,12 +451,75 @@ class UsageTests(unittest.TestCase):
                 model.infer_article({"full_text":"article"},{"answer_effort":"low"},"key",stage=stage,
                                     prompt="固定格式",validator=lambda row:row)
         sent = [json.loads(call.args[0].data) for call in opener.open.call_args_list]
+        self.assertTrue(all(row["model"] == "MiniMax-M4" and row["reasoning_split"] is True for row in sent))
         self.assertEqual([row["reasoning_effort"] for row in sent],
-                         ["medium","xhigh","medium","medium","medium","high","low","max","max"])
+                         ["medium","high","medium","medium","medium","high","low","max","low"])
         self.assertTrue(all("原来的说明" in row["messages"][0]["content"] for row in sent[:2]))
         self.assertIn("仅修改说明",sent[-3]["messages"][0]["content"])
         self.assertIn("复核说明",sent[-1]["messages"][0]["content"])
         self.assertEqual(json.loads(path.read_text())[PLAN_STAGE]["reasoning_effort"],"max")
+
+    def test_fund_prompts_match_admin_and_do_not_change_complex_research(self):
+        from research_assistant import ask, ANSWER_STAGE, REVIEW_STAGE, ANSWER_PROMPT, REVIEW_PROMPT
+        from minimax_prompt_catalog import prompt_item
+        from pipeline.minimax_prompts import save_note,read_settings
+        path=self.state/"minimax-prompts.json"
+        opener=Mock()
+        response=Mock()
+        response.read.return_value=b'{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}'
+        opener.open.return_value=nullcontext(response)
+        fund=dict(code="000001.OF",valuation_comparison=[dict(key="holding_dv_ttm",value=3.2,unit="%",as_of="2026-12-15")])
+        packet=dict(question="分析基金持仓股息率差异",evidence=[dict(skill="otc_funds",funds=[fund],count=1)])
+        with patch.dict(os.environ,{"RADAR_MINIMAX_PROMPTS_FILE":str(path)}), \
+             patch.object(model.urllib.request,"build_opener",return_value=opener):
+            for stage,prompt in ((ANSWER_STAGE,ANSWER_PROMPT),(REVIEW_STAGE,REVIEW_PROMPT)):
+                save_note(path,stage,"单独注明披露日期",0,reasoning_effort="medium")
+                entry=prompt_item(stage,read_settings(path)[stage])
+                self.assertLess(len(entry["focused_prompt"]),len(entry["system_prompt"]))
+                for body,key in ((packet,"focused_prompt"),({**packet,"question":"结合公告和研报解读持仓股息率"},"system_prompt")):
+                    ask(body,"key",prompt,lambda r:r,4096,stage=stage)
+                    sent=json.loads(opener.open.call_args.args[0].data)
+                    self.assertEqual(sent["messages"][0]["content"],entry[key])
+                    self.assertIn("单独注明披露日期",entry[key])
+                    self.assertEqual(sent["reasoning_effort"],"medium")
+
+    def test_prompt_catalog_shows_weekly_retry_and_announcement_checks(self):
+        from minimax_prompt_catalog import prompt_item
+        from weekend_brief import RETRY_PROMPT
+        from announcement_analysis import CORRECTIONS
+        item=prompt_item("market_weekend_brief",{"note":"仅列已核实数据"})
+        self.assertIn(RETRY_PROMPT,item["retry_prompt"])
+        self.assertIn("仅列已核实数据",item["retry_prompt"])
+        self.assertIn("仅列已核实数据",item["system_prompt"])
+        self.assertEqual(prompt_item("announcement_analysis",{})["corrections"],list(CORRECTIONS.values()))
+        self.assertNotIn("corrections",item)
+
+    def test_focused_valuation_effort_real_outbound_and_override(self):
+        from research_assistant import ask, ANSWER_STAGE, REVIEW_STAGE
+        from pipeline.minimax_prompts import save_note
+        path=self.state/"minimax-prompts.json"
+        opener=Mock()
+        response=Mock()
+        response.read.return_value=b'{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}'
+        opener.open.return_value=nullcontext(response)
+        fund=dict(code="000001.OF",valuation_comparison=[dict(key="holding_dv_ttm",value=0,unit="%",as_of="2026-12-15")])
+        packet=dict(question="分析基金持仓股息率差异",evidence=[dict(skill="otc_funds",funds=[fund],count=1)])
+        with patch.dict(os.environ,{"RADAR_MINIMAX_PROMPTS_FILE":str(path)}), \
+             patch.object(model.urllib.request,"build_opener",return_value=opener):
+            for stage in (ANSWER_STAGE,REVIEW_STAGE):
+                ask(packet,"key","回答",lambda r:r,16384 if stage==ANSWER_STAGE else 4096,stage=stage)
+            ask(packet,"key","回答",lambda r:r,16384,stage=ANSWER_STAGE,answer_effort="xhigh")
+            ask({**packet,"question":"分析研报中的基金持仓股息率"},"key","回答",lambda r:r,4096,stage=REVIEW_STAGE)
+            save_note(path,REVIEW_STAGE,"复核完整性",0,reasoning_effort="high")
+            ask(packet,"key","回答",lambda r:r,4096,stage=REVIEW_STAGE)
+            model.infer_article(dict(full_text="",digest_articles=[packet]),{},"key",
+                                prompt="摘要",validator=lambda r:r,stage="news_digest")
+        sent=[json.loads(call.args[0].data) for call in opener.open.call_args_list]
+        self.assertEqual([(r["reasoning_effort"],r["max_completion_tokens"]) for r in sent[:-1]],
+                         [("medium",4096),("low",4096),("xhigh",16384),("medium",4096),("high",4096)])
+        self.assertEqual(json.loads(sent[0]["messages"][1]["content"]),packet)
+        self.assertIn("复核完整性",sent[4]["messages"][0]["content"])
+        self.assertEqual(json.loads(sent[-1]["messages"][1]["content"])["articles"],[packet])
 
     def test_raw_usage_from_rejected_outputs_and_http_errors_model_scopes_and_privacy(self):
         self.take("09:29:00")
@@ -204,6 +536,10 @@ class UsageTests(unittest.TestCase):
         data = self.result("09:46:05")["minimax"]
         self.assertEqual((data["observed"]["requests"],data["observed"]["success"],data["observed"]["failed"]),(3,1,2))
         self.assertEqual((data["observed"]["usage_responses"],data["observed"]["total_tokens"]),(2,38))
+        detail = data["rolling"]["3600"]
+        self.assertEqual((detail["accepted"],detail["failed"],detail["pending"],detail["samples"]),(1,2,0,3))
+        self.assertEqual(detail["scopes"]["training_labels"]["failures"],{"truncated":1})
+        self.assertEqual(detail["scopes"]["training_labels"]["efforts"],{"low":1})
         self.assertEqual(data["scopes"]["training_labels"]["input_tokens"],35)
         self.assertEqual(data["scopes"]["news_analysis"]["failed"],1)
         period = data["periods"]["trading"]
@@ -304,8 +640,13 @@ class UsageTests(unittest.TestCase):
                          "news":[{"source":"财联社","title":"测试快讯"}],
                          "collection":{"status":"ready"},"fallback":{},**source_fields})
         self.assertEqual(json.loads((folder/"public-research.json").read_bytes())["fund_state"],{"status":"ready"})
-        self.assertEqual(json.loads((folder/"public-health.json").read_bytes()),
-                         {"status":"ready","article_count":342,"training_samples":600,**source_fields})
+        # Health is now generated from the running collectors, never site/health.json.
+        live = json.loads(health.read_bytes())
+        self.assertEqual(live["schema_version"], 1)
+        self.assertIn("market_session", live)
+        self.assertIn("generated_at", live)
+        self.assertFalse({"article_count","training_samples","requests_this_run"}.intersection(live))
+        self.assertEqual([row["id"] for row in live["sources"]], ["sxdata"])
         self.assertNotIn("usage",(folder/"public-news.json").read_text())
         original["news_digest"].update(summary="最新摘要",usage={"total_tokens":33})
         news.write_text(json.dumps(original))
@@ -318,8 +659,69 @@ class UsageTests(unittest.TestCase):
         usage.publish_feeds(self.state,versions,site)
         checked.append({"id":"minimax","name":"专属模型"})
         self.assertEqual(json.loads(home.read_bytes())["sources"],checked)
-        self.assertEqual(json.loads(health.read_bytes())["sources"],checked)
+        self.assertEqual({s["id"] for s in json.loads(health.read_bytes())["sources"]}, {"sxdata","minimax"})
         self.assertEqual(json.loads((site/"health.json").read_bytes())["sources"][0]["id"],"ecb")
+
+    def test_workspace_projections_preserve_chart_units_and_latest_points(self):
+        bars = [{"date": "2026-12-0"+str(i), "open": i, "close": i+1, "volume": 15,
+                 "volume_unit": "lot", "amount": 91, "amount_unit": "CNY_thousand",
+                 "provider": "stock_api"} for i in (1, 3, 2)]
+        raw = {"market": [{"id":"sh000001","history":bars}],
+               "sectors": [{"id":"801010.SI","history":bars,"market_cap_history":bars,
+                            "stocks":[{"ts_code":"000001.SZ"}]}]}
+        full = usage.public_overview(raw, {})
+        small = usage.workspace_view(full)
+        self.assertEqual([bar["close"] for bar in small["market"][0]["history"]], [2,4,3])
+        self.assertEqual(small["market"][0]["history"][-1]["volume_unit"], "lot")
+        self.assertEqual(small["sectors"][0]["history"], [bars[2],bars[1]])
+        self.assertEqual(len(full["sectors"][0]["history"]), 3)
+        self.assertEqual(small["sectors"][0]["stocks"], raw["sectors"][0]["stocks"])
+        self.assertEqual(small["sectors"][0]["market_cap_history"][-1]["date"], "2026-12-03")
+        ids = ("index:000001.SH", "sector:801010.SI", "stock:000001.SZ")
+        flow = usage.workspace_liquidity({"schema_version":1,"items":{c:{"amount":1} for c in ids}})
+        self.assertEqual(set(flow["items"]), set(ids[:2]))
+        self.assertEqual(list(usage.workspace_liquidity(flow, "index:")["items"]), [ids[0]])
+        with self.assertRaises(ValueError):
+            usage.workspace_liquidity({"schema_version":1,"items":{"stock:000001.SZ":{}}})
+
+    def test_overview_keeps_chart_values_and_republishes_when_research_changes(self):
+        site = self.state / "site"
+        site.mkdir()
+        research_dir = self.state / "research-output"
+        research_dir.mkdir()
+        research = research_dir / "research.json"
+        member = {"ts_code":"600001.SH", "name":"成分股", "price":10, "provider":"stock_api", "weight_pct":22}
+        bars = [{"date":"2026-11-30", "close":8, "source":"other"},
+                {"date":"2026-12-01", "close":9, "provider":"stock_api", "complete":True},
+                {"date":"2026-12-02", "close":10, "change_pct":11.1, "source":"stock_api", "previous_close":9}]
+        sector = {"id":"801010.SI", "taxonomy":"SW2021", "level":"L1", "history":bars,
+                  "market_cap_history":[{"date":"2026-12-02","value":500}], "stocks":[member]}
+        index = {"id":"sh000001", "name":"上证指数", "daily_quote":{"price":10,"quote_date":"2026-12-02"}}
+        raw = {"schema_version":1,"market":[index],"sectors":[sector],"generated_at":"2026-12-01T15:00:00+08:00",
+               "news":[{"title":"旧稿"}],"intraday":{"unused":[1, 2]},"ledger":["older"]}
+        (site / "view.json").write_text(json.dumps(raw))
+        packet = {"entities":{}, "data_checks":[{"entity_id":"sh000001","status":"conflict","comparisons":[1,2]}],
+                  "moneyflow":{"trade_date":"2026-12-02","stocks":{"600001.SH":{"net_mf_amount":5,"usage":4}}}}
+        research.write_text(json.dumps(packet))
+        versions = {}
+        usage.publish_feeds(self.state,versions,site)
+        target = self.state / "request-usage/public-overview-view.json"
+        view = json.loads(target.read_bytes())
+        self.assertEqual(view["generated_at"],raw["generated_at"])
+        self.assertEqual(view["market"],[index])
+        self.assertEqual(view["sectors"][0]["history"],bars[1:])
+        self.assertEqual(view["sectors"][0]["market_cap_history"],sector["market_cap_history"])
+        self.assertEqual(view["sectors"][0]["stocks"],[{**member,"moneyflow":{"net_mf_amount":5,"date":"2026-12-02"}}])
+        self.assertEqual(view["data_checks"],[{"entity_id":"sh000001","status":"conflict"}])
+        self.assertFalse({"news","ledger","intraday"}.intersection(view))
+        stamp = usage.file_version(target)
+        usage.publish_feeds(self.state,versions,site)
+        self.assertEqual(usage.file_version(target),stamp)
+        packet["data_checks"][0]["status"] = "verified"
+        research.write_text(json.dumps(packet))
+        usage.publish_feeds(self.state,versions,site)
+        self.assertEqual(json.loads(target.read_bytes())["data_checks"][0]["status"],"verified")
+        self.assertNotEqual(usage.file_version(target),stamp)
 
     def test_read_only_wal_fallback_requires_stable_main_and_absent_sidecars(self):
         path=self.state/"model.sqlite3"

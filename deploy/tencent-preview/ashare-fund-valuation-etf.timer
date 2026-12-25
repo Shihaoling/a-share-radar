@@ -1,0 +1,13 @@
+[Unit]
+Description=Schedule fund valuation etf
+
+[Timer]
+Unit=ashare-fund-valuation-input@etf.service
+OnCalendar=Mon..Fri *-*-* 19:07:13 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 21:23:13 Asia/Shanghai
+OnCalendar=Tue..Sat *-*-* 06:13:13 Asia/Shanghai
+AccuracySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

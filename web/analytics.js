@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   let cfg, loaded = false, lastPage = null;
-  const titles = {overview:'市场总览',sectors:'板块雷达',news:'A股关联资讯',forecast:'预测实验室',review:'每日复盘',settings:'数据设置',analytics:'访问统计'};
+  const titles = {overview:'市场总览',sectors:'板块雷达',news:'A股关联资讯',reports:'研报',trend:'趋势观察室',funds:'场内基金','funds-otc':'场外公募',settings:'数据设置',analytics:'访问统计'};
   const initial = location.hash.slice(1);
   let current = {page: titles[initial] ? initial : 'overview', title: titles[initial] || titles.overview};
   function track(detail) {
@@ -18,7 +18,7 @@
     window.goatcounter.count({path:'pageview:' + page, title:'浏览 · ' + String(current.title || page),event:true,no_session:true,referrer:''});
   }
   window.addEventListener('radar:navigate', e => track(e.detail));
-  fetch('./data/analytics.json', {cache:'no-store'}).then(r => r.ok ? r.json() : null).then(value => {
+  (window.GuanlanAnalyticsConfig || fetch('./data/analytics.json', {cache:'no-store'}).then(r => r.ok ? r.json() : null)).then(value => {
     cfg = value;
     if (!cfg?.enabled || !/^https:\/\/[a-z0-9-]+\.goatcounter\.com\/count$/.test(cfg.endpoint)) return;
     if (['localhost','127.0.0.1',''].includes(location.hostname)) return;

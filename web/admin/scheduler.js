@@ -8,7 +8,7 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
   const statuses = {running:'运行中', success:'成功', failed:'失败', skipped:'跳过', unknown:'待确认'};
   const timerLabels = {active:'已启用', inactive:'未运行', failed:'定时器失败', activating:'启动中', deactivating:'停止中'};
   const outcomes = {ok:'成功', provider_429:'上游业务码 429', http_429:'HTTP 429', transport_error:'传输失败', provider_rate_limited:'上游限流', in_flight:'请求中', legacy_unobserved:'未记录结果'};
-  const sources = {initializing:'调度快照', services:'服务状态', timers:'定时器', journal:'运行日志', traffic:'请求计量', collector:'状态采集', control:'任务控制'};
+  const sources = {refreshing:'新快照正在读取',quote_schedule:'行情批次',initializing:'调度快照', services:'服务状态', timers:'定时器', journal:'运行日志', traffic:'请求计量', collector:'状态采集', control:'任务控制'};
   const reasons = {condition:'执行条件未满足', 'exec-condition':'执行条件未满足', 'exit-code':'进程退出异常', timeout:'超时', signal:'收到终止信号', 'oom-kill':'内存不足', shared_spacing:'共享请求间隔', rate_limited:'冷却限流', transport_error:'传输冷却', http_error:'HTTP 冷却', budget_exhausted:'任务预算耗尽', adaptive_spacing:'自适应请求间隔'};
   let active = false, authorized = false, loading = false, writing = false, epoch = 0, failedRead = false;
   let snapshot = null;
@@ -241,10 +241,15 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
     const hash = location.hash;
     if (hash !== '#main') active = hash === '#scheduler' || hash === '#policy-section';
     el('scheduler').hidden = !active; el('usage').hidden = active;
-    for (const [id,current] of [['usage-link',!active],['scheduler-link',active]]) {
-      if (current) el(id).setAttribute('aria-current','page'); else el(id).removeAttribute('aria-current');
+    const target=active?'#scheduler':hash==='#visitor-section'||hash==='#prompt-section'?hash:'#usage';
+    for (const link of document.querySelectorAll('.admin-nav a')) {
+      if (link.getAttribute('href')===target) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
     }
     if (active && authorized) load();
+    if(['#usage','#scheduler','#policy-section','#visitor-section','#prompt-section'].includes(hash)){
+      requestAnimationFrame(()=>el(hash.slice(1))?.scrollIntoView({block:'start'}));
+    }
   }
   el('schedule-refresh').addEventListener('click', load);
   el('schedule-filter').addEventListener('change', renderTasks);

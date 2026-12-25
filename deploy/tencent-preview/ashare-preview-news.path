@@ -3,6 +3,7 @@ Description=Run the MiniMax worker after new articles are committed
 
 [Path]
 PathExists=/var/lib/ashare-radar-preview/news/analyze.trigger
+PathExists=/var/lib/ashare-radar-preview/request-usage/current-digest.trigger
 Unit=ashare-preview-news@analyze.service
 
 [Install]

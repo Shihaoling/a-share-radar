@@ -1,0 +1,148 @@
+/* Secondary research pages use the same daylight palette as the workspace. */
+:root[data-market-theme] body:has(.study-nav, .vd-root) {
+  --study-accent:var(--market-link);
+  --study-sea:#067775;
+  --study-tint:color-mix(in srgb,var(--market-surface) 94%,var(--study-accent));
+  --study-edge:color-mix(in srgb,var(--market-border) 84%,var(--study-accent) 16%);
+  --study-shine:linear-gradient(120deg,#2dbbcc12,transparent 42%,#428bdc0f);
+  --study-shadow:0 3px 5px -4px #11365418,0 12px 30px -20px #0f315c40,inset 1px 1px 0 #ffffff28;
+  --study-mark:linear-gradient(130deg,#21b8b8,#3682e8);
+  min-height:100vh;font-variant-numeric:tabular-nums;color:var(--market-ink)
+}
+:root:is([data-market-theme=night],[data-market-theme=dusk]) body:has(.study-nav,.vd-root) {--study-sea:#76ddcd}
+.masthead:has(.study-nav),body:has(.vd-root) .masthead {border-bottom:1px solid var(--market-border)}
+.masthead .study-nav {display:flex;align-items:center;margin-left:auto;gap:5px;padding:4px;
+ background:color-mix(in srgb,var(--study-tint) 73%,transparent);border:1px solid var(--market-border);border-radius:14px}
+.masthead .study-nav a {padding:7px 14px;line-height:1.5;border:0;letter-spacing:.02em;border-radius:10px;
+ font-weight:550;color:var(--market-ink);font-size:13px;text-decoration:none}
+.masthead .study-nav a:is(:hover,:focus-visible) {color:var(--study-accent);background:var(--market-surface);box-shadow:var(--study-shadow)}
+body:has(.study-nav) :is(.masthead>div,main){width:min(calc(100% - 70px),1120px)}
+body:has(.study-nav) :is(.masthead>div,.profile,.research,.members,.asset-chart-view,.val-detail) {box-sizing:border-box}
+body:has(.study-nav) .masthead>div {min-height:65px}
+body:has(.study-nav) main {padding:24px 0 36px}
+:root[data-market-theme] body:has(.study-nav) :is(.profile,.members,.research,.asset-chart-view,.member-live,.val-detail),
+:root[data-market-theme] .vd-root .vd-card {
+  border:1px solid var(--market-border);box-shadow:var(--study-shadow);
+  background:var(--glass-reflection),color-mix(in srgb,var(--market-surface) 93%,transparent);
+  border-radius:18px
+}
+:root[data-market-theme] body:has(.study-nav) .profile {
+  position:relative;isolation:isolate;overflow:hidden;gap:18px 26px;
+  background:var(--glass-reflection),radial-gradient(ellipse 52% 155% at 100% 100%,#29b9c321,transparent),var(--study-shine),var(--market-surface)
+}
+body:has(.study-nav) .profile::after {position:absolute;content:"";inset:-155px -125px auto auto;
+ width:480px;aspect-ratio:1;border-radius:50%;pointer-events:none;z-index:-1;
+ background:repeating-radial-gradient(ellipse at 68% 32%,transparent 0 12px,var(--study-sea) 13px,transparent 14px);
+ transform:rotate(-27deg) scaleY(.69);opacity:.07;mask-image:linear-gradient(80deg,transparent,#000)}
+body:has(.study-nav) .profile .meta {display:inline-block;color:var(--study-accent);font-weight:580;letter-spacing:.02em;font-size:13px}
+body:has(.study-nav) .identity h1 {font-size:clamp(24px,2.5vw,34px);letter-spacing:.01em;overflow-wrap:anywhere;line-height:1.36}
+body:has(.study-nav) .profile .member-jump {text-decoration:none;font-size:13px;color:var(--study-accent);font-weight:570}
+body:has(.study-nav) .profile .member-jump:hover {text-decoration:underline;text-underline-offset:4px}
+body:has(.study-nav) .profile .quote-strip {gap:14px}
+body:has(.study-nav) .profile .quote-strip strong {font-size:clamp(20px,2.35vw,30px);letter-spacing:-.02em}
+body:has(.study-nav) .profile .quote-strip small {font-size:12px;text-wrap:balance}
+body:has(.study-nav) #asset-price {color:var(--market-ink)}
+body:has(.study-nav) :is(.members,.research,.asset-chart-view,.member-live,.val-detail) {margin-top:18px}
+body:has(.study-nav) :is(.members-head h2,.member-live-heading h2,.research h2,.ac-head h2,.val-heading h2),
+.vd-root .vd-section-title h2 {font-size:18px;font-weight:640;line-height:1.5;letter-spacing:.01em;color:var(--market-ink)}
+:is(.members-head,.member-live-heading,.research-heading,.val-heading) h2::before,.vd-root h1::before {
+  content:"";display:inline-block;vertical-align:-.03em;width:4px;height:.9em;border-radius:3px;margin-right:10px;
+  background:var(--study-mark)
+}
+body:has(.study-nav) .member-live {padding:18px 23px}
+body:has(.study-nav) .ac-legend {min-height:26px;margin:6px 0 10px;font-size:12px}
+body:has(.study-nav) .ac-level {color:var(--market-muted);font-variant-numeric:tabular-nums}
+body:has(.study-nav) .val-heading a {text-underline-offset:4px;text-decoration-thickness:1px}
+body:has(.study-nav) :is(.research-metric,.val-detail select) {border-radius:13px}
+body:has(.study-nav) .research-metric {background:var(--study-shine),var(--market-raised);border-color:var(--market-border)}
+body:has(.study-nav) .metric-value {font-size:clamp(21px,2.2vw,27px)}
+body:has(.study-nav) .research-grid {gap:13px}
+body:has(.study-nav) .research h3 {color:var(--study-accent);font-size:15px;letter-spacing:.015em}
+body:has(.study-nav) :is(.research-metric h4,.metric-value small) {color:var(--market-ink)}
+body:has(.study-nav) :is(.members,.research,.asset-chart-view,.val-detail) :is(select,input) {min-height:33px;border-radius:9px}
+body:has(.study-nav) .members tbody tr:hover {background:var(--market-hover)}
+@media(min-width:781px){
+ body:has(.study-nav) .research-metric {transition:transform .18s,border-color .18s}
+ body:has(.study-nav) .research-metric:is(:hover,:focus-within){border-color:var(--study-edge);transform:translateY(-2px)}
+}
+@media(min-width:781px) and (max-width:1220px) {
+ body:has(.study-nav) :is(.masthead>div,main) {width:calc(100% - 80px);margin-left:24px}
+}
+@media(max-width:780px){
+ body:has(.study-nav) .masthead {position:sticky;top:0;z-index:15;background:var(--study-shine),var(--market-surface)}
+ body:has(.study-nav) :is(.masthead>div,main){width:calc(100% - 26px)}
+ body:has(.study-nav) .masthead>div {box-sizing:border-box;gap:10px;padding-right:49px;min-height:60px}
+ body:has(.study-nav) .masthead>div>span {display:none}
+ body:has(.study-nav) .masthead>div .study-nav {gap:0;padding:2px;border-radius:12px}
+ .masthead .study-nav a {padding:7px 10px;font-size:12px}
+ body:has(.study-nav) #research-assistant .assistant-toggle {width:42px;height:42px;right:max(9px,env(safe-area-inset-right));border-radius:14px;
+   bottom:clamp(max(10px,env(safe-area-inset-bottom)),var(--lift,100%),calc(100% - 51px))}
+ body:has(.study-nav) main {padding:14px 0 24px}
+ body:has(.study-nav) main [id] {scroll-margin-top:72px}
+ :root[data-market-theme] body:has(.study-nav) .profile {padding:16px 17px;gap:11px}
+ body:has(.study-nav) .profile .quote-strip {gap:8px 12px}
+ body:has(.study-nav) .profile .quote-strip small {font-size:11px}
+ body:has(.study-nav) .profile .quote-strip strong {font-size:21px}
+ body:has(.study-nav) :is(.members,.research,.asset-chart-view,.member-live,.val-detail) {margin-top:13px}
+ body:has(.study-nav) .member-live {padding:14px 16px}
+ body:has(.study-nav) :is(.members-head h2,.member-live-heading h2,.research h2,.ac-head h2,.val-heading h2) {font-size:16px}
+ body:has(.study-nav) .research-grid {gap:9px}
+ body:has(.study-nav) .ac-legend {font-size:11px;gap:5px 9px}
+ body:has(.study-nav) .ac-level {white-space:nowrap}
+}
+@media(max-width:368px){
+ .masthead .study-nav a {padding-inline:7px}
+ body:has(.study-nav) .masthead>div {gap:6px}
+ body:has(.study-nav) .masthead>div>a:nth-child(2) {font-size:17px}
+}
+@media(max-width:335px){
+ .masthead .study-nav a {padding-inline:5px}
+ body:has(.study-nav) .masthead>div {padding-right:45px}
+}
+/* The tabs and histogram are the first decision on the valuation page. */
+body:has(.vd-root) .masthead>div {width:min(1150px,calc(100% - 40px))}
+body main.vd-root {width:min(1150px,calc(100% - 40px));margin:0 auto;padding:24px 0 60px;gap:16px}
+.vd-root .vd-title h1 {margin:0;font-size:24px;letter-spacing:.02em}
+.vd-root #vd-tabs {gap:3px;padding:4px;border-radius:13px;background:var(--study-tint)}
+.vd-root #vd-tabs button {min-height:34px;padding:6px 16px;border:1px solid transparent;background:none;color:var(--market-muted);font-weight:550;border-radius:10px;font-size:13px}
+.vd-root #vd-tabs button[aria-pressed=true] {background:var(--market-surface);color:var(--study-accent);box-shadow:0 2px 5px #1027441b}
+.vd-root #vd-sectors {gap:12px}
+.vd-root #vd-sectors button {border:1px solid var(--market-border);border-radius:16px;
+  background:var(--glass-reflection),var(--study-shine),var(--market-surface);box-shadow:var(--study-shadow);padding:17px 20px}
+.vd-root #vd-sectors button:hover {border-color:var(--study-sea)}
+.vd-root #vd-sectors button b {color:var(--study-sea);font-size:23px;letter-spacing:-.01em}
+.vd-root .vd-card :is(input,select) {min-height:37px;border-radius:10px;background-color:var(--market-raised);padding-inline:10px}
+.vd-root .vd-controls {gap:14px 16px}
+.vd-root .vd-card label {display:grid;gap:5px;font-size:12px;font-weight:540;color:var(--market-muted)}
+.vd-root .vd-section-title label {display:flex;gap:10px;align-items:center}
+.vd-root #vd-reset {min-height:37px;border-radius:10px;background:var(--study-tint);font-weight:550;color:var(--study-accent)}
+.vd-root #vd-chart .vd-bin i {border-radius:6px 6px 2px 2px;background:linear-gradient(154deg,#40b9c6,#317ace);
+  box-shadow:inset 0 1px 0 #ffffff45;opacity:.86}
+.vd-root #vd-chart .vd-bin:is(:hover,:focus-visible,[aria-pressed=true]) i {opacity:1;background:linear-gradient(150deg,#26b699,#107b91)}
+.vd-root #vd-chart .vd-bin span {font-size:13px;font-weight:600}
+.vd-root .vd-table-scroll {scrollbar-width:thin}
+.vd-root .vd-table-scroll :is(th,td) {padding:13px 11px;line-height:1.5;font-variant-numeric:tabular-nums}
+.vd-root .vd-table-scroll th {background:var(--market-raised);font-size:12px}
+.vd-root .vd-table-scroll td a {color:var(--market-ink);font-weight:600;text-decoration:none}
+.vd-root .vd-table-scroll td a:hover {color:var(--study-accent)}
+@media(max-width:700px){
+ body main.vd-root,body:has(.vd-root) .masthead>div {width:calc(100% - 26px)}
+ body main.vd-root {gap:12px;padding-top:16px}
+ .vd-root .vd-title h1 {font-size:19px}
+ .vd-root #vd-tabs button {padding:6px 10px;font-size:12px}
+ .vd-root #vd-sectors {gap:8px}
+ .vd-root #vd-sectors button {padding:10px 14px;gap:3px}
+ .vd-root #vd-sectors button b {font-size:18px}
+ .vd-root .vd-controls {gap:9px 11px}
+ .vd-root .vd-card :is(input,select) {min-height:33px;padding-inline:5px}
+ .vd-root .vd-card label {font-size:11px}
+ .vd-root .vd-section-title h2 {font-size:16px}
+ .vd-root .vd-table-scroll :is(th,td) {padding:10px 8px}
+}
+@media(max-width:356px){
+ .vd-root #vd-tabs {flex:1 0 100%}
+ .vd-root #vd-tabs button {flex:1}
+}
+@media(prefers-reduced-motion:reduce) {
+ body:has(.study-nav) .research-metric:is(:hover,:focus-within) {transform:none}
+}

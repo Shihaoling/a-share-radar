@@ -1,0 +1,12 @@
+[Unit]
+Description=Rotate secondary primary-service news channels away from quotes and CLS
+
+[Timer]
+# CLS occupies even minutes at :22. Leave minutes ending in 3/9 for
+# index gap repair and keep the :35/:42 quote pair clear.
+OnCalendar=*-*-* *:01/10,05/10,07/10:22 Asia/Shanghai
+AccuracySec=250ms
+Persistent=false
+
+[Install]
+WantedBy=timers.target

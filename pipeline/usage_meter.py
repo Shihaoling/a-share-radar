@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS last_success (provider TEXT,scope TEXT,at REAL,
 CREATE TABLE IF NOT EXISTS model_events (
  id INTEGER PRIMARY KEY, started_at REAL NOT NULL, scope TEXT NOT NULL, accepted INTEGER,
  input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER);
+CREATE TABLE IF NOT EXISTS model_efforts (
+ event_id INTEGER PRIMARY KEY, effort TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS model_results (
+ event_id INTEGER PRIMARY KEY, duration_ms INTEGER NOT NULL, result TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS model_events_started ON model_events(started_at);
 """
 COLUMNS = ("requests","success","failed","responses","input","output","total","has_input","has_output","has_total")
@@ -89,7 +93,7 @@ def model_scope(digest=False):
     return "training_labels" if Path(sys.argv[0]).stem=="training_news" else "news_digest" if digest else "news_analysis"
 
 
-def model_start(scope):
+def model_start(scope, effort=None):
     path = db_path()
     if path is None:
         return None
@@ -97,13 +101,19 @@ def model_start(scope):
     try:
         with closing(connect(path)) as db, db:
             event = db.execute("INSERT INTO model_events(started_at,scope) VALUES(?,?)",(stamp,scope)).lastrowid
+            if effort in ("low","medium","high","xhigh","max"):
+                db.execute("INSERT OR REPLACE INTO model_efforts VALUES(?,?)",(event,effort))
             counts(db,stamp,"minimax",scope,start=True)
         return path,stamp,scope,event
     except (OSError,sqlite3.Error):
         return path,stamp,scope,None
 
 
-def model_finish(event, success, usage):
+FAILURES = frozenset(("quota","rate","busy","auth","balance","redirect","truncated","format",
+                      "validation","transport","timeout","policy","provider","size","other"))
+
+
+def model_finish(event, success, usage, reason=""):
     if event is None:
         return
     path,stamp,scope,ident = event
@@ -113,13 +123,18 @@ def model_finish(event, success, usage):
     try:
         with closing(connect(path)) as db, db:
             if ident is None:
-                db.execute("INSERT INTO model_events VALUES(NULL,?,?,?,?,?,?)",(stamp,scope,int(success),*tokens))
+                event_id = db.execute("INSERT INTO model_events VALUES(NULL,?,?,?,?,?,?)",(stamp,scope,int(success),*tokens)).lastrowid
             else:
                 changed = db.execute("""UPDATE model_events SET accepted=?,input_tokens=?,output_tokens=?,total_tokens=?
                                       WHERE id=? AND accepted IS NULL""",(int(success),*tokens,ident))
                 if not changed.rowcount:
                     return
-            counts(db,stamp,"minimax",scope,start=ident is None,success=success,usage=usage,finished=clock.time())
+                event_id = ident
+            end = clock.time()
+            classification = "accepted" if success else reason if reason in FAILURES else "other"
+            db.execute("INSERT OR REPLACE INTO model_results VALUES(?,?,?)",
+                       (event_id,max(0,round((end-stamp)*1000)),classification))
+            counts(db,stamp,"minimax",scope,start=ident is None,success=success,usage=usage,finished=end)
     except (OSError,sqlite3.Error):
         # Meter availability must never turn a provider response into a retried call.
         pass

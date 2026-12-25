@@ -1,6 +1,6 @@
-"""Recover missing SXData index minutes without changing observed quotes or model inputs."""
+"""Recover missing primary provider index minutes without changing observed quotes or model inputs."""
 from contextlib import closing, contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import fcntl
 import json
 import math
@@ -10,12 +10,14 @@ import sqlite3
 import time
 from typing import NamedTuple
 
+import index_minute_checks as closing_checks
+
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
-from pipeline.data_service import credential_matches, gate_state
+from pipeline.data_service import primary_token, credential_matches, gate_state
 from pipeline.primary_minutes import minute_points
 from pipeline.stock_api import _Client, _Failure, _index_code
 from relay_common import STATE
-from relay_quotes import SOURCE, groups, publish
+from relay_quotes import SOURCE, groups, index_chart_series, publish
 from collector_db import connect as collector_connect, retry_locked
 from recovery_priority import GapLedger, due_stamp
 
@@ -46,7 +48,7 @@ CREATE INDEX IF NOT EXISTS minute_recovery_pending ON minute_recovery_tasks(atte
 CREATE TABLE IF NOT EXISTS minute_recovery_meta (
     key TEXT PRIMARY KEY, value TEXT NOT NULL
 ) WITHOUT ROWID;
-"""
+""" + closing_checks.SCHEMA
 
 
 def meta(db, key, default=""):
@@ -122,13 +124,17 @@ def seen_minutes(db, symbol, day):
     return {row[0] for row in rows}
 
 
-def historical_bars_finished(db, symbol, day, slots, seen):
+def historical_bars_finished(db, symbol, day, slots, seen, *, require_receipt=False):
     # Opening clock ticks and end-labelled bars are different observations. A complete
     # historical response can leave 09:30 or 13:00 empty. Never shift a source timestamp.
     if not slots.bar_ends <= seen:
         return False
     if db.execute("SELECT 1 FROM minute_recovery_full_bars WHERE day=? AND id=?", (day, symbol)).fetchone():
         return True
+    # A live hand-off to the opening checker must match the receipt it
+    # joins on. The older-day compatibility rule cannot make it eligible.
+    if require_receipt:
+        return False
     # Before full-bar receipts were recorded, verified rows were counted once per exact
     # source minute. If one response accounts for ALL possible observed labels, it
     # necessarily contained every bar endpoint. A bare 240-row count is insufficient.
@@ -152,7 +158,7 @@ def register_gaps(db, ledger, now):
     ledger.resolve("quote", [gap_key(day, symbol) for day, symbol, done in rows if done], now=seen)
 
 
-def next_task(db, now, ledger=None):
+def next_task(db, now, ledger=None, *, opening_checks=False):
     today = now.date().isoformat()
     # Alternate current and overdue work. Oldest attempted index wins inside each lane.
     lanes = ("older", "today") if meta(db, "last_lane") == "today" else ("today", "older")
@@ -180,7 +186,8 @@ def next_task(db, now, ledger=None):
         if ledger is not None and rows:
             # Inside each lane the oldest outstanding quote gap goes first.
             rank = {key: index for index, key in enumerate(
-                ledger.rank("quote", [gap_key(row[0], row[1]) for row in rows], now=due))}
+                ledger.rank("quote", [gap_key(row[0], row[1]) for row in rows], now=due,
+                            preserve_ties=True))}
             rows = sorted(rows, key=lambda row: (rank.get(gap_key(row[0], row[1]), len(rank)),
                                                  row[0], row[1]))
         for day, symbol, code, no_progress in rows:
@@ -189,9 +196,18 @@ def next_task(db, now, ledger=None):
             slots = slots_by_day[day]
             seen = seen_minutes(db, symbol, day) if slots.expected else set()
             if slots.expected - seen:
-                if lane == "older" and historical_bars_finished(db, symbol, day, slots, seen):
-                    covered.append((True, due, "full_source_bars", day, symbol))
-                    continue
+                if len(slots.bar_ends)==240 and historical_bars_finished(
+                        db,symbol,day,slots,seen,require_receipt=opening_checks and lane!="older"):
+                    if lane == "older":
+                        covered.append((True, due, "full_source_bars", day, symbol))
+                        continue
+                    # An end-labelled provider has already returned all 240
+                    # bars. Let a clock-labelled source check the actual
+                    # openings. Retain a final primary retry if still missing.
+                    if opening_checks and (now.hour,now.minute)<(23,30):
+                        final=now.replace(hour=23,minute=30,second=0,microsecond=0)
+                        covered.append((False,final.timestamp(),"awaiting_opening",day,symbol))
+                        continue
                 task = day, symbol, code, no_progress, slots, lane
                 break
             covered.append((len(slots.expected) == 240, due + 60, "covered", day, symbol))
@@ -249,8 +265,22 @@ def store_points(db, task, rows, received):
     return len(labels), added
 
 
-def attempt(db, now, client_factory, clock, ledger=None):
-    task = next_task(db, now, ledger)
+def evening_delay(day, received, delay):
+    """Cap only successful empty-response backoff, never a provider cooldown.
+    Stagger behind the :00 daily sweeps and leave :03:55 for the first index.
+    """
+    if day!=received.date().isoformat():
+        return delay
+    for hour in (19,20,21):
+        slot=received.replace(hour=hour,minute=3,second=0,microsecond=0)
+        remaining=(slot-received).total_seconds()
+        if remaining>=180:
+            return min(delay,remaining)
+    return delay
+
+
+def attempt(db, now, client_factory, clock, ledger=None, *, opening_checks=False):
+    task = next_task(db, now, ledger,opening_checks=opening_checks)
     if task is None:
         return "waiting"
     day, symbol, code, no_progress, slots, lane = task
@@ -299,17 +329,25 @@ def attempt(db, now, client_factory, clock, ledger=None):
         db.execute("""INSERT OR REPLACE INTO minute_recovery_last_response
                       (day,id,received_at,response_rows,valid_minutes,added_minutes) VALUES(?,?,?,?,?,?)""",
                    (day, symbol, received.isoformat(), len(rows), valid, added))
-        remaining = len(slots.expected - seen_minutes(db, symbol, day))
+        seen = seen_minutes(db, symbol, day)
+        remaining = len(slots.expected - seen)
         complete = not remaining and len(slots.expected) == 240
         misses = 0 if added else no_progress + 1
         # A provider may release historical minutes only after close. Leave its empty jobs pending.
         delay = 60 if not remaining else 300 if added else min(14400, 300 * 2**min(misses-1, 6))
+        if remaining and not rows:
+            delay=evening_delay(day,received,delay)
         if day == received.date().isoformat() and symbol == "sh000001" and received.hour >= 15:
             delay = min(delay, HEADLINE_REVISIT)
+        outcome="covered" if not remaining else "partial" if added else "no_new_minutes"
+        if (opening_checks and remaining and len(slots.bar_ends)==240 and day==received.date().isoformat()
+                and (received.hour,received.minute)<(23,30)
+                and historical_bars_finished(db,symbol,day,slots,seen,require_receipt=True)):
+            delay=(received.replace(hour=23,minute=30,second=0,microsecond=0)-received).total_seconds()
+            outcome="awaiting_opening"
         db.execute("""UPDATE minute_recovery_tasks SET attempted=?,retry_at=?,attempts=attempts+1,
                       no_progress=?,complete=?,outcome=? WHERE day=? AND id=?""",
-                   (received.timestamp(), received.timestamp()+delay, misses, complete,
-                    "covered" if not remaining else "partial" if added else "no_new_minutes", day, symbol))
+                   (received.timestamp(), received.timestamp()+delay, misses, complete,outcome,day,symbol))
         set_meta(db, "last_lane", lane)
     if ledger is not None and complete:
         ledger.resolve("quote", [gap_key(day, symbol)], now=received.timestamp())
@@ -317,9 +355,9 @@ def attempt(db, now, client_factory, clock, ledger=None):
 
 
 def session_rows(db, table, symbol, day):
-    return db.execute(f"""SELECT source_stamp,price FROM {table}
+    return [list(point) for point in db.execute(f"""SELECT source_stamp,price FROM {table}
         WHERE id=? AND minute BETWEEN ? AND ? ORDER BY minute""",
-        (symbol, day+"T09:30", day+"T15:00")).fetchall()
+        (symbol, day+"T09:30", day+"T15:00"))]
 
 
 def previous_session(db, symbols, today):
@@ -334,7 +372,27 @@ def previous_session(db, symbols, today):
                  if (rows := session_rows(db, "minute_recovery", symbol, day))}
     if not observations and not recovered:
         return None
-    return {"trade_date": day, "series": observations, "recovered": recovered}
+    return {"trade_date": day, "series": index_chart_series(db, day, observations), "recovered": recovered}
+
+
+def same_publication(output, payload, now):
+    # generated_at is the publication time of this data, not a worker heartbeat.
+    # Keep ETag and Last-Modified stable for idle minute polls, including overnight.
+    try:
+        last = output.stat()
+        if not 0 < last.st_size <= 2_000_000:
+            return None
+        old = json.loads(output.read_bytes())
+        if not isinstance(old, dict):
+            return None
+        stamp = datetime.fromisoformat(old["generated_at"])
+        if stamp.tzinfo is None or stamp > now or stamp.astimezone(now.tzinfo).date() != now.date():
+            return None
+        if old == {**payload, "generated_at": old["generated_at"]}:
+            return old
+    except (OSError, TypeError, KeyError, ValueError, OverflowError):
+        pass
+    return None
 
 
 def project(db, output, symbols, now, state):
@@ -342,12 +400,16 @@ def project(db, output, symbols, now, state):
     slots = elapsed_minutes(day, now)
     series = {}
     missing = 0
+    bar_gaps = opening_gaps = 0
     # A consistent read snapshot across symbols. All writes above have already committed.
     db.execute("BEGIN")
     try:
         for symbol in sorted(symbols.values()):
             if slots.expected:
-                missing += len(slots.expected - seen_minutes(db, symbol, day))
+                seen = seen_minutes(db, symbol, day)
+                missing += len(slots.expected - seen)
+                bar_gaps += len(slots.bar_ends - seen)
+                opening_gaps += len((slots.expected - slots.bar_ends) - seen)
             # Publish already recovered bars until the day changes. A browser may still
             # hold the previous independent relay snapshot when a live observation arrives.
             rows = session_rows(db, "minute_recovery", symbol, day)
@@ -362,17 +424,32 @@ def project(db, output, symbols, now, state):
                    "coverage": {"symbols": len(symbols), "elapsed_minutes": len(slots.expected),
                                 "expected_symbol_minutes": expected, "missing_symbol_minutes": missing,
                                 "recovered_symbol_minutes": recovered}}
-        if is_trading_day(now.date()) is False:
+        if len(slots.expected)==240:
+            payload["coverage"].update(missing_opening_minutes=opening_gaps,missing_bar_end_minutes=bar_gaps)
+        if recovered:
+            checks={}
+            for ident,minute,provider in db.execute("""SELECT id,minute,provider FROM index_minute_sources
+                    WHERE minute BETWEEN ? AND ? ORDER BY id,minute""",(day+"T09:30",day+"T15:00")):
+                if ident in series:
+                    checks.setdefault(ident,{})[minute]=provider
+            if checks:
+                payload["supplement_sources"]=checks
+        # Before the mainland opening, use the last trading day's actual observations
+        # and backfilled bars together. Never fold them into the new session's series.
+        if (now.hour, now.minute) < (9, 30) or is_trading_day(now.date()) is False:
             archive = previous_session(db, symbols, now.date())
             if archive:
                 payload["previous_session"] = archive
     finally:
         db.commit()
+    if unchanged := same_publication(output, payload, now):
+        return unchanged
     publish(output, payload)
     return payload
 
 
-def run(db, output, symbols, client_factory, clock=shanghai_now, ledger=None):
+def run(db, output, symbols, client_factory, clock=shanghai_now, ledger=None, *, supplement=None):
+    started=time.monotonic()
     now = clock()
     db.executescript(SCHEMA)
     if meta(db, "coverage_policy") != "clock_minute_v1":
@@ -382,14 +459,79 @@ def run(db, output, symbols, client_factory, clock=shanghai_now, ledger=None):
             db.execute("UPDATE minute_recovery_tasks SET complete=0,retry_at=0 WHERE complete=1")
             set_meta(db, "coverage_policy", "clock_minute_v1")
     seed_tasks(db, symbols, now.date())
+    # "covered" at 09:45 only described the elapsed window. Do not carry
+    # that label into the closing queue before the complete session is checked.
+    if now.hour>=15:
+        with db:
+            db.execute("""UPDATE minute_recovery_tasks SET outcome='pending'
+                          WHERE day=? AND complete=0 AND outcome='covered'""",
+                       (now.date().isoformat(),))
     register_gaps(db, ledger, now)
     if float(meta(db, "pause_until", "0")) > now.timestamp():
         state = "cooldown"
     elif float(meta(db, "next_request", "0")) > now.timestamp():
         state = "waiting"
     else:
-        state = attempt(db, now, client_factory, clock, ledger)
+        state = attempt(db, now, client_factory, clock, ledger,opening_checks=bool(supplement))
+    if supplement and state=="waiting" and time.monotonic()-started < 20:
+        now=clock()
+        day=now.date().isoformat()
+        fixed=closing_checks.recover(db,now,symbols,elapsed_minutes(day,now),clock,read=supplement)
+        if fixed and ledger is not None:
+            ledger.resolve("quote",[gap_key(day,fixed)],now=clock().timestamp())
     return project(db, output, symbols, clock(), state)
+
+
+
+class DirectoryClient(_Client):
+    """Only hold the shared locks during admission, never while downloading a batch."""
+    def reserve(self, api, options):
+        from market_fundamentals_history import idle_lock
+        from pipeline.data_service import reserve_request
+        gate=Path(os.environ["RADAR_SERVICE_GATE_FILE"])
+        with idle_lock(gate.with_suffix(".lock")), idle_lock(gate.with_suffix(".quotes.lock")):
+            cool,gap,reason,event = reserve_request(api,6,.001,**options)
+            if cool or reason or gap or event is None:
+                raise _Failure("relay_busy",deferred=True)
+            return event
+
+
+def fill_directory(db, token, clock=shanghai_now):
+    from sector_quotes import catalog_codes
+    from sector_minute_repair import step, target
+    now = clock()
+    if not target(now) or not token or not credential_matches(token):
+        return
+    # The same persistent minute budget is shared with the core index job.
+    if float(meta(db,"pause_until","0"))>now.timestamp() or gate_state(API)[0]>0:
+        return
+    wait = float(meta(db,"next_request","0")) - now.timestamp()
+    if wait > 1.2:
+        return
+    if wait > 0:
+        time.sleep(wait+.02)
+    def request(params):
+        # Only active work asks the idle directory sweeper to leave :55 clear.
+        # Two ticks cover scheduler jitter. The marker expires on its own.
+        publish(STATE/"relay/sector-minute-window.json",{"pending_at":clock().timestamp()})
+        client=DirectoryClient(token,{"max_requests":1,"timeout_seconds":10,"budget_seconds":13},clock())
+        with db:
+            set_meta(db,"next_request",clock().timestamp()+75)
+        try:
+            return client.request_primary(API,params,bulk=True)
+        finally:
+            with db:
+                if client.last is None:
+                    set_meta(db,"next_request",0)
+                else:
+                    set_meta(db,"next_request",clock().timestamp()-(time.monotonic()-client.last)+60)
+    try:
+        step(STATE,catalog_codes(SOURCE.with_name("sector-catalog.json")),publish,elapsed_minutes,clock,request)
+    except _Failure as exc:
+        if not exc.deferred:
+            print("sector minute request",exc.code,flush=True)
+    except (OSError,sqlite3.Error,ValueError) as exc:
+        print("sector minutes deferred",type(exc).__name__,flush=True)
 
 
 def main():
@@ -405,7 +547,7 @@ def main():
             return
         data = json.loads(SOURCE.read_text(encoding="utf-8"))
         symbols = index_symbols(data["market"])
-        token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "sxdata-token").read_text().strip()
+        token = primary_token()
         output = STATE / "quote-output/minute-recovery.json"
 
         def collect():
@@ -413,8 +555,12 @@ def main():
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='samples'").fetchone():
                     print("Awaiting relay sample table", flush=True)
                     return None
-                return run(db, output, symbols, lambda borrow: low_priority_client(token, borrow),
-                           ledger=GapLedger(state=STATE))
+                payload = run(db, output, symbols, lambda borrow: low_priority_client(token, borrow),
+                              ledger=GapLedger(state=STATE),supplement=closing_checks.fetch)
+                # Avoid competing with core or deferred requests. They always get first refusal.
+                if payload.get("coverage",{}).get("missing_symbol_minutes")==0:
+                    fill_directory(db, token)
+                return payload
 
         payload = retry_locked(collect, attempts=4, base=0.5)
         if payload:

@@ -108,7 +108,7 @@ class SectorDirectoryTests(unittest.TestCase):
         day_now=instant("10:04:10")
         source=self.base/"view.json"
         relay.publish(source, {"market":[{"id":"sh000001"}],"sectors":[]})
-        (self.base/"sxdata-token").write_text("fixture")
+        (self.base/"primary-data-token").write_text("ac"*28)
         def snapshot(_token, api, symbols, _gap, **_kwargs):
             return [quote(ident,"10:04:03",88) for ident in symbols.values()]
         with ExitStack() as ctx:
@@ -116,7 +116,7 @@ class SectorDirectoryTests(unittest.TestCase):
             ctx.enter_context(patch("market_daily.read_daily",return_value={}))
             ctx.enter_context(patch("market_daily.merge_daily"))
             ctx.enter_context(patch.dict("os.environ", {"CREDENTIALS_DIRECTORY":str(self.base),
-                "RADAR_EXPECTED_STOCK_KEY_SHA256":sha256(b"fixture").hexdigest()}))
+                "RADAR_EXPECTED_PRIMARY_KEY_SHA256":sha256(b"ac"*28).hexdigest()}))
             ctx.enter_context(patch.multiple(relay, STATE=self.base,SOURCE=source))
             ctx.enter_context(patch.object(relay,"shanghai_now",return_value=day_now))
             ctx.enter_context(patch.object(relay,"restore_gate_cooldowns"))

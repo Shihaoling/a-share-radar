@@ -61,7 +61,7 @@ class ReferenceRotation(unittest.TestCase):
             state = Path(directory)
             output = state / "relay/industry-weights.json"
             output.parent.mkdir()
-            (state / "sxdata-token").write_text("fixture")
+            (state / "primary-data-token").write_text("ac"*28)
             old = {"date": "2026-11-18", "stocks": [{"ts_code": "600000.SH", "weight_pct": 3}],
                    "checked_at": OLD}
             output.write_text(json.dumps({"A": old, "B": old, "C": old}))
@@ -126,7 +126,7 @@ class ReferenceRotation(unittest.TestCase):
     def test_weights_on_actual_host_cooldown_preserve_attempt_and_stop_batch(self):
         with TemporaryDirectory() as directory:
             state=Path(directory)
-            (state/"sxdata-token").write_text("fixture")
+            (state/"primary-data-token").write_text("ac"*28)
             client=Mock()
             client.request.side_effect=weights._Failure("http_error",3600,host=True)
             with patch.multiple(weights,STATE=state,INDUSTRIES={"A","B"}), \

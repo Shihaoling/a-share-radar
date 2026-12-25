@@ -76,6 +76,25 @@ class LedgerTests(unittest.TestCase):
         row = self.book.pending("quote", NOW + 5000)[0]
         self.assertAlmostEqual(row["missing_since"], NOW + 5000)
 
+    def test_local_redetection_cannot_extend_an_existing_window(self):
+        repeat = NOW + 1000
+        q1 = ("known", NOW-5000)
+        q2 = ("new", NOW-5000)
+        self.book.observe("quote", [q1], now=NOW)
+        self.book.observe("quote", [q1], now=repeat, refresh=False)
+        self.assertFalse(self.book.should_defer("news", now=repeat))
+        self.book.observe("quote", [q1,q2], now=repeat, refresh=False)
+        self.assertTrue(self.book.should_defer("news", now=repeat))
+        self.book.resolve("quote", ["new"], now=repeat+1)
+        self.assertFalse(self.book.should_defer("news", now=repeat+1))
+        self.book.observe("quote", [q2], now=repeat+2, refresh=False)
+        self.assertTrue(self.book.should_defer("news", now=repeat+2))
+        rows = {i["gap_key"]:i for i in self.book.pending("quote", now=repeat+2)}
+        self.assertEqual(rows["new"]["last_seen"], repeat+2)
+        self.assertEqual(rows["known"]["last_seen"], NOW)
+        self.book.observe("quote", [q1], now=repeat+3)
+        self.assertEqual(self.book.pending("quote", now=repeat+3)[0]["last_seen"], repeat+3)
+
     def test_rank_puts_oldest_first_and_quotes_first_across_kinds(self):
         self.book.observe("news", [("news:new", NOW - 60), ("news:old", NOW - 5 * 86400)], now=NOW)
         self.assertEqual(self.book.rank("news", ["news:new", "news:old"], NOW),

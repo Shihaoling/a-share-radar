@@ -9,6 +9,25 @@ from pathlib import Path
 from pipeline.calendar import market_session, shanghai_now
 
 
+# Shared starts by second: indices 03/35, stocks 10/42, ETF 16/49,
+# news or minute repair 22, announcements 28, reports 55.
+QUOTE_SLOTS = ((3, "rt_idx_k"), (10, "rt_k"), (35, "rt_idx_k"), (42, "rt_k"))
+CLOSING_SLOTS = ((33, "rt_idx_k"), (41, "rt_k"))
+RETRY_MINUTES = (1, 2, 4, 7, 12, 17, 22, 32, 47)
+
+
+def close_retry_second(now):
+    if now.hour==15 and now.minute in RETRY_MINUTES:
+        return 11 if now.minute % 2 else 41
+    return None
+
+
+def settlement_minute(now, phase):
+    """Only on an actual session day, after each auction/continuous trading cutoff."""
+    return ((phase=="midday_break" and (now.hour,now.minute)==(11,30)) or
+            (phase=="post_close" and (now.hour,now.minute)==(15,0)))
+
+
 class QuoteSchedule:
     def __init__(self, settings):
         self.slot = settings["slot_seconds"]
@@ -25,16 +44,21 @@ class QuoteSchedule:
             raise ValueError("expected the SXData index batch and optional stock batch")
         self.starts = deque()
         self.last_slot = None
+        self.checked_slot = None
+        self.slot_ready_at = 0
         self.next_stock_slot = self.stock_every_slots - 1
         self.last_batch = None
         self.paused_until = {}
         self.in_flight = None
 
-    def admit(self, now):
+    def admit(self, now, *, shared_gate=None, missing_close=False):
         """Reserve at most one start per slot. A missed slot is never replayed."""
         now = shanghai_now(now)
         phase = market_session(now)["phase"]
-        if phase not in {"morning", "afternoon", "closing_auction"} or self.in_flight:
+        settling = self.staggered and settlement_minute(now,phase)
+        # One stock-only retry in each bounded window, only until closing quotes arrive.
+        retry = close_retry_second(now) if missing_close and self.staggered and phase=="post_close" else None
+        if self.in_flight or (not retry and not settling and phase not in {"morning", "afternoon", "closing_auction"}):
             return None
         stamp = now.timestamp()
         while self.starts and self.starts[0] <= stamp - 60:
@@ -44,15 +68,30 @@ class QuoteSchedule:
         if self.starts and stamp - self.starts[-1] < self.gap:
             return None
         if self.staggered:
-            # The other shared-feed jobs start at :19, :26, :49 and :56.
-            slots = ((3,"rt_idx_k"),(11,"rt_k"),(33,"rt_idx_k"),(41,"rt_k"))
-            if self.gap > 12:
+            slots = QUOTE_SLOTS
+            if retry:
+                slots = ((retry, "rt_k"),)
+            elif settling:
+                # A 15:00:03 call can precede the exchange's closing timestamp.
+                # One ordinary pair only. No new cadence beyond the close minute.
+                slots = CLOSING_SLOTS if self.gap <= 8 else ((11,"rt_idx_k"), CLOSING_SLOTS[-1])
+            elif self.gap > 12:
                 slots = (slots[0], slots[-1])
             for second, batch in slots:
                 if batch not in self.batches or not second <= now.second < second + 4:
                     continue
                 key = (now.replace(second=0,microsecond=0), second)
                 if self.last_slot == key or stamp < self.paused_until.get(batch, 0):
+                    return None
+                # A background request may finish just before this slot. Wait
+                # outside the network lock if the shared gap fits in the slot.
+                # The sender still reserves atomically immediately before I/O.
+                if shared_gate is not None and self.checked_slot != key:
+                    self.checked_slot = key
+                    cooldown, gap, _ = shared_gate(batch, self.gap)
+                    slot_end = key[0].timestamp() + second + 4
+                    self.slot_ready_at = stamp + gap if not cooldown and 1 <= gap < slot_end - stamp else stamp
+                if stamp < self.slot_ready_at:
                     return None
                 self.last_slot = key
                 self.starts.append(stamp)
@@ -82,7 +121,40 @@ class QuoteSchedule:
         self.in_flight = batch
         return batch
 
-    def finish(self, now, retry_after=0, *, host=False, deferred=False):
+    def loop_delay(self, now, *, active=False, missing_close=False):
+        """Wake at a permitted retry second, without busy polling while closed."""
+        if active:
+            return self.poll_delay(now)
+        if missing_close and self.staggered:
+            now=shanghai_now(now)
+            second=close_retry_second(now)
+            if second is not None:
+                start=now.replace(second=second,microsecond=0)
+                if start>now:
+                    return max(.005,min(2,(start-now).total_seconds()))
+                if now.second<second+4 and self.last_slot!=(start.replace(second=0),second):
+                    return self.poll_delay(now)
+        return 2
+
+    def poll_delay(self, now):
+        """Wake on slot/permit boundaries so sub-second jitter does not compound every minute."""
+        if not self.staggered:
+            return .25
+        stamp = now.timestamp()
+        minute = now.replace(second=0, microsecond=0).timestamp()
+        cues = [minute + second for second, _ in QUOTE_SLOTS+CLOSING_SLOTS]
+        if len(self.starts) >= self.cap:
+            cues.append(self.starts[0] + 60)
+        if self.starts:
+            cues.append(self.starts[-1] + self.gap)
+        cues.append(self.slot_ready_at)
+        return max(.005, min([.25] + [t - stamp for t in cues if t > stamp]))
+
+    def finish(self, now, retry_after=0, *, host=False, deferred=False, sent=True):
+        if self.staggered and self.in_flight and deferred and not sent and self.starts:
+            # The slot stays consumed. An unsent reservation does not consume
+            # next minute's rolling permit or force a second synthetic gap.
+            self.starts.pop()
         # A stock slot blocked before sending still owes the market a stock call.
         if not self.staggered and deferred and self.in_flight == "rt_k" and self.last_slot is not None:
             self.next_stock_slot = self.last_slot[1] + 1

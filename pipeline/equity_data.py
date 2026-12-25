@@ -22,8 +22,9 @@ import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
+from .data_service import primary_token
 from pipeline.stock_api import (
-    ENDPOINT, _service_before, token_for_api, credential_matches, _Failure, _NoRedirect, _provider_reason, _reject_constant,
+    ENDPOINT, _service_before, credential_matches, _Failure, _NoRedirect, _provider_reason, _reject_constant,
     _http_failure, _service_errors, _stock_code,
 )
 
@@ -225,7 +226,7 @@ def _parse_payload(payload, day):
 class DailyClient:
     """Separate batch budget; never modifies the production supplement client."""
     def __init__(self, token, max_requests=2, interval=3, timeout=15, budget=3600, now=None):
-        self._token = token
+        self._token = primary_token()
         self.max_requests = max(0, min(int(max_requests), 1500))
         self.interval = max(3, min(float(interval), 60))
         self.timeout = max(.1, min(float(timeout), 20))
@@ -249,17 +250,17 @@ class DailyClient:
                 raise _Failure("budget_exhausted")
             if delay:
                 time.sleep(delay)
-        if not credential_matches(self._token):raise _Failure("credential_mismatch",3600)
-        body = json.dumps({"api_name": "daily", "token": token_for_api(self._token,"daily"),
+        if not self._token:raise _Failure("primary_not_configured")
+        body = json.dumps({"api_name": "daily", "token": self._token,
                            "params": {"trade_date": day.replace("-", ""), "limit": ROW_LIMIT},
                            "fields": FIELDS}, separators=(",", ":")).encode()
         request = urllib.request.Request(ENDPOINT, data=body, method="POST", headers={
             "Content-Type": "application/json", "Accept": "application/json",
             "User-Agent": "A-share-radar/equity-history"})
-        event = _service_before("daily",self.remaining())
+        event = _service_before("daily",self.remaining(),primary=True)
         self.count += 1
         self.last = time.monotonic()
-        with _service_errors("daily", self.now, transport_retry=900, redirect_retry=86400, event=event) as observed:
+        with _service_errors("daily", self.now, transport_retry=900, redirect_retry=86400, event=event, primary=True) as observed:
             with self.opener.open(request, timeout=min(self.timeout, self.remaining())) as response:
                 observed["http_status"] = getattr(response, "status", 200)
                 if response.geturl() != ENDPOINT:
@@ -365,7 +366,7 @@ def collect_equity_history(dashboard, config=None, now=None, max_requests=None, 
         summary.update(status="cooldown", cooldown_until=state["cooldown_until"], error_code=state.get("error_code"))
         summary.update({key: state[key] for key in ('provider_code', 'provider_reason') if state.get(key) is not None})
         return summary
-    token = os.environ.get("STOCK_API_TOKEN")
+    token = primary_token()
     if not token:
         summary["status"] = "missing_credentials"
         return summary

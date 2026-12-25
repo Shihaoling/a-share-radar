@@ -63,7 +63,8 @@ class HistoryJobsTests(unittest.TestCase):
         self.assertFalse(jobs.eligible(NOW.replace(hour=6,minute=59,second=55)))
         self.assertTrue(jobs.eligible(NOW.replace(hour=6,minute=58)))
         self.assertTrue(jobs.eligible(datetime.fromisoformat("2026-11-21T12:00:00+08:00")))
-        self.assertFalse(jobs.eligible(datetime.fromisoformat("2027-01-04T20:00:00+08:00")))
+        self.assertTrue(jobs.eligible(datetime.fromisoformat("2027-01-04T20:00:00+08:00")))
+        self.assertFalse(jobs.eligible(datetime.fromisoformat("2028-01-04T20:00:00+08:00")))
         self.assertEqual(jobs.window(NOW.replace(hour=6))[0],"2026-11-18")
         self.assertEqual(jobs.window(datetime.fromisoformat("2026-11-21T12:00:00+08:00"))[0], "2026-11-20")
 
@@ -89,6 +90,26 @@ class HistoryJobsTests(unittest.TestCase):
         self.assertEqual(self.cycle([],NOW+timedelta(seconds=50))[1][2]["ts_code"],CHIP)
         _,evening = self.cycle([],NOW+timedelta(hours=3))
         self.assertEqual(evening[2]["ts_code"],AI)
+
+    def test_missing_prior_close_is_replaced_by_official_bar_without_touching_neighbors(self):
+        for interim in ("sxdata_rt_idx_k.pre_close","sxdata_relay","sxdata_estimate","sxdata_",'',None,{}):
+            self.assertFalse(jobs.trusted_daily_source(interim))
+        for official in ("stock_api","sxdata_daily","sxdata_index_daily_csi","index_daily","daily","ths_daily","sw_daily"):
+            self.assertTrue(jobs.trusted_daily_source(official))
+        code=jobs.BENCHMARK
+        self.register(("index",code))
+        days=jobs.window(NOW)
+        with closing(self.store.db()) as db, db:
+            self.store.put_bars(db,"index",code,[{"date":day,"close":123} for day in days if day!=days[2]],"sxdata_daily")
+            self.store.put_bars(db,"index",code,[{"date":days[2],"close":123}],"sxdata_rt_idx_k.pre_close")
+        rows=[dict(ts_code=code,trade_date=day,close=125,pre_close=123,pct_chg=1.626) for day in days[:3]]
+        _,call=self.cycle(rows)
+        selected=days[2].replace("-","")
+        self.assertEqual(call[1:3],("index_daily",dict(ts_code=code,start_date=selected,end_date=selected)))
+        self.assertIn(("index",code,days[2],125.0,123.0,1.626,"index_daily"),self.bars())
+        self.assertEqual(sum(row[-1]=="sxdata_daily" for row in self.bars()),len(days)-1)
+        with closing(self.store.db()) as db:
+            self.assertIsNone(jobs.choose(db,days,NOW+timedelta(days=10),{}))
 
     def test_stored_complete_stock_file_skips_today_one_stock_never_covers_a_market(self):
         self.register(("stock",STOCK),("stock","000001.SZ"),("stock","00002.HK"))

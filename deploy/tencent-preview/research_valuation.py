@@ -16,7 +16,7 @@ APIS = {
     "sector": ("sw_daily", ("pe", "pb", "total_mv")),
     "stock": ("daily_basic", ("pe_ttm", "pb", "ps_ttm", "dv_ttm", "total_mv", "turnover_rate")),
 }
-SOURCE = {kind: f"SXData · {api} 收盘数据" for kind, (api, _) in APIS.items()}
+SOURCE = {kind: f"{api} 收盘数据" for kind, (api, _) in APIS.items()}
 FIELDS_BY_METRIC = {"market_cap": "total_mv", **{key: key for key in
     ("pe", "pe_ttm", "pb", "ps_ttm", "dv_ttm", "turnover_rate")}}
 DEFINITIONS = {
@@ -31,6 +31,13 @@ DEFINITIONS = {
                       "按同一估值日反推盈利样本利润后汇总。亏损或PE缺失的成分不计入，只反映盈利样本。"),
     "sample_pb": ("成分样本市净率", "倍", "Σ样本总市值 ÷ Σ（同日样本总市值 ÷ 个股PB）",
                   "按同一估值日反推样本账面净资产后汇总，保留源中有效的负净资产。合计权益不为正时不适用。"),
+    "sample_dv_ttm": ("成分样本股息率 TTM", "%", "Σ（样本总市值 × 个股近12个月股息率）÷ Σ样本总市值",
+                      "按总市值加权的已披露样本。明确的零股息率计入，未披露值不作零处理。"),
+    "partial_dv_ttm": ("已披露成分股样本股息率（低覆盖）", "%", "Σ（已披露样本总市值 × 股息率 TTM）÷ Σ已披露样本总市值",
+                       "仅反映已披露样本。较多成分股没有可用读数，样本股息率可能偏离板块整体。"),
+    "disclosed_yield": ("指数股息率（发布口径）", "%", "按发布机构的股息与指数价格口径计算", "不同指数的股息期间及权重方法见来源说明。"),
+    "weighted_dv_ttm": ("指数权重样本股息率 TTM", "%", "Σ（已披露指数权重 × 个股近12个月股息率）÷ Σ有效指数权重",
+                        "使用最近披露的指数权重及同日股票股息率，保留有效成分数量和权重覆盖。"),
     "member_market_cap": ("成分股总市值合计", "亿元", "Σ同一收盘日各成分股总市值", "汇总板块实际成分股的全股本市值，不按指数权重加权。"),
 }
 METRICS = {key: dict(key=key, group="valuation", label=label, unit=unit, formula=formula,
@@ -40,7 +47,7 @@ KEYS = {
     "index": ("pe_ttm", "pe", "pb", "market_cap", "turnover_rate"),
     "sector": ("pe", "pb", "market_cap"),
 }
-BOARD_KEYS = ("sample_pe_ttm", "sample_pb", "member_market_cap")
+BOARD_KEYS = ("sample_pe_ttm", "sample_pb", "member_market_cap", "sample_dv_ttm")
 
 
 def number(value):
@@ -185,27 +192,35 @@ def constituent_metrics(packet, through, roster):
     total = len(codes)
     observed = [items[code] for code in codes if code in items]
     membership = roster.get("as_of")
-    basis = "SXData 个股收盘数据 · 按已核验成分汇总"
+    basis = "个股收盘数据 · 按已核验成分汇总"
     if not membership:
         basis += "；使用当前名单回看，成分生效日未提供"
     elif day and membership > day:
         basis += "；使用后续名单回看"
     output = []
-    for key, field in zip(BOARD_KEYS, ("pe_ttm", "pb", None)):
+    for key, field in zip(BOARD_KEYS, ("pe_ttm", "pb", None, "dv_ttm")):
         samples = [row for row in observed if number(row.get("market_cap")) and row["market_cap"] > 0
                    and (field is None or valid_value(field, row.get(field)))]
         count = len(samples)
-        minimum = total if field is None else min(total, max(3, math.ceil(total * .5)))
+        cap_coverage = None
+        if field == "dv_ttm":
+            known_cap = math.fsum(row["market_cap"] for row in observed if valid_value("market_cap", row.get("market_cap")))
+            if known_cap:
+                cap_coverage = math.fsum(row["market_cap"] for row in samples) / known_cap
+        required_ratio = .7 if field == "dv_ttm" else .5
+        minimum = total if field is None else min(total, max(3, math.ceil(total * required_ratio)))
         reason = None
         value = None
         if not day:
             reason = "尚无可用个股收盘估值"
         elif roster.get("status") != "ready" or not total:
             reason = "成分名单尚未完整核验"
-        elif count < minimum:
+        elif count < minimum or (cap_coverage is not None and cap_coverage < .7):
             reason = "成分估值覆盖不足"
         elif field is None:
             value = math.fsum(row["market_cap"] for row in samples)
+        elif field == "dv_ttm":
+            value = math.fsum(row["market_cap"] * row[field] for row in samples) / math.fsum(row["market_cap"] for row in samples)
         else:
             numerator = math.fsum(row["market_cap"] for row in samples)
             denominator = math.fsum(row["market_cap"] / row[field] for row in samples)
@@ -215,5 +230,14 @@ def constituent_metrics(packet, through, roster):
                 reason = "样本净资产或利润合计不为正"
         output.append(entry(key, value, day, basis, reason, sample_count=count, total_count=total or None,
                             required_samples=minimum or None, membership_as_of=membership,
-                            coverage_pct=count / total * 100 if total else None))
+                            coverage_pct=count / total * 100 if total else None,
+                            **({"known_cap_coverage_pct": 100*cap_coverage} if cap_coverage is not None else {})))
+        if field == "dv_ttm":
+            floor = max(3, math.ceil(total*.2))
+            partial = None
+            if reason == "成分估值覆盖不足" and count >= floor and (cap_coverage or 0) >= .3:
+                partial = math.fsum(row["market_cap"]*row[field] for row in samples) / math.fsum(row["market_cap"] for row in samples)
+            output.append(entry("partial_dv_ttm",partial,day,basis,"未达到单列样本的最低覆盖，或已有较高覆盖的成分股息率" if partial is None else None,
+                                sample_count=count,total_count=total or None,required_samples=floor,membership_as_of=membership,
+                                coverage_pct=count/total*100 if total else None,known_cap_coverage_pct=100*(cap_coverage or 0)))
     return output

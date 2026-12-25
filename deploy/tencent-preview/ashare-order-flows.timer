@@ -1,0 +1,16 @@
+[Unit]
+Description=SH and SZ order flow snapshots, with lunch break and close retries
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:30..59:06,36 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:*:06,36 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:00..32:06,36 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 15:00..04:06,36 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 15:12,32:17 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16,18:21:17 Asia/Shanghai
+# Missing-only minute checks, offset from the :00 price and :03 index queues.
+OnCalendar=Mon..Fri *-*-* 19..21:08:17 Asia/Shanghai
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

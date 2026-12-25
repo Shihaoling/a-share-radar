@@ -5,16 +5,21 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#15273a">
   <title>研报阅读 · 观澜</title>
-  <link rel="stylesheet" href="../styles.css?v=reports-20261122">
-  <link rel="stylesheet" href="../market-theme.css?v=source-cards-20261124">
-  <link rel="stylesheet" href="./reader.css?v=reader-zoom-20261122-2">
-  <link rel="stylesheet" href="../research-assistant.css?v=source-cards-20261124">
-  <script src="../market-theme.js?v=source-cards-20261124"></script>
-  <script defer src="./reader.js?v=reader-pinch-20261122"></script>
-  <script defer src="../research-assistant.js?v=source-cards-20261124" data-assistant-page="report-reader"></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132235'/%3E%3Cpath d='M5 14Q12 6 19 12T28 11M5 20Q12 12 19 18T28 17' fill='none' stroke='%239bdaff' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="modulepreload" href="./pdfjs-6.5.438/pdf.min.js" fetchpriority="low">
+  <link rel="preconnect" href="https://pdf.dfcfw.com" crossorigin>
+  <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
+  <link rel="stylesheet" href="./reader.css?v=17d12839b7c9fe51">
+  <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
+  <script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
+  <link rel="stylesheet" href="../research-assistant.css?v=9501f62aca151b8f">
+  <script defer src="../market-theme.js?v=b03bb7359e263e35"></script>
+  <script defer src="./reader.js?v=ca5ea459b1eef6bd"></script>
+  <script defer src="../research-assistant.js?v=99da52afd9ef912d" data-assistant-page="report-reader"></script>
+  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
 </head>
 <body class="report-reader">
-  <header class="reader-topbar"><a href="../#overview" class="reader-brand">观澜</a><a href="../#reports">← 返回研报</a></header>
+  <header class="reader-topbar"><a href="/#reports" data-go-back aria-label="返回上一页">‹ 返回</a><a href="../#overview" class="reader-brand">观澜</a></header>
   <main class="reader-main">
     <header class="reader-profile">
       <div class="reader-meta" id="report-meta"></div>
@@ -22,9 +27,13 @@
       <div class="report-tags" id="report-sectors"></div>
     </header>
     <section class="reader-summary" aria-labelledby="summary-title">
-      <h2 id="summary-title">摘要</h2>
+      <div class="reader-summary-head">
+        <h2 id="summary-title">摘要</h2>
+        <span id="report-indexed" class="reader-meta" hidden></span>
+      </div>
       <p id="report-summary" role="status">正在加载研报…</p>
       <p id="report-summary-source" class="reader-meta" hidden></p>
+      <nav id="report-guide" class="reader-guide" aria-label="研报原文关键词定位" hidden></nav>
       <button id="report-retry" class="outline-button" type="button" hidden>重试加载</button>
     </section>
     <section class="reader-document" aria-label="研报原文" id="report-document" hidden>
@@ -43,9 +52,15 @@
         <button id="pdf-next" class="outline-button" type="button">下一页</button>
       </nav>
       <div id="report-pages" class="reader-pages" role="region" tabindex="0" aria-label="研报 PDF，可连续滚动阅读" hidden></div>
-      <p id="pdf-status" class="reader-meta" role="status">正在加载原文…</p>
+      <div id="pdf-progress" class="reader-progress">
+        <span id="pdf-status" class="reader-meta" role="status">正在加载原文…</span>
+        <progress id="pdf-loading" aria-label="原文下载进度"></progress>
+        <button type="button" class="outline-button" id="pdf-retry" hidden>重新加载原文</button>
+      </div>
     </section>
   </main>
   <footer class="site-beian" style="text-align:center;padding:18px 12px 26px;font-size:11px;color:#8b97a5;"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">苏ICP备2026093550号</a></footer>
+  <template id="reader-item"><!--# if expr="$reader_id" --><!--# include virtual="/data/reports/items/$reader_id.json" set="reader_items" --><!--# echo var="reader_items" encoding="entity" default="" --><!--# endif --></template>
+  <template id="reader-guide-data"><!--# if expr="$reader_id" --><!--# include virtual="/data/reports/guides/$reader_id.json" set="reader_guides" --><!--# echo var="reader_guides" encoding="entity" default="" --><!--# endif --></template>
 </body>
 </html>

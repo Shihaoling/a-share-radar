@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 import os
 import time
+from .data_service import primary_token
 from .calendar import shanghai_now, is_trading_day, SHANGHAI
 from .stock_api import _Client, _Failure, _index_code, FIELDS, _instant, ENDPOINT,credential_matches
 
@@ -25,7 +26,7 @@ def collect_primary_minutes(dashboard, config=None, now=None, client=None):
     # Official SW minute data is updated 19:00–20:00. Never poll it intraday.
     if not (config or {}).get('network_enabled') or not cfg.get('enabled', True) or is_trading_day(target_day) is not True or now<ready_at or frequency not in ('1min','5min'):
         return result
-    token = os.environ.get('STOCK_API_TOKEN', '')
+    token = primary_token()
     if (not token or not credential_matches(token)) and client is None:
         state['status']='credentials_pending';return result
     require_complete=cfg.get('require_complete_session',client is None)
@@ -88,14 +89,20 @@ def minute_coverage(points,day):
 
 def minute_points(rows, code, day, now,frequency='5min'):
     import math
-    points = {}
+    points, conflicts = {}, set()
     for r in rows:
-        if r.get('ts_code') != code: continue
+        if not isinstance(r,dict) or r.get('ts_code') != code: continue
         stamp = _instant(str(r.get('trade_time') or '')); price = r.get('close')
         if stamp is None or stamp.date().isoformat() != day or stamp > now or type(price) not in (int,float) or not math.isfinite(price) or price <= 0: continue
         hhmm = stamp.strftime('%H:%M')
         if not ('09:30' <= hhmm <= '11:30' or '13:00' <= hhmm <= '15:00'): continue
-        points[stamp.isoformat()] = {'timestamp': stamp.isoformat(), 'quote_timestamp': stamp.isoformat(), 'price': float(price),
+        # Compare only the exact normalized timestamp within this response.
+        # Other seconds in the minute and independent live ticks remain valid.
+        key = stamp.isoformat()
+        if key in points and points[key]['price'] != price:
+            conflicts.add(key)
+            continue
+        points[key] = {'timestamp': key, 'quote_timestamp': key, 'price': float(price),
             'provider': 'stock_api', 'timestamp_quality': 'exchange_timestamp', 'available_at': now.isoformat(),
             'source_code': code, 'frequency': frequency, 'kind': 'historical_minute'}
-    return [points[k] for k in sorted(points)]
+    return [points[k] for k in sorted(points) if k not in conflicts]

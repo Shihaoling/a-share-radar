@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh post-close capital flows and retry delayed releases
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08,16,19,20,21:18:36 Asia/Shanghai
+Persistent=true
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

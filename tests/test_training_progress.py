@@ -92,6 +92,15 @@ class MonitorServerTests(unittest.TestCase):
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertNotIn("Access-Control-Allow-Origin", headers)
         self.assertEqual(self.request("/training-monitor.html")[0], 200)
+        for filename, mime in (("training-monitor.js", "application/javascript"),
+                               ("list-scroll.js", "application/javascript"), ("list-scroll.css", "text/css")):
+            (self.root / filename).write_bytes(b"/* display asset */")
+            status, headers, body = self.request("/" + filename + "?v=test")
+            self.assertEqual(status, 200, filename)
+            self.assertEqual(body, b"/* display asset */")
+            self.assertTrue(headers["Content-Type"].startswith(mime))
+        (self.root / "other.js").write_bytes(b"/* unlisted */")
+        self.assertEqual(self.request("/other.js")[0], 404)
         status, _, body = self.request("/progress.json")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["status"], "waiting")

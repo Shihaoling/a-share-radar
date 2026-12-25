@@ -1,0 +1,277 @@
+"""Verify lazy section navigation, failure recovery and refresh stability in Chromium.
+
+Use a built staging URL with public data. This probe uses a fresh, anonymous
+browser context, never sends a model request and never modifies server data.
+"""
+import argparse
+import asyncio
+import json
+import os
+import re
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+SELECTORS = {
+    "overview":".market-overview", "sectors":".sector-layout", "trend":".trend-room",
+    "news":".news-workspace", "reports":".reports-page", "settings":".settings-grid",
+    "funds":"#funds-summary",
+}
+
+
+async def exercise(browser, url, width, directory):
+    page = await browser.new_page(viewport={"width":width,"height":900}, locale="zh-CN",
+                                  timezone_id="Asia/Shanghai", reduced_motion="reduce")
+    page.set_default_timeout(18000)
+    errors, section_reads = [], []
+    page.on("pageerror",lambda exc: errors.append(str(exc)))
+    slow = asyncio.Event()
+
+    async def intercept(route):
+        section_reads.append(route.request.url)
+        if len(section_reads)==1:
+            return await route.abort()
+        await slow.wait()
+        await route.continue_()
+
+    await page.route("**/assets/workbench-sections.*", intercept)
+    await page.goto(url,wait_until="domcontentloaded", timeout=60000)
+    await page.locator("#overview-indices").wait_for()
+    assert not section_reads, "Secondary views downloaded on the homepage"
+    assert await page.evaluate("scrollY")==0
+    def tab(name):
+        return page.locator('[data-main-page="'+name+'"]')
+
+    async def verify(name):
+        await page.locator(SELECTORS[name]).first.wait_for()
+        await page.wait_for_timeout(120)
+        assert await page.locator("[data-main-page][aria-current=page]").get_attribute("data-main-page")==name
+        assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth"), (name,width,"horizontal overflow")
+        if width<=760:
+            assert await page.locator(".nav button.active").evaluate("""button => {
+                const rect=button.getBoundingClientRect(), nav=button.parentElement.getBoundingClientRect();
+                return rect.left>=nav.left-1&&rect.right<=nav.right+1;
+            }"""), (name,width,"selected tab outside viewport")
+        assert not errors, (name,errors)
+        if directory:
+            directory.mkdir(parents=True, exist_ok=True)
+            await page.screenshot(path=directory/f"{name}-{width}.png")
+
+    await verify("overview")
+    picker=page.locator("#nav-picker-trigger")
+    if width<=760:
+        await picker.wait_for()
+        await page.evaluate("window.scrollTo({top:300,behavior:'instant'})")
+        await page.wait_for_timeout(100)
+        await picker.click()
+        box=page.get_by_role("dialog",name="全部栏目")
+        assert await box.locator("[data-pick-page]").count()==7
+        assert await box.get_by_role("link",name="估值筛选").get_attribute("href")=="/valuations/"
+        assert await box.locator('[aria-current="page"]').get_attribute("data-pick-page")=="overview"
+        if directory:
+            await page.screenshot(path=directory/f"picker-{width}.png")
+        start=await page.evaluate("scrollY")
+        await page.mouse.move(3,3)
+        await page.mouse.wheel(0,600)
+        await page.wait_for_timeout(180)
+        assert abs(await page.evaluate("scrollY")-start)<2
+        await page.keyboard.press("Escape")
+        await box.wait_for(state="detached")
+        assert await picker.evaluate("el=>document.activeElement===el")
+        assert abs(await page.evaluate("scrollY")-start)<2
+    else:
+        assert not await picker.is_visible()
+    await tab("news").click()
+    await page.locator(".section-loading button").click()
+    await tab("trend").click()
+    await tab("overview").click()
+    slow.set()
+    await verify("overview")
+    await tab("news").click()
+    await verify("news")
+    await page.locator("#quick-news-results .news-item").first.wait_for()
+    event = page.locator("details.digest-global")
+    if await event.count():
+        await event.locator("summary").first.click()
+        await page.locator("#news-search").fill("科技")
+        assert await event.evaluate("el=>el.open")
+        assert await page.locator("#news-search").input_value()=="科技"
+        await page.locator("#news-search").fill("")
+        await event.locator("summary").first.click()
+    pager = page.locator('#quick-news-results [aria-label="第 2 页"]')
+    if await pager.count():
+        await pager.click()
+        await page.locator('#quick-news-results [aria-label="第 2 页"][aria-current="page"]').wait_for()
+    await page.locator("#section-news-policy").click()
+    await page.locator(".policy-panel").first.wait_for()
+    await page.locator("#section-news-announcements").click()
+    await page.locator("#announcement-search").wait_for()
+    for name in ("sectors","trend","reports","funds","settings","overview"):
+        if width<=760 and name in ("trend","settings","overview"):
+            await picker.click()
+            await page.locator('[data-pick-page="'+name+'"]').click()
+            await page.locator("#nav-picker").wait_for(state="detached")
+        else:
+            await tab(name).click()
+        await verify(name)
+    assert len(section_reads)==2 and section_reads[0]==section_reads[1], "Expected one retry and no further downloads"
+    assert not errors,errors
+    print(f"{width}px · navigation, one failure and one retry, search, tabs and overflow passed",flush=True)
+    await page.close()
+
+
+async def check_asset_delivery(browser, url):
+    """Withhold CSS, then fail each entry file once in a fresh context."""
+    for target in ("slow-style","style","main","tools","permanent-style","permanent-main","permanent-tools"):
+        retries=[]
+        gate=asyncio.Event()
+        errors=[]
+        page=await browser.new_page(viewport={"width":1280,"height":860},
+                                    locale="zh-CN",timezone_id="Asia/Shanghai")
+        page.set_default_timeout(12000)
+        page.on("pageerror",lambda exc: errors.append(str(exc)))
+
+        async def intercept(route):
+            file=route.request.url
+            if "workbench-"+target.split("-")[-1]+"." not in file:
+                return await route.continue_()
+            retries.append("retry=1" in file)
+            if target=="slow-style":
+                await gate.wait()
+                return await route.continue_()
+            if len(retries)==1 or target.startswith("permanent-"):
+                return await route.abort()
+            return await route.continue_()
+
+        await page.route("**/assets/workbench-*",intercept)
+        try:
+            await page.goto(url,wait_until="commit")
+            if target=="slow-style":
+                await page.wait_for_function("() => performance.getEntriesByName('first-contentful-paint').length>0")
+                assert await page.locator(".opening-brand").is_visible()
+                assert not await page.locator(".market-overview").count()
+                gate.set()
+            if target.startswith("permanent-"):
+                if target=="permanent-tools":
+                    await page.locator(".market-overview").wait_for()
+                await page.locator("#asset-retry").wait_for()
+                assert await page.locator("body > #asset-retry").count()==1
+            else:
+                await page.locator(".market-overview").wait_for()
+                await page.locator("#assistant-toggle").wait_for()
+                await page.wait_for_function("() => getComputedStyle(document.querySelector('.shell')).display==='grid'")
+                assert not await page.locator("#asset-retry").count()
+                assert await page.locator("#assistant-toggle").count()==1
+            assert retries==([False] if target=="slow-style" else [False,True]), (target,retries)
+            assert not errors, (target,errors)
+            print(target+" · passed · first paint and bounded recovery")
+        finally:
+            gate.set()
+            await page.close()
+
+
+
+async def check_opening_session(browser,url):
+    """Use a fixed, synthetic Friday with a stale 14:57 tick and a real 15:00 bar."""
+    day="2026-12-11"
+    def stamp(hm):
+        return f"{day}T{hm}:00+08:00"
+    ids={"sh000001":"上证指数","sz399001":"深证成指","sz399006":"创业板指"}
+    market=[dict(id=k,name=name,provider="stock_api",quote_date=day,quote_timestamp=stamp("14:57"),
+                 price=980,previous_close=1000,change_pct=-2) for k,name in ids.items()]
+    bars={k:{day:dict(date=day,as_of=stamp("15:00"),complete=True,provider="stock_api",
+                      close=990,change_pct=-1)} for k in ids}
+    series=[[stamp(t),n] for t,n in [("09:30",999),("09:59",1005),("10:01",1008),("11:30",1001),
+                                      ("13:00",1002),("13:15",994),("14:57",980)]]
+    archive=dict(trade_date=day,series={"sh000001":series},recovered={"sh000001":[[stamp("09:59"),900]]})
+    data=dict(source="market_opening",schema_version=1,session="closed",day="2026-12-12",
+              issued_at="2026-12-12T21:00:00+08:00",market=market,bars=bars,recovery={"previous_session":archive})
+    for mode,width in [("desktop",1440),("mobile",320),("overseas",390),("expired",390),("monday",390)]:
+        page=await browser.new_page(viewport={"width":width,"height":820},timezone_id="Asia/Shanghai")
+        page.set_default_timeout(5000)
+        errors=[]
+        page.on("pageerror",lambda exc:errors.append(str(exc)))
+        payload=dict(data)
+        payload["quick"]={"date":day,"metrics":{"trading_amount":[day,1.321e12],
+            "financing_balance":["2026-12-10",2.21e12],
+            "pe_ttm":["2026-12-12" if mode=="mobile" else day,14.65]}}
+        now="2026-12-12T21:10:00+08:00"
+        if mode in ("expired","monday"):
+            now="2026-12-14T10:30:00+08:00"
+            payload.update(day="2026-12-14",session="morning",issued_at=(
+                "2026-12-14T10:15:00+08:00" if mode=="expired" else now))
+            if mode=="expired":
+                payload["market"]=[dict(q,quote_date="2026-12-14",
+                    quote_timestamp="2026-12-14T10:15:00+08:00") for q in market]
+        await page.clock.set_fixed_time(now)
+        async def stage(route):
+            if "workbench-main." in route.request.url:
+                await route.fulfill(status=200,content_type="application/javascript",body="/* paused */")
+            elif route.request.resource_type=="document":
+                response=await route.fetch()
+                doc,n=re.subn(r'(<template id="market-opening">).*?(</template>)',
+                       lambda m:m[1]+json.dumps(payload)+m[2],await response.text(),flags=re.S)
+                assert n==1
+                await route.fulfill(response=response,body=doc)
+            else:
+                await route.continue_()
+        try:
+            await page.route("**/*",stage)
+            await page.goto(url+("?index=HSI" if mode=="overseas" else ""),wait_until="commit")
+            await page.locator("#opening-readings").wait_for(state="attached")
+            await page.locator(".opening-view[data-night],.opening-view[data-light]").wait_for()
+            graph=page.locator("#opening-session svg")
+            intro=page.locator("#opening-readings")
+            if mode in ("desktop","mobile"):
+                await graph.wait_for()
+                assert "990.00" in await intro.inner_text() and "980.00" not in await intro.inner_text()
+                assert await graph.locator("path").count()==2
+                metrics=page.locator("#opening-key-data")
+                assert "1.32 万亿元" in await metrics.inner_text()
+                assert await metrics.locator("time").last.get_attribute("datetime")=="2026-12-10"
+                assert ("14.65 倍" in await metrics.inner_text())==(mode=="desktop")
+                rect=await graph.bounding_box()
+                tip=page.locator("#opening-session>div span")
+                for minute,expected in [(29,"1,005.00 +0.50%"),(30,"10:00 · 未采集到数据"),
+                                        (160,"午间休市"),(329.85,"990.00 -1.00%")]:
+                    await page.mouse.move(rect["x"]+rect["width"]*minute/330,rect["y"]+10)
+                    value=await tip.inner_text()
+                    assert expected in value,(width,minute,expected,value)
+                    if minute==30:
+                        assert await tip.evaluate("e=>getComputedStyle(e).color")=="rgb(255, 152, 162)"
+                assert await tip.locator("strong").evaluate("e=>getComputedStyle(e).color")=="rgb(89, 221, 190)"
+                await page.mouse.move(0,0)
+                assert "09:30–15:00" in await tip.inner_text()
+            else:
+                assert not await graph.count() and not await intro.inner_text()
+                assert not await page.locator("#opening-key-data dd").count()
+            assert await page.evaluate("scrollY===0&&document.documentElement.scrollWidth<=innerWidth")
+            assert not errors,errors
+            print("snapshot",mode,"passed")
+        finally:
+            await page.unroute_all(behavior="wait")
+            await page.close()
+
+
+async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url")
+    parser.add_argument("--chrome",default=os.environ.get("CHROME_BIN"))
+    parser.add_argument("--screens",type=Path)
+    parser.add_argument("--delivery",action="store_true",help="Simulate stalled or failed assets on a staged build")
+    parser.add_argument("--width",nargs="+",type=int,default=[1440,390])
+    args=parser.parse_args()
+    async with async_playwright() as pw:
+        browser=await pw.chromium.launch(headless=True,executable_path=args.chrome)
+        try:
+            if args.delivery:
+                await check_opening_session(browser,args.url)
+                await check_asset_delivery(browser,args.url)
+            for width in args.width:
+                await exercise(browser,args.url,width,args.screens)
+        finally:
+            await browser.close()
+
+
+if __name__=="__main__":
+    asyncio.run(main())

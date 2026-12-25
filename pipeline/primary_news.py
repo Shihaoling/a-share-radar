@@ -2,13 +2,14 @@
 from copy import deepcopy
 import hashlib
 from datetime import timedelta
+from .data_service import primary_token
 from .calendar import shanghai_now
 from .stock_api import _Client,_Failure,FIELDS,ENDPOINT,credential_matches,_clean_text
 import os
 
 def enrich_primary_news(dashboard,config=None,now=None,client=None):
     config=config or {};now=shanghai_now(now);result=deepcopy(dashboard)
-    token=os.environ.get('STOCK_API_TOKEN','')
+    token=primary_token()
     if not config.get('network_enabled') or not token and client is None or not credential_matches(token) and client is None:return result
     state=result.setdefault('primary_news_state',{})
     if state.get('service_endpoint')!=ENDPOINT:state.clear();state['service_endpoint']=ENDPOINT

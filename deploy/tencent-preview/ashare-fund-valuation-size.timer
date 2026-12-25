@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect quarterly disclosed open-end fund sizes
+
+[Timer]
+Unit=ashare-fund-valuation-input@size.service
+OnCalendar=*-*-* 20:41:23 Asia/Shanghai
+Persistent=true
+AccuracySec=20s
+
+[Install]
+WantedBy=timers.target

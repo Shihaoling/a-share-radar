@@ -30,11 +30,14 @@ class ValuationTests(unittest.TestCase):
         self.assertNotIn("pe_ttm", items["600004.SH"])
         data = {"trade_date": DAY, "items": items}
         roster = {"status": "ready", "members": [{"code": code} for code in items]}
-        pe, pb, total = asset_metrics("sector", "885001.TI", DAY, lambda _: data, roster)
+        metrics = {m["key"]:m for m in asset_metrics("sector", "885001.TI", DAY, lambda _: data, roster)}
+        pe, pb, total = (metrics[k] for k in ("sample_pe_ttm","sample_pb","member_market_cap"))
         self.assertEqual(pe["value"], 15)
         self.assertEqual(pe["coverage_pct"], 60)
         self.assertAlmostEqual(pb["value"], 80 / 15)
         self.assertEqual(total["value"], 100)
+        self.assertIsNone(metrics["sample_dv_ttm"]["value"])
+        self.assertIsNone(metrics["partial_dv_ttm"]["value"])
         self.assertIsNone(asset_metrics("sector", "885001.TI", DAY, lambda _: data, {**roster, "status":"partial"})[0]["value"])
         self.assertIsNone(asset_metrics("sector", "885001.TI", "2026-11-19", lambda _: data, roster)[0]["value"])
 

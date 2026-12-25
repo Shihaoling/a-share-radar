@@ -16,9 +16,9 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 import unicodedata
 
 from pipeline.calendar import SHANGHAI, shanghai_now
-from pipeline.data_service import gate_delay
+from pipeline.data_service import primary_token, gate_delay
 from pipeline.minimax_news import (
-    DEFAULT_MODEL, PROMPT_VERSION, ModelFailure, evidence_segments, infer_article,
+    CONTENT_REJECTED, DEFAULT_MODEL, PREVIOUS_MODEL, PROMPT_VERSION, ModelFailure, evidence_segments, infer_article,
     resolve_evidence_references, validate_analysis,
 )
 from pipeline.sentiment import SW2021
@@ -27,7 +27,7 @@ from relay_common import STATE, relay_client
 from relay_quotes import publish
 
 ROOT = STATE / "training-news"
-SOURCE = "SXData / 财联社快讯"
+SOURCE = "财联社快讯"
 OUTPUT = STATE / "training-status/progress.json"
 VERSION = "historical-news-v2"
 MIN_LABEL_BATCH_GAP = timedelta(seconds=60)
@@ -279,7 +279,7 @@ def collect(db, now):
         with db:
             split_window(db, window, begin, end, checked, "split_at_limit")
         return
-    token = credential("sxdata-token")
+    token = primary_token()
     client = None
     waiting = gate_delay("news")[0] <= 0
     if waiting:
@@ -472,13 +472,13 @@ def label(db, now, limit):
     try:
         response = label_batch(rows, key)
     except ModelFailure as error:
-        if error.code == "shared_model_cooldown":
+        if error.code in {"shared_model_cooldown","model_budget_deferred"}:
             retry = (shanghai_now()+timedelta(seconds=error.retry)).isoformat(timespec="seconds")
             with db:
                 set_meta(db, "label_pause_until", retry)
                 set_meta(db, "label_error", error.code)
             return
-        format_error = error.code.startswith("invalid_") or error.code == "incomplete_response"
+        format_error = error.code.startswith("invalid_") or error.code in ("incomplete_response", CONTENT_REJECTED)
         with db:
             delay = timedelta(seconds=max(60, error.retry))
             if format_error:
@@ -486,7 +486,9 @@ def label(db, now, limit):
             elif error.code == "transport_error":
                 delay = LABEL_TRANSPORT_RETRY_DELAY
             retry = (shanghai_now()+delay).isoformat(timespec="seconds")
-            if format_error or error.code == "input_over_budget":
+            if error.code == CONTENT_REJECTED and len(rows) == 1:
+                db.execute("UPDATE articles SET tries=6,error=? WHERE id=?", (error.code, rows[0]["id"]))
+            elif format_error or error.code == "input_over_budget":
                 db.executemany("UPDATE articles SET tries=tries+1,retry_at=?,error=? WHERE id=?",
                                ((retry, error.code, row["id"]) for row in rows))
             else:
@@ -505,6 +507,7 @@ def label(db, now, limit):
             output = valid.get(row["id"])
             if output is not None:
                 output["annotation_prompt"] = BATCH_PROMPT_VERSION if len(rows)>1 else PROMPT_VERSION
+                output["annotation_model"] = DEFAULT_MODEL
                 output["input_published_at"] = row["published_at"]
                 db.execute("UPDATE articles SET label=?,labelled_at=?,tries=tries+1,error=NULL WHERE id=?",
                            (json.dumps(output, ensure_ascii=False), completed, row["id"]))
@@ -602,10 +605,12 @@ def export(db):
                     info = {key:row[key] for key in ("id","published_at","received_at","title","body","body_sha256","channels","labelled_at")}
                     occurrences = [dict(item) for item in db.execute("""SELECT published_at,received_at,channels
                            FROM article_occurrences WHERE article_id=? ORDER BY published_at""",(row["id"],))]
-                    info.update(source=SOURCE,backfilled=True,label=json.loads(row["label"]) if row["label"] else None,
+                    label = json.loads(row["label"]) if row["label"] else None
+                    info.update(source=SOURCE,backfilled=True,label=label,
                                 source_occurrences=occurrences,
                                 annotation_status="labelled" if row["label"] else (row["error"] or "pending"),
-                                model=DEFAULT_MODEL if row["label"] else None,prompt_version=PROMPT_VERSION if row["label"] else None)
+                                model=label.get("annotation_model", PREVIOUS_MODEL) if label is not None else None,
+                                prompt_version=PROMPT_VERSION if label is not None else None)
                     writer.write((json.dumps(info,ensure_ascii=False,separators=(",",":"))+"\n").encode())
             handle.flush()
             checksum = file_checksum(temporary)

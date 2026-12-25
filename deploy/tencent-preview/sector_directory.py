@@ -1,4 +1,4 @@
-"""Publish sector heat, daily references and paginated constituent lists from SXData."""
+"""Publish sector heat, daily references and paginated constituent lists from primary provider."""
 import hashlib
 from contextlib import closing
 from datetime import date, datetime, timedelta
@@ -16,9 +16,11 @@ import time
 from urllib.parse import urlsplit
 
 from pipeline.calendar import is_trading_day, market_session, previous_trading_day, shanghai_now
-from pipeline.data_service import gate_state
+from pipeline.data_service import primary_token, gate_state, _read as read_gate
+from history_cadence import archive_interval, release_window_delay, slow_history_feeds
 from pipeline.stock_api import FIELDS, _Client, _Failure
 from intraday_chart import archive_heat
+from closing_universe import MEMBERSHIP_FILE, roster as listings_for_day
 from relay_common import STATE
 from relay_quotes import publish
 
@@ -97,12 +99,26 @@ def latest_hot(rows, now, known):
 
 
 def reference(rows, day, now, known):
-    quotes = {}
+    quotes, conflicts = {}, set()
     for row in rows:
+        if not isinstance(row,dict):
+            continue
         code, price = row.get("ts_code"), row.get("close")
-        if code in known and code.endswith(".TI") and day_text(row.get("trade_date")) == day and number(price) and price > 0:
-            change = row.get("pct_change")
-            quotes[code] = dict(price=price, change_pct=change if number(change) else None, quote_date=day)
+        if (not isinstance(code,str) or code not in known or not code.endswith(".TI")
+                or day_text(row.get("trade_date")) != day or not number(price) or price <= 0):
+            continue
+        change = row.get("pct_change")
+        change = change if number(change) else None
+        prior = quotes.get(code)
+        if prior and (prior["price"] != price or
+                      change is not None and prior["change_pct"] not in (None,change)):
+            conflicts.add(code)
+        elif not prior or change is not None:
+            quotes[code] = dict(price=price, change_pct=change, quote_date=day)
+    # A later clean receipt can fill the hole. A conflicting one cannot
+    # overwrite a known quote or suppress the current session's other codes.
+    for code in conflicts:
+        del quotes[code]
     return dict(schema_version=1, source="sxdata_sector_reference", trade_date=day,
                 generated_at=now.isoformat(timespec="seconds"), quotes=quotes)
 
@@ -116,7 +132,16 @@ def publish_reference(path, data):
         if data["trade_date"] < old.get("trade_date", ""):
             return False
         if data["trade_date"] == old.get("trade_date"):
-            data = {**data, "quotes": {**old.get("quotes", {}), **data["quotes"]}}
+            quotes = dict(old.get("quotes", {}))
+            for code, quote in data["quotes"].items():
+                prior = quotes.get(code)
+                if (isinstance(prior,dict) and prior.get("quote_date")==data["trade_date"] and prior.get("price")==quote["price"]
+                        and number(prior.get("change_pct")) and quote.get("change_pct") is None):
+                    continue
+                quotes[code] = quote
+            if quotes == old.get("quotes"):
+                return True
+            data = {**data, "quotes": quotes}
         publish(path, data)
     return True
 
@@ -139,11 +164,39 @@ def local_request(token, api, params, active):
         return client.request(api, params)
 
 
+def listed_constituents(packet, retired, hk_names, day):
+    """Apply confirmed departures to current lists, preserving dated weights.
+    Missing quotes and suspensions remain in the coverage denominator.
+    """
+    rows=packet.get("members")
+    if (packet.get("status")!="ready" or not isinstance(rows,list) or
+            any(not isinstance(r,dict) or not isinstance(r.get("code"),str) for r in rows)):
+        return packet
+    current=packet.get("method") in ("ths_member","index_member_all")
+    valid=[r for r in rows if not current or r["code"] not in retired]
+    if not valid:
+        return packet
+    valid=[{**r,"name":hk_names[r["code"]]} if r["code"] in hk_names and
+           (not r.get("name") or r["name"]==r["code"]) else r for r in valid]
+    if valid==rows:
+        return packet
+    projection=dict(packet,members=valid)
+    if len(rows)!=len(valid):
+        # Keep the original supplier count, member archive and receipt time.
+        projection.setdefault("source_member_count",len(rows))
+        projection["listing_check_day"]=day
+        if type(packet.get("expected_count")) is int:
+            projection["expected_count"]=max(0,packet["expected_count"]-(len(rows)-len(valid)))
+    return projection
+
+
 class Directory:
     def __init__(self, public=PUBLIC, state=STATE):
         self.out = state / "quote-output"
         self.members = self.out / "sector-members"
         self.members.mkdir(parents=True, exist_ok=True)
+        self.history_status = state / 'relay/market-fundamentals/history/status.json'
+        self.minute_window = state / 'relay/sector-minute-window.json'
         self.private = state / "sector-directory"
         self.private.mkdir(exist_ok=True)
         self.database = self.private / "work.sqlite3"
@@ -158,12 +211,18 @@ class Directory:
                 CREATE TABLE IF NOT EXISTS jobs (code TEXT PRIMARY KEY, due REAL DEFAULT 0,
                     requested REAL DEFAULT 0, attempted REAL DEFAULT 0, failures INTEGER DEFAULT 0,
                     cursor INTEGER DEFAULT 0, day TEXT DEFAULT '', signature TEXT DEFAULT '', reason TEXT DEFAULT '');
+                CREATE TABLE IF NOT EXISTS partial_receipts (
+                    code TEXT PRIMARY KEY, digest TEXT NOT NULL, repeats INTEGER NOT NULL,
+                    observed REAL NOT NULL) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS parts (board TEXT, stamp TEXT, stock TEXT, name TEXT, weight REAL,
                     PRIMARY KEY(board,stamp,stock)) WITHOUT ROWID;
             """)
             if "single_only" not in {row[1] for row in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN single_only INTEGER NOT NULL DEFAULT 0")
             db.executemany("INSERT OR IGNORE INTO jobs(code) VALUES(?)", ((c,) for c in [*SPECIAL, *self.known]))
+        self.listing_version = None
+        self.listing_check = 0
+        self.retired, self.hk_names = {}, {}
         self.yield_since = None
         self.seed_partial(public, state)
 
@@ -171,6 +230,41 @@ class Directory:
         db = sqlite3.connect(self.database, timeout=4)
         db.row_factory = sqlite3.Row
         return db
+
+    def refresh_listings(self, now):
+        if self.listing_check > now.timestamp():
+            return
+        self.listing_check = now.timestamp()+300
+        day=previous_trading_day(now.date(),include_today=True)
+        if day is None:
+            return
+        day=day.isoformat()
+        path=self.private/MEMBERSHIP_FILE
+        catalog=self.out/"equities"/"catalog.json"
+        version=(day,*(p.stat().st_mtime_ns if p.exists() else 0 for p in (path,catalog)))
+        if version==self.listing_version:
+            return
+        _,retired=listings_for_day(path,day)
+        index=mapping(catalog)
+        listed={r[0] for r in index.get("CN",[]) if isinstance(r,list) and r and isinstance(r[0],str)}
+        self.retired={k:v for k,v in retired.items() if k not in listed}
+        self.hk_names={r[0]:r[1] for r in index.get("HK",[]) if isinstance(r,list) and len(r)>=2
+                       and isinstance(r[0],str) and re.fullmatch(r"\d{5}\.HK",r[0])
+                       and isinstance(r[1],str) and r[1].strip()}
+        if self.retired or self.hk_names:
+            for file in self.members.glob("*.json"):
+                if file.stem not in self.known:
+                    continue
+                try:
+                    data=mapping(file)
+                    if not isinstance(data,dict) or data.get("code")!=file.stem:
+                        continue
+                    current=listed_constituents(data,self.retired,self.hk_names,day)
+                    if current is not data:
+                        publish(file,current)
+                except (ValueError,OSError):
+                    continue
+        self.listing_version=version
 
     def seed_partial(self, public, state):
         weights = mapping(state / "relay" / "industry-weights.json")
@@ -203,18 +297,30 @@ class Directory:
                     checked_at=as_of if isinstance(as_of, str) and "T" in as_of else None,
                     expected_count=expected, members=list(listed.values())))
 
-    def demand(self, code, now):
+    def demand(self, code, now, *, interactive=True):
         if code not in self.known:
             return False
         with closing(self.connect()) as db, db:
             db.execute("UPDATE jobs SET requested=? WHERE code=? AND requested=0", (now.timestamp(), code))
+            if interactive:
+                # Undo only our own idle backoff, never a provider/transport cooldown.
+                db.execute("""UPDATE jobs SET due=min(due,max(?,attempted+?))
+                    WHERE code=? AND reason IN ('no_rows','missing_members') AND failures=0
+                    AND EXISTS (SELECT 1 FROM partial_receipts p WHERE p.code=jobs.code
+                                AND p.repeats>1 AND p.observed=jobs.attempted)""",
+                    (now.timestamp(),PARTIAL_RETRY_SECONDS,code))
         return True
 
-    def scheduling(self, db, stamp):
+    def scheduling(self, db, stamp, paused=()):
         jobs = db.execute("""SELECT * FROM jobs WHERE due<=? ORDER BY
             CASE WHEN code LIKE '@%' THEN 0 WHEN requested>0 THEN 1 WHEN cursor>0 THEN 2 WHEN single_only=1 THEN 3 ELSE 4 END,
             requested, attempted, code""", (stamp,))
-        return next((row for row in jobs if row["code"] in SPECIAL or row["code"] in self.known), None)
+        for job in jobs:
+            code = job["code"]
+            if code in SPECIAL:
+                return job
+            if code in self.known and (api_for(code) not in paused or job["requested"] > stamp-60):
+                return job
 
     def background_batch(self, db, first, stamp):
         code = first["code"]
@@ -267,7 +373,7 @@ class Directory:
             publish(path, data)
             archive_heat(self.out / "sector-heat-samples.json", rows, self.known, now, publish)
             for item in data["items"]:
-                self.demand(item["code"], now)
+                self.demand(item["code"], now, interactive=False)
         elif code == "@daily":
             path = self.out / "sector-reference.json"
             data = reference(rows, day, now, self.known)
@@ -310,6 +416,21 @@ class Directory:
         if name is not None and not isinstance(name, str):
             return None, "invalid_rows"
         return (board, stamp, stock, name or self.names.get(stock), weight), None
+
+    @staticmethod
+    def partial_delay(db, code, reason, expected, stocks, now):
+        # Only repeat *identical* single-board responses less often. A changed
+        # roster/expected count gets a fresh hour. Never promote a partial list.
+        if not code.endswith(".TI") or reason not in ("missing_members", "no_rows"):
+            db.execute("DELETE FROM partial_receipts WHERE code=?", (code,))
+            return PARTIAL_RETRY_SECONDS
+        digest = hashlib.sha256(repr((reason, expected, sorted(s["code"] for s in stocks))).encode()).hexdigest()
+        old = db.execute("SELECT digest,repeats FROM partial_receipts WHERE code=?", (code,)).fetchone()
+        repeats = min(old["repeats"] + 1, 5) if old and old["digest"]==digest else 1
+        db.execute("INSERT OR REPLACE INTO partial_receipts VALUES(?,?,?,?)",
+                   (code, digest, repeats, now.timestamp()))
+        limit = 12 if is_trading_day(now.date()) is False else 4
+        return PARTIAL_RETRY_SECONDS * min(limit, 2 ** (repeats - 1))
 
     def finish_page(self, db, job, rows, day, now, *, combined=False):
         code, cursor = job["code"], job["cursor"]
@@ -372,8 +493,9 @@ class Directory:
                            checked_at=now.isoformat(timespec="seconds"), expected_count=expected, members=listed)
             if not ready:
                 payload["reason"] = "previous_members" if not stocks and listed else reason
-            publish(path, payload)
-        delay = (3*86400 if api == "index_weight" else 86400) if ready else PARTIAL_RETRY_SECONDS
+            publish(path, listed_constituents(payload,self.retired,self.hk_names,now.date().isoformat()))
+        interval = self.partial_delay(db, code, reason, expected, stocks, now)
+        delay = (3*86400 if api == "index_weight" else 86400) if ready else interval
         db.execute("DELETE FROM parts WHERE board=?", (code,))
         db.execute("""UPDATE jobs SET cursor=0,day='',signature='',attempted=?,due=?,requested=0,failures=0,
                       single_only=0,reason=? WHERE code=?""", (now.timestamp(),now.timestamp()+delay,reason,code))
@@ -407,14 +529,88 @@ class Directory:
         db.execute("UPDATE jobs SET due=?,attempted=?,reason=?,failures=0 WHERE code=?",
                    (now.timestamp()+interval, now.timestamp(),"ready" if ok else "no_rows",code))
 
+    def history_delay(self, job, now):
+        # The off-hours directory loop otherwise lands immediately before both reserved ticks.
+        # Keep interactive, price and hot-list requests ahead of the historical cross section.
+        seconds = now.second + now.microsecond / 1_000_000
+        if job["requested"] or job["code"] in SPECIAL:
+            return 0
+        if delay := release_window_delay(now):
+            return min(4,delay)
+        # A membership request can wait six seconds under the shared lock.
+        # Reserve the index worker's :55 slot only while it has a real batch.
+        if 42 <= seconds < 57:
+            try:
+                pending = mapping(self.minute_window).get("pending_at")
+                if number(pending) and 0 <= now.timestamp()-pending < 128:
+                    return min(3,57-seconds)
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+        # Do not hold the shared relay while waiting for a membership slot.
+        # A completed archive slice reserves the start of the next minute.
+        # Extend only while the collector is actually processing another
+        # batch. Its cutoff is :47. Interactive and hot jobs bypass this.
+        if seconds < 47 and archive_interval(now) == 3:
+            try:
+                recent = read_gate().get("usage", {}).get("recent", [])
+                for event in reversed(recent):
+                    if event.get("worker") != "cycle_collect":
+                        continue
+                    if event.get("outcome") in ("ok", "in_flight"):
+                        age = now.timestamp() - event.get("started_at", 0)
+                        if 0 <= age <= 110:
+                            until = 47 if age < 11 else 28
+                            if seconds < until:
+                                return min(3, until-seconds)
+                    break
+            except (OSError, ValueError, AttributeError, TypeError):
+                pass
+        weekend = now.weekday() >= 5 and is_trading_day(now.date()) is False
+        if not weekend and not 31 <= seconds < 47:
+            return 0
+        try:
+            # An unattended membership sweep can occupy every 8-second gap.
+            # Leave one quiet interval for a previously deferred weekend
+            # benchmark. Recheck the queue frequently for user requests.
+            if weekend and now.minute % 5 == 2 and 31 <= seconds < 44:
+                marker = mapping(self.history_status.with_name("index-yield.json"))
+                if isinstance(marker, dict) and marker.get("minute") == now.isoformat(timespec="minutes"):
+                    return min(4, 44 - seconds)
+            progress = mapping(self.history_status)
+            if not progress.get("target"):
+                return 0
+            latest = datetime.fromisoformat(progress["updated_at"])
+            if not 0 <= (now - latest).total_seconds() <= 150:
+                return 0
+        except (KeyError, ValueError, TypeError, OSError):
+            return 0
+        # During a verified weekend backlog, leave :58 for routine membership
+        # refreshes. Wake frequently so user demand can still take precedence.
+        if (weekend and progress["target"].get("api") in ("daily", "daily_basic")
+                and progress.get("outcome") in ("received", "history_minute_budget",
+                                                "priority_traffic", "scheduled_priority_job", "local_only")
+                and any(progress.get("expected_sessions", 0) - progress.get("coverage", {}).get(key, 0) >= 8
+                        for key in ("float_market_cap", "trading_amount"))):
+            return min(4, 58 - seconds) if seconds < 58 else 0
+        return 47 - seconds if 31 <= seconds < 47 else 0
+
     def work(self, token, now):
+        try:
+            self.refresh_listings(now)
+        except (ValueError,TypeError,AttributeError,OSError):
+            # A damaged local directory must not block the next quote.
+            self.retired, self.hk_names = {}, {}
+            self.listing_version = None
         phase = market_session(now)["phase"]
         trading = phase in {"morning","afternoon","closing_auction"}
         active = trading or phase == "opening_auction"
         with closing(self.connect()) as db:
-            job = self.scheduling(db, now.timestamp())
+            paused = set() if active else slow_history_feeds(now, read_gate, "sector_directory")
+            job = self.scheduling(db, now.timestamp(), paused)
             if job is None:
                 return 12
+            if not active and (delay := self.history_delay(job, now)):
+                return delay
             code = job["code"]
             day = job["day"] or now.date().isoformat()
             if code in {"@daily","@hot"}:
@@ -518,5 +714,5 @@ def serve(directory, token):
 
 
 if __name__=="__main__":
-    token=(Path(os.environ["CREDENTIALS_DIRECTORY"])/"sxdata-token").read_text().strip()
+    token = primary_token()
     serve(Directory(),token)

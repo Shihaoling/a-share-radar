@@ -196,6 +196,14 @@ def validate(payload, receipts, candidates):
     return {"sections": sections, "cases": output}
 
 
+def retry_delay(error):
+    # The timer already runs 30 minutes apart. Starting another 30-minute
+    # wait when the request finishes would skip the next tick entirely.
+    if error.code.startswith("invalid_"):
+        return min(3600,max(900,error.retry))
+    return max(60,error.retry)
+
+
 def main():
     now = shanghai_now()
     closed = completed_session(now)
@@ -235,8 +243,8 @@ def main():
                                key, prompt=PROMPT, stage="trend_brief",
                                validator=lambda answer: validate(answer, receipts, candidates))
     except ModelFailure as error:
-        delay = min(error.retry, 3600) if error.code.startswith("invalid_") else error.retry
-        publish(retry_path, {"trade_date": day, "retry_at": (shanghai_now()+timedelta(seconds=max(delay, 1800))).isoformat()})
+        delay = retry_delay(error)
+        publish(retry_path, {"trade_date": day, "retry_at": (shanghai_now()+timedelta(seconds=delay)).isoformat()})
         print(json.dumps({"trend_brief": error.code, "day": day}), flush=True)
         return
     sections, cases = result["sections"], result["cases"]

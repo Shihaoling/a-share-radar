@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the private broker report index for new and deferred documents
+
+[Timer]
+OnCalendar=*-*-* *:01/3:08 Asia/Shanghai
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

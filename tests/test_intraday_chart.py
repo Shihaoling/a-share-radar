@@ -22,6 +22,20 @@ class IntradayChartTests(unittest.TestCase):
         root=Path(self.tmp.name)
         self.store=ResearchStore(root,root/'public',root/'runtime')
 
+    def test_expiry_is_bounded_by_symbol_and_keeps_cutoff(self):
+        with closing(self.store.db()) as db, db:
+            db.executemany("INSERT INTO chart_points VALUES(?,?,?,?,?,?)",
+                           [(kind, code, day, "10:00",day+"T10:00:00+08:00", 10.)
+                            for kind, code in (("stock","000001.SZ"), ("stock","000002.SZ"), ("sector","000001.SZ"))
+                            for day in ("2026-11-08","2026-11-09","2026-11-10")])
+        self.store.intraday.expire(NOW, batch=1)
+        with closing(self.store.db()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM chart_points").fetchone()[0],8)
+        self.store.intraday.expire(NOW)
+        with closing(self.store.db()) as db:
+            self.assertEqual(tuple(db.execute("SELECT count(*),min(day) FROM chart_points").fetchone()), (6,"2026-11-09"))
+        self.assertIsNone(self.store.intraday.cleanup_after)
+
     def test_archives_source_heat_without_inventing_an_index_level(self):
         code='885864.TI'; path=self.store.out/'sector-heat-samples.json'
         base={'ts_code':code,'data_type':'概念板块','trade_date':'20261119'}
@@ -45,6 +59,23 @@ class IntradayChartTests(unittest.TestCase):
             chart=self.store.intraday.render(db,'stock',code,q,NOW)
         self.assertEqual(chart['points'],[['2026-11-19T10:05:35+08:00',13],['2026-11-19T10:08:17+08:00',12.5]])
 
+    def test_mainland_index_uses_the_same_later_real_quote_as_the_overview(self):
+        day = NOW.date().isoformat()
+        def point(clock, price):
+            return [day+"T"+clock+"+08:00", price]
+        def source(name, points, source="sxdata_relay"):
+            publish(self.store.out/(name+".json"), dict(source=source, trade_date=day, series={"sh000001":points}))
+        a, b, c = point("09:30:04", 100), point("09:30:36", 102), point("09:31:04", 101)
+        source("today-intraday", [a, c])
+        with closing(self.store.db()) as db:
+            def chart():
+                return self.store.intraday.render(db, "index", "000001.SH", {}, NOW)["points"]
+            self.assertEqual(chart(), [a, c])
+            source("overview-index-intraday", [b, point("14:00:05", 199)])
+            self.assertEqual(chart(), [b, c])
+            source("overview-index-intraday", [b], "unsupported")
+            self.assertEqual(chart(), [a, c])
+
     def test_relative_strength_never_uses_a_future_or_distant_benchmark(self):
         day="2026-11-19"
         def at(hhmmss):return day+"T"+hhmmss+"+08:00"
@@ -55,6 +86,45 @@ class IntradayChartTests(unittest.TestCase):
         self.assertEqual(len(paired),1)
         self.assertAlmostEqual(paired[0][1],1)
         self.assertEqual(relative_changes(series,None,False,ref,bench,day),[])
+
+    def test_reference_index_tracks_its_own_observations_even_after_the_session_rolls(self):
+        day = "2026-11-18"
+        def tick(ts, value):
+            return [f"{day}T{ts}+08:00", value]
+        first = tick("09:30:30", 103)
+        bar = tick("09:31:00", 105)
+        quote = dict(quote_date=day, previous_close=100, quote_timestamp=day+"T09:32:01+08:00", price=104)
+        publish(self.store.out/"today-intraday.json",
+                {"trade_date":day, "series":{"sh000300":[tick("09:30:03", 100)]}})
+        publish(self.store.out/"overview-index-intraday.json",
+                {"source":"sxdata_relay", "trade_date":day, "series":{"sh000300":[first]}})
+        publish(self.store.out/"minute-recovery.json",
+                {"trade_date":"2026-11-19","previous_session":{"trade_date":day,"recovered":{"sh000300":[bar]}}})
+        with closing(self.store.db()) as db:
+            chart = self.store.intraday.render(db, "index", "000300.SH", quote, NOW)
+            missing = self.store.intraday.render(db, "index", "000300.SH", {}, NOW)
+        self.assertEqual(chart["points"], [first, bar, tick("09:32:01", 104)])
+        self.assertEqual(chart["relative"], [[t, 0] for t, _ in chart["points"]])
+        self.assertEqual(missing["relative"], [])
+
+    def test_relative_keeps_earlier_ticks_and_uses_only_verified_asof_prices(self):
+        day = "2026-11-18"
+        def tick(ts, value):
+            return [f"{day}T{ts}+08:00", value]
+        other = [tick(ts, 100) for ts in ("09:30:05", "09:31:29", "09:32:01", "09:34:00", "09:36:05")]
+        publish(self.store.out/"live-quotes.json", {"market":[
+            dict(id="sh000300", price=188, previous_close=100, quote_date=day, quote_timestamp=day+"T09:36:06+08:00")]})
+        publish(self.store.out/"today-intraday.json", {"trade_date":day, "series":{
+            "sh000001":other, "sh000300":[tick("09:30:15", 100), tick("09:31:15", 101)]}})
+        publish(self.store.out/"minute-recovery.json", {"trade_date":"2026-11-19","previous_session":{
+            "trade_date":day,"recovered":{"sh000300":[tick("09:31:15", 197), tick("09:34:00", 103)]}}})
+        with closing(self.store.db()) as db:
+            for source, second in (("sxdata_relay", 2), ("unsupported", 1)):
+                publish(self.store.out/"overview-index-intraday.json", {
+                    "source":source,"trade_date":day, "series":{"sh000300":[tick("09:31:30", 102)]}})
+                chart = self.store.intraday.render(db, "index", "000001.SH", dict(quote_date=day,previous_close=100), NOW)
+                self.assertEqual([[t,round(v,6)] for t,v in chart["relative"]],
+                                 [[other[1][0],-1], [other[2][0],-second], [other[3][0],-3]])
 
     def test_first_open_prefers_archived_current_day_when_last_quote_is_from_yesterday(self):
         code='000685.SH';stamp='2026-11-19T10:00:02+08:00'

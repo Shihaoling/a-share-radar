@@ -7,12 +7,16 @@ import math
 import re
 import sys
 import threading
+import sqlite3
 
 from pipeline.calendar import SHANGHAI, is_trading_day, previous_trading_day
 from constituent_live import MAX_AGE, WRITE_MINUTE, minute_sample, roster_codes, stock_observations
 from intraday_chart import WRITE_CHART_POINT
+from collector_db import locked
+from cross_market_members import live_members
 
 BOARD = re.compile(r"[0-9]{6}R?\.(?:TI|SI)")
+EXCHANGE = re.compile(r"[0-9]{6}\.(?:SH|SZ)")
 BATCH = re.compile(r"[0-9]{12}\.json\.gz")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS board_stock_minutes(day TEXT,minute TEXT,code TEXT,stamp TEXT,change REAL,direct INTEGER,
@@ -42,7 +46,9 @@ class BoardHistory:
     def __init__(self, store, publish):
         self.store, self.publish = store, publish
         self.day = None
+        self.expiring = False
         self.rosters, self.files, self.expected, self.complete = {}, {}, {}, set()
+        self.hk_symbols = frozenset()
         self.scan_at = 0
         self.batch_scan_at = 0
         self.pending = set()
@@ -65,7 +71,8 @@ class BoardHistory:
                 db.execute('ALTER TABLE board_source_files ADD COLUMN prices_saved INTEGER NOT NULL DEFAULT 0')
 
     def quotes(self, now):
-        names = ('board-stock-quotes','stock-quotes')
+        hk_symbols = self.hk_symbols
+        names = ('board-stock-quotes','stock-quotes') + (('equities/hk',) if hk_symbols else ())
         versions = []
         for name in names:
             try:
@@ -73,13 +80,16 @@ class BoardHistory:
                 versions.append((st.st_ino,st.st_mtime_ns,st.st_size))
             except OSError:
                 versions.append(None)
-        signature = (now.date(),*versions)
+        signature = (now.date(),hk_symbols,*versions)
         with self.read_lock:
             if self.snapshot[0] != signature:
                 packets = [self.store.feed(name) for name in names]
-                stocks = (r for p in packets if p.get('source','sxdata_relay') == 'sxdata_relay'
+                stocks = (r for p in packets[:2] if p.get('source','sxdata_relay') == 'sxdata_relay'
                           for r in p.get('stocks', []))
-                self.snapshot = (signature,stock_observations(stocks,now,recent=False))
+                values=stock_observations(stocks,now,recent=False)
+                if hk_symbols:
+                    values.update(live_members(packets[2],hk_symbols,now))
+                self.snapshot = (signature,values)
             return self.snapshot
 
     def roll_day(self, db, day):
@@ -97,11 +107,72 @@ class BoardHistory:
         self.archive_files, self.seen_quotes, self.bad_files = [], {}, {}
         self.archived_version = None
         self.day, self.scan_at, self.batch_scan_at = day, 0, 0
-        # Keep full-market raw minutes for this trading date; retain compact sector curves for ten days.
-        for table in ('board_stock_minutes','board_stock_bases','board_source_files','board_partial_minutes'):
-            db.execute('DELETE FROM '+table+' WHERE day<?',(day,))
+        # Retention must not hold the database writer lock through roster I/O or
+        # delay the first live sample with a full prior-session delete.
+        self.expiring = True
+
+    def expire(self, limit=2048):
+        """One bounded transaction per tick, only after publishing the latest sample.
+
+        Day-qualified reads cannot see an older day while the purge catches up.
+        The primary keys and constituent_by_minute support bounded index seeks.
+        """
+        if not self.expiring or not self.day or limit<=0:
+            return
+        day = self.day
         cutoff = (datetime.fromisoformat(day).date()-timedelta(days=10)).isoformat()
-        db.execute('DELETE FROM constituent_minutes WHERE day<?',(cutoff,))
+        tables = (("board_stock_minutes","day,minute,code"),("board_stock_bases","day,code"),
+                  ("board_source_files","day,name"),("board_partial_minutes","day,code,minute"))
+        with closing(self.store.db(timeout=.08,wal=False)) as db, db:
+            try:
+                db.execute('BEGIN')
+                for table, keys in tables:
+                    if not db.execute(f'SELECT 1 FROM {table} WHERE day<? LIMIT 1',(day,)).fetchone():
+                        continue
+                    # These tables have a day-first primary key. A range delete
+                    # avoids building a temporary list of every individual key.
+                    edge=db.execute(f'SELECT {keys} FROM {table} WHERE day<? ORDER BY {keys} LIMIT 1 OFFSET ?',
+                                    (day,limit-1)).fetchone()
+                    if edge is None:
+                        dropped=db.execute(f'DELETE FROM {table} WHERE day<?',(day,)).rowcount
+                    else:
+                        marks=','.join('?' for _ in edge)
+                        dropped=db.execute(f'DELETE FROM {table} WHERE day<? AND ({keys})<=({marks})',
+                                           (day,*edge)).rowcount
+                    limit-=dropped
+                    if limit<=0:
+                        return
+                # The sector history has a code-first key. Select an expired
+                # code using the day index, then retire its consecutive rows.
+                for _ in range(16):
+                    row=db.execute('SELECT code FROM constituent_minutes WHERE day<? LIMIT 1',(cutoff,)).fetchone()
+                    if not row:
+                        break
+                    edge=db.execute('SELECT day,minute FROM constituent_minutes WHERE code=? AND day<? '
+                                    'ORDER BY day,minute LIMIT 1 OFFSET ?',(row[0],cutoff,limit-1)).fetchone()
+                    if edge is None:
+                        dropped=db.execute('DELETE FROM constituent_minutes WHERE code=? AND day<?',
+                                           (row[0],cutoff)).rowcount
+                    else:
+                        dropped=db.execute('DELETE FROM constituent_minutes WHERE code=? AND day<? AND (day,minute)<=(?,?)',
+                                           (row[0],cutoff,*edge)).rowcount
+                    limit-=dropped
+                    if limit<=0:
+                        return
+                else:
+                    return
+            except sqlite3.OperationalError as error:
+                if not locked(error):
+                    raise
+                db.rollback()
+                return  # Prefer the next sampling tick over waiting for a busy writer.
+        self.expiring = False
+
+    def publish_summary(self):
+        if self.summary_dirty:
+            self.publish(self.store.out/'board-live-summary.json',dict(schema_version=1,source='sxdata_board_summary',
+                                                                      trade_date=self.day,items=self.summary))
+            self.summary_dirty = False
 
     def refresh_rosters(self, now, db):
         if now.timestamp() < self.scan_at:
@@ -111,7 +182,8 @@ class BoardHistory:
         changed = False
         for path in directory.glob('*.json'):
             code = path.stem
-            if not BOARD.fullmatch(code):
+            exchange=EXCHANGE.fullmatch(code)
+            if not (exchange or BOARD.fullmatch(code)):
                 continue
             try:
                 st = path.stat()
@@ -123,6 +195,16 @@ class BoardHistory:
                     continue
                 codes = frozenset(sys.intern(c) for c in roster_codes(roster))
                 ready = roster.get('status') == 'ready'
+                if exchange and not (ready and roster.get("method")=="index_weight" and
+                                     any(c.endswith(".HK") for c in codes) and
+                                     any(c.endswith((".SH",".SZ",".BJ")) for c in codes)):
+                    self.files[code]=version
+                    if code in self.rosters:
+                        changed=True
+                        self.rosters.pop(code,None)
+                        self.expected.pop(code,None)
+                        self.complete.discard(code)
+                    continue
                 declared = roster.get('expected_count')
                 total = max(len(codes),declared) if not ready and type(declared) is int else len(codes)
                 self.files[code] = version
@@ -142,6 +224,8 @@ class BoardHistory:
             except OSError:
                 continue
         if changed:
+            self.hk_symbols=frozenset(c for code,group in self.rosters.items() if EXCHANGE.fullmatch(code)
+                                      for c in group if c.endswith(".HK"))
             self.pending.update(r[0] for r in db.execute('SELECT DISTINCT minute FROM board_stock_minutes WHERE day=?',(self.day,)))
         return changed
 
@@ -352,6 +436,8 @@ class BoardHistory:
             self.roll_day(db,day)
             self.sync_recovery(db,day)
             rosters_changed = self.refresh_rosters(now,db)
+            if rosters_changed and not replay_only:
+                version,quotes=self.quotes(now)
             if not replay_only and (rosters_changed or version != self.archived_version):
                 changes = self.archive(db,quotes,now,latest=True)
                 samples = self.live_samples(db,quotes,now)
@@ -360,6 +446,8 @@ class BoardHistory:
                 self.archived_version = version
                 for r in samples:
                     self.update_summary(r[0],r[3],r[5],r[6],r[7])
+        # The current point should be readable even while a large backlog is replaying.
+        self.publish_summary()
         self.import_batches(now, limit=12 if replay_only else 2)
         # Read and write one historical minute per transaction. Web readers continue on WAL snapshots.
         due = sorted(m for m in self.pending if m <= now.isoformat(timespec='minutes')[:16])
@@ -371,7 +459,7 @@ class BoardHistory:
                                       (day,minute)):
                     self.update_summary(*row)
             self.pending.discard(minute)
-        if self.summary_dirty:
-            self.publish(self.store.out/'board-live-summary.json',dict(schema_version=1,source='sxdata_board_summary',
-                                                                      trade_date=day,items=self.summary))
-            self.summary_dirty = False
+        self.publish_summary()
+        # Leave the opening and afternoon restart entirely to the live collectors.
+        if not (time(9,30)<=clock<time(10) or time(13)<=clock<time(13,5)):
+            self.expire()

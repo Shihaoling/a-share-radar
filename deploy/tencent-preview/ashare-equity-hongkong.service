@@ -1,0 +1,23 @@
+[Unit]
+Description=Recover trade-backed Hong Kong minutes, raw history and exchange closes
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=/var/lib/ashare-radar-preview
+Environment=PYTHONPATH=/opt/ashare-radar-preview/deploy/tencent-preview:/opt/ashare-radar-preview/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/equity_hongkong.py
+TimeoutStartSec=85s
+MemoryMax=160M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/equities
+ReadWritePaths=-/var/lib/ashare-radar-preview/quote-output/equities
+Nice=16
+IOSchedulingClass=idle

@@ -1,5 +1,5 @@
 [Unit]
-Description=A-share Radar SXData quote collector
+Description=A-share Radar primary market data quote collector
 After=network-online.target
 
 [Service]
@@ -11,8 +11,6 @@ WorkingDirectory=/opt/ashare-radar-preview/runtime
 Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
-Environment=RADAR_EXPECTED_STOCK_KEY_SHA256=097e4198dc756beefb9e15fca6aacd6abf54ab4ebd27a4d2243531605c82faa5
-LoadCredential=sxdata-token:/etc/ashare-radar-preview/sxdata-token
 ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/relay_quotes.py
 Restart=on-failure
 RestartSec=60

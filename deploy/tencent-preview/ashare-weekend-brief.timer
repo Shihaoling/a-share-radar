@@ -3,6 +3,8 @@ Description=Check the three-hour market brief slot on A-share non-trading days
 
 [Timer]
 OnCalendar=*-*-* *:00,15,30,45:15 Asia/Shanghai
+# Only reconsider an outstanding three-hour slot after a short budget deferral.
+OnCalendar=*-*-* 00/3:02,07:45 Asia/Shanghai
 AccuracySec=1s
 Persistent=true
 

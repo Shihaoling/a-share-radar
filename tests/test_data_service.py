@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from urllib.error import HTTPError
 from pipeline.equity_data import DailyClient
 from pipeline.funds import _Client as FundClient
-from pipeline.data_service import token_for_api,credential_matches,gate_delay,failed,ENDPOINT
+from pipeline.data_service import primary_token,credential_matches,gate_delay,failed,ENDPOINT
 from pipeline.stock_api import _Client,_Failure,_rows,_news_records
 from pipeline.news_content import enrich_full_text
 from pipeline.source_policy import apply_primary_news_policy
@@ -34,7 +34,7 @@ class SharedCooldownTests(unittest.TestCase):
                 (200, "invalid_payload", 900, False),
             ]:
                 with self.subTest(api=api, status=status), TemporaryDirectory() as directory, patch.dict(
-                        os.environ, {"RADAR_SERVICE_GATE_FILE": str(Path(directory) / "gate.json")}, clear=True):
+                        os.environ, {"PRIMARY_DATA_TOKEN": "ac"*28, "RADAR_SERVICE_GATE_FILE": str(Path(directory) / "gate.json")}, clear=True):
                     client = create()
                     client.opener = Mock()
                     if status == 200:
@@ -58,24 +58,22 @@ class SharedCooldownTests(unittest.TestCase):
                     self.assertEqual(later.count, 0)
                     later.opener.open.assert_not_called()
 
-    def test_shorter_subsequent_failure_preserves_old_style_host_and_api_deadlines(self):
+    def test_shorter_subsequent_failure_preserves_primary_host_and_api_deadlines(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "gate.json"
-            path.write_text(json.dumps({"apis": {"daily": 600}, "host_until": 800}))
+            path.write_text(json.dumps({"apis": {"primary:daily": 600}, "primary_until": 800}))
             with patch.dict(os.environ, {"RADAR_SERVICE_GATE_FILE": str(path)}), patch("pipeline.data_service.time.time", return_value=100):
                 failed("daily", 60, host=True, code="http_error")
                 self.assertEqual(gate_delay("daily")[0], 700)
                 saved = json.loads(path.read_text())
-                self.assertEqual((saved["apis"]["daily"], saved["host_until"]), (600, 800))
+                self.assertEqual((saved["apis"]["primary:daily"], saved["primary_until"]), (600, 800))
 
 
 class DataServiceTests(unittest.TestCase):
  def test_channels_and_credential_destination_guard(self):
-  key='synthetic-channel-key'
-  self.assertEqual(token_for_api(key,'daily'),'backup15000_'+key)
-  self.assertEqual(token_for_api(key,'idx_mins'),key)
-  self.assertEqual(token_for_api('backup15000_'+key,'news'),key)
-  with patch.dict(os.environ,{'RADAR_EXPECTED_STOCK_KEY_SHA256':hashlib.sha256(key.encode()).hexdigest()}):
+  key='ab'*28
+  with patch.dict(os.environ,{'PRIMARY_DATA_TOKEN':key,'RADAR_EXPECTED_PRIMARY_KEY_SHA256':hashlib.sha256(key.encode()).hexdigest()}):
+   self.assertEqual(primary_token(),key)
    self.assertTrue(credential_matches(key));self.assertTrue(credential_matches(' \n'+key+'\n'));self.assertFalse(credential_matches('old-key'))
    with patch('pipeline.stock_api.urllib.request.build_opener') as opener:
     with self.assertRaises(_Failure):_Client('old-key',{},NOW)

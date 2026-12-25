@@ -4,13 +4,13 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+ExecCondition=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/schedule_control.py check %n
 User=ubuntu
 Group=ubuntu
 UMask=0077
 Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
-LoadCredential=sxdata-token:/etc/ashare-radar-preview/sxdata-token
 LoadCredential=minimax-key:/etc/ashare-radar-preview/minimax-key
 ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/training_news.py %i
 TimeoutStartSec=285

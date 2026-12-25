@@ -1,0 +1,31 @@
+[Unit]
+Description=Fill older fund disclosures through the shared low-priority request gate
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0077
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime:/opt/ashare-radar-preview/runtime/announcement-libs
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
+LoadCredential=primary-data-token:/etc/ashare-radar-preview/primary-data-token
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/holding_archive.py
+TimeoutStartSec=105min
+MemoryMax=600M
+Nice=17
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/asset-research/issuer-series /var/lib/ashare-radar-preview/relay
+# SQLite readers need the shared WAL/shm alongside the database, including
+# when the last collector has closed. The database itself stays read-only.
+ReadWritePaths=/var/lib/ashare-radar-preview/asset-research/cycles
+ReadOnlyPaths=/var/lib/ashare-radar-preview/asset-research/cycles/cycles.sqlite3 -/var/lib/ashare-radar-preview/asset-research/cycles/collector.lock -/var/lib/ashare-radar-preview/asset-research/cycles/status.json
+InaccessiblePaths=/etc/ashare-radar-preview

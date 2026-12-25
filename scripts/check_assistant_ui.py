@@ -1,0 +1,319 @@
+"""Check the real chat UI with deterministic, intercepted responses. Requires local Playwright."""
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+from datetime import datetime
+from urllib.parse import urlsplit
+
+from playwright.async_api import async_playwright
+
+
+async def check(browser, url, width, directory, at=None):
+    page = await browser.new_page(viewport={"width":width,"height":900},locale="zh-CN", timezone_id="Asia/Shanghai")
+    if at:
+        await page.clock.install(time=at)
+    page.set_default_timeout(9000)
+    errors, messages = [], []
+    started, finish = asyncio.Event(), asyncio.Event()
+    page.on("pageerror",lambda e: errors.append(str(e)))
+
+    async def reply(route):
+        endpoint = route.request.url.split("/")[-1].split("?")[0]
+        if endpoint == "conversations":
+            return await route.fulfill(json={"mode":"guest","items":[]})
+        if endpoint not in ("chat","compress"):
+            return await route.fulfill(json={})
+        fields = route.request.post_data_json
+        if endpoint == "compress":
+            assert len(fields["turns"])==4
+            started.set()
+            await finish.wait()
+            data = [{"type":"summary","summary":"前四轮核对过的数据和期限。"}]
+        else:
+            messages.append(fields)
+            n = len(messages)
+            data = [{"type":"step","label":"核对数据日期"},{"type":"step","label":"查阅市场风向标"},
+                    {"type":"answer","answer":f"第 {n} 次核对 · **成交量与估值**\n已按日期核对资料。[1]",
+                     "sources":[{"label":"市场风向标","href":"/#overview","ref":1,"count":1}],
+                     "progress":{"elapsed_ms":236},"items":[]}]
+        await route.fulfill(content_type="application/x-ndjson", body="".join(json.dumps(d)+"\n" for d in data))
+
+    await page.route("**/api/research-assistant/**",reply)
+    await page.goto(url,wait_until="domcontentloaded",timeout=60000)
+    await page.locator("#compass-holdings").click()
+    await page.locator("#compass-ask").click()
+    box = page.locator("#assistant-input")
+    assert "四个风向标" in await box.input_value()
+
+    async def send(turn):
+        if turn!=1:
+            await box.fill(f"第{turn}次查询")
+        await page.locator("#assistant-send").click()
+        await page.get_by_text(f"第 {turn} 次核对",exact=False).first.wait_for()
+
+    for n in range(1,5):
+        await send(n)
+    await asyncio.wait_for(started.wait(),3)
+    assert messages[0]["page_context"]["compass"]=="holdings"
+    await send(5)
+    assert len(messages[4]["history"])==8
+    assert await page.locator("details.assistant-progress[open]").count()==0
+    assert "用时" in await page.locator("details.assistant-progress summary").last.inner_text()
+    assert await page.locator("#assistant-turns a[href='/#overview']").count()>=5
+    finish.set()
+    await page.wait_for_timeout(180)
+    await send(6)
+    assert messages[5]["conversation_summary"]=="前四轮核对过的数据和期限。"
+    assert messages[5]["history"][-2]["text"]=="第5次查询"
+    assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert not errors,errors
+    if directory:
+        directory.mkdir(parents=True,exist_ok=True)
+        await page.screenshot(path=directory/f"assistant-{width}.png")
+    thread=page.locator("#assistant-thread")
+    await thread.evaluate("n=>{ n.scrollTop=0; }")
+    await page.locator("#assistant-latest").click()
+    await page.locator("#assistant-latest").wait_for(state="hidden")
+    assert await thread.evaluate("n=>n.scrollHeight-n.scrollTop-n.clientHeight<3")
+    assert await page.locator(".assistant-sources summary").last.inner_text()=="1 个来源"
+    await page.locator("#assistant-new").click()
+    assert await page.locator("details.assistant-progress").count()==0
+    await send(7)
+    assert not messages[-1]["history"] and not messages[-1]["conversation_summary"]
+    print(f"{width}px · passed · compression, references, history and new chat")
+    await page.close()
+
+
+
+# Verify identity-sensitive fast answers with a synthetic publication, never
+# with a user's login, personal data, or real model calls.
+async def quick_reads(browser, url, signed_in, at=None):
+    page = await browser.new_page(viewport={"width": 1280, "height": 900}, locale="zh-CN", timezone_id="Asia/Shanghai")
+    if at:
+        await page.clock.install(time=at)
+    page.set_default_timeout(8000)
+    errors, posts, lists = [], [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    allow = asyncio.Event()
+
+    async def account(route):
+        await route.fulfill(json={"user":{"username":"example"} if signed_in else None, "authenticated":signed_in,
+                                  "favorites":[], "csrf_token":"test-only"})
+
+    async def respond(route):
+        endpoint = route.request.url.split("/")[-1].split("?")[0]
+        if endpoint=="conversations":
+            lists.append(1)
+            return await route.fulfill(json={"mode":"account" if signed_in else "guest","items":[],"viewer":"synthetic"})
+        if endpoint!="chat":
+            return await route.fulfill(json={})
+        posts.append(route.request.post_data_json)
+        if signed_in:
+            await allow.wait()
+        answer={"type":"answer","answer":"服务端核对完成。","sources":[], "items":[],
+                "progress":{"elapsed_ms":45},"conversation":{"id":"local-test","count":1}}
+        line=json.dumps(answer, ensure_ascii=False)+"\n"
+        # Further frames arriving with the terminal event must never replace the answer.
+        await route.fulfill(content_type="application/x-ndjson", body=line+'{"type":"error","message":"ignored"}\n')
+
+    await page.route("**/api/account/session*",account)
+    await page.route("**/api/research-assistant/**", respond)
+    await page.goto(url,wait_until="domcontentloaded",timeout=60000)
+    await page.wait_for_function("() => window.GuanlanFavorites?.confirmedGuest() || window.GuanlanFavorites?.username()==='example'")
+    checks=await page.evaluate("""() => {
+      const day=new Date(Date.now()+28800000).toISOString().slice(0,10);
+      const packet={schema_version:1,source:'market_opening',session:'closed',issued_at:new Date().toISOString(),
+        day,market:[],quick:{date:day,closes:[['399986.SZ','中证银行',8015.5814,-.167]],
+        metrics:{pe_ttm:[day,15.123],trading_volume:[day,900000000]},details:{trading_volume:[500000000,400000000]}}};
+      window.GuanlanSnapshot=()=>({opening:packet});
+      const read=(s,p='overview')=>window.GuanlanQuickReads.read(s,{page:p})?.answer;
+      const checks=[
+        !!read('中证银行指数行情')?.includes('8,015.58'), !!read('中证银行的涨跌幅')?.includes('-0.17%'),
+        !!read('沪深成交量是多少？')?.includes('沪市 5.000 亿股'),
+        !!read('帮我看下中证银行指数最近一个交易日的表现，收盘多少，涨跌幅多少？')?.includes('8,015.58 点，收盘涨跌幅 -0.17%'),
+        !read('中证银行指数最近一个交易日的表现，收盘多少，涨跌幅多少，为什么？'),
+        !!read('全A市盈率')?.includes('15.12'), !read('市盈率是多少？'),
+        !read('中证银行指数行情','report-reader'), !read('中证银行指数为什么下跌'),
+        !read('中证银行指数与上证指数比较'),!read('399986行情'),!read('沪深成交量','sectors')];
+      packet.quick.closes.push(['123456.SZ','中证银行',8,.5]);
+      checks.push(!read('中证银行行情'),!!read('399986.SZ行情'));
+      packet.quick.closes.pop();
+      packet.quick.valid_before=new Date(Date.now()-200).toISOString();
+      checks.push(!read('中证银行行情'));
+      delete packet.quick.valid_before;
+      const stamp=packet.issued_at;
+      packet.issued_at=new Date(Date.now()-90000000).toISOString();
+      checks.push(!read('中证银行行情'));
+      packet.issued_at=stamp;
+      return checks;
+    }""")
+    assert all(checks), checks
+    await page.locator("#assistant-toggle").click()
+    await page.locator("#assistant-history-note").filter(has_text="当前账号" if signed_in else "未登录").wait_for()
+    box=page.locator("#assistant-input")
+    await box.fill("中证银行指数行情")
+    await page.locator("#assistant-send").click()
+    if signed_in:
+        await page.locator(".assistant-local-preview").filter(has_text="8,015.58").wait_for()
+        await page.wait_for_timeout(220)
+        allow.set()
+    else:
+        await page.locator(".assistant-response").filter(has_text="8,015.58").wait_for()
+        assert not posts and not lists
+        assert await page.locator(".assistant-response a[href='/sector/?code=399986.SZ']").count()>=1
+        await box.fill("为什么下跌？")
+        await page.locator("#assistant-send").click()
+    await page.locator(".assistant-response").filter(has_text="服务端核对完成").wait_for()
+    assert not errors, errors
+    assert not await page.locator(".assistant-local-preview,.assistant-error").count()
+    progress=page.locator(".assistant-progress").last
+    assert await progress.get_attribute("data-service-ms")=="45"
+    assert len(posts)==1
+    if signed_in:
+        assert int(await progress.get_attribute("data-display-ms"))>=200
+        assert lists and posts[0].get("save_history") is True and posts[0].get("viewer")=="synthetic"
+        assert "history" not in posts[0]
+    else:
+        assert "8,015.58" in posts[0]["history"][1]["text"] and not posts[0].get("save_history")
+        await page.evaluate("GuanlanFavorites.sessionChanged(null)")
+        assert not await page.evaluate("GuanlanFavorites.confirmedGuest()")
+    print(("account" if signed_in else "anonymous")+" · passed · dates, ambiguity, references, timing and isolation")
+    await page.close()
+
+
+async def report_lookup(browser, url, width, directory, at=None):
+    page = await browser.new_page(viewport={"width": width, "height": 850}, locale="zh-CN", timezone_id="Asia/Shanghai")
+    if at:
+        await page.clock.install(time=at)
+    page.set_default_timeout(9500)
+    failures, posts = [], []
+    page.on("pageerror", lambda exc: failures.append(str(exc)))
+    href = "/reports/?id="+"d"*24+"&page=6"
+    question = "哪些研报正文提到“硅光互连”？"
+
+    async def reply(route):
+        if route.request.method != "POST":
+            return await route.fulfill(json={"mode":"guest", "items":[]})
+        posts.append(route.request.post_data_json)
+        answer = {"type":"answer", "answer":"以下研报正文提到“硅光互连”。\n\n年度技术展望\n2026-12-10 · 第 6 页 [1]",
+                  "sources":[{"ref":1,"label":"年度技术展望 · 第 6 页","date":"2026-12-10","count":1,"href":href},
+                             {"ref":2,"label":"无效链接","href":href+"&external=1"}],
+                  "items":[{"id":"d"*24,"title":"年度技术展望","kind":"研报","meta":"原文第 6 页","href":href}]}
+        await route.fulfill(body=json.dumps(answer, ensure_ascii=False)+"\n", content_type="application/x-ndjson")
+
+    await page.route("**/api/research-assistant/**", reply)
+    await page.goto(url.rstrip("/")+"/#reports", wait_until="domcontentloaded", timeout=60000)
+    box = page.locator("#report-search")
+    await box.fill("600519.SH")
+    await page.locator(".library-timeline.is-filtered").wait_for()
+    assert not await page.locator("#report-ask-body").count()
+    await box.fill("硅光互连")
+    await page.locator("#report-ask-body").click()
+    field = page.locator("#assistant-input")
+    await field.wait_for()
+    assert await field.input_value()==question and not posts
+    await page.locator("#assistant-send").click()
+    ref = page.locator(".assistant-answer .assistant-ref").last
+    await ref.wait_for()
+    assert len(posts)==1 and posts[0]["question"]==question and posts[0]["page_context"]["page"]=="reports"
+    assert await ref.get_attribute("href")==href and await ref.get_attribute("target")=="_blank"
+    if directory:
+        await page.screenshot(path=directory/f"report-lookup-{width}.png")
+    await page.locator(".assistant-sources summary").last.click()
+    card = page.locator(".assistant-card-link").last
+    assert await card.get_attribute("href")==href and "第 6 页" in await card.inner_text()
+    assert not await page.locator('.assistant-sources a[href*="external"]').count()
+    assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert not failures, failures
+    print(f"{width}px · passed · search, draft, report citations and link restrictions")
+    await page.close()
+
+
+async def identity_recovery(browser, url, at=None):
+    """A slow identity fetch never blocks typing, leaks another account or sends a draft."""
+    for case in ("guest", "signed-in", "reconnect"):
+        page=await browser.new_page(viewport={"width":390,"height":850},locale="zh-CN",timezone_id="Asia/Shanghai")
+        if at:
+            await page.clock.install(time=at)
+        page.set_default_timeout(7000)
+        favorites,history,pending=asyncio.Event(),asyncio.Event(),asyncio.Event()
+        errors,requests=[],[]
+        page.on("pageerror",lambda exc:errors.append(str(exc)))
+        signed=case=="signed-in"
+        async def account(route):
+            await favorites.wait()
+            await route.fulfill(json={"user":{"username":"fixture"} if signed else None,
+                "authenticated":signed,"favorites":[],"csrf_token":"fixture-only"})
+        async def reply(route):
+            endpoint=route.request.url.split("/")[-1].split("?")[0]
+            requests.append(endpoint)
+            if endpoint!="conversations":
+                return await route.fulfill(json={})
+            pending.set()
+            if case=="reconnect" and requests.count(endpoint)==1:
+                return await route.fulfill(status=503,json={})
+            await history.wait()
+            if case!="guest":
+                await route.fulfill(json={"mode":"account" if signed else "guest","items":[],"viewer":"mock"})
+            else:
+                await route.abort()
+        await page.route("**/api/account/session*",account)
+        await page.route("**/api/research-assistant/**",reply)
+        try:
+            await page.goto(url,wait_until="domcontentloaded")
+            await page.locator("#assistant-toggle").click()
+            await asyncio.wait_for(pending.wait(),4)
+            field=page.locator("#assistant-input")
+            await field.fill("保留这段草稿")
+            assert await page.locator("#assistant-send").is_disabled()
+            if case=="reconnect":
+                await page.locator("#assistant-reconnect").click()
+                history.set()
+            else:
+                favorites.set()
+                if signed:
+                    await page.wait_for_function("window.GuanlanFavorites?.username()==='fixture'")
+                    assert await page.locator("#assistant-send").is_disabled()
+                    assert "未登录" not in await page.locator("#assistant-history-note").inner_text()
+                    history.set()
+            state="当前账号" if signed else "未登录"
+            await page.locator("#assistant-history-note").filter(has_text=state).wait_for()
+            assert await field.input_value()=="保留这段草稿"
+            assert await page.locator("#assistant-send").is_enabled()
+            assert await page.locator("#assistant-reconnect").is_hidden()
+            assert "chat" not in requests and not errors
+            assert requests.count("conversations")== (2 if case=="reconnect" else 1)
+            print(case,"· identity wait, draft and recovery passed")
+        finally:
+            favorites.set()
+            history.set()
+            await page.wait_for_timeout(100)
+            await page.close()
+
+
+async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url", help="Overview URL of a workbench with published data")
+    parser.add_argument("--screens", type=Path)
+    parser.add_argument("--chrome",default=os.environ.get("CHROME_BIN"))
+    parser.add_argument("--at",type=datetime.fromisoformat,help="fixed start for a dated loopback fixture")
+    args = parser.parse_args()
+    if args.at and (not args.at.tzinfo or urlsplit(args.url).hostname not in {"localhost","127.0.0.1","::1"}):
+        parser.error("--at requires a loopback fixture and an explicit timezone")
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True,executable_path=args.chrome)
+        try:
+            for width in (1440,390):
+                await check(browser,args.url,width,args.screens,args.at)
+                await report_lookup(browser,args.url,width,args.screens,args.at)
+            for signed_in in (False, True):
+                await quick_reads(browser,args.url,signed_in,args.at)
+            await identity_recovery(browser,args.url,args.at)
+        finally:
+            await browser.close()
+
+
+if __name__=="__main__":
+    asyncio.run(main())

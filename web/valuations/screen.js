@@ -1,0 +1,148 @@
+'use strict';
+(() => {
+  const V=window.GuanlanValuations, $=id=>document.getElementById('vd-'+id);
+  const kinds={sector:'板块',index:'指数',stock:'股票',fund:'基金'};
+  const keys={sector:['pe','pb','sample_pe_ttm','sample_pb','sample_dv_ttm','member_market_cap','market_cap'],
+    index:['pe_ttm','pe','weighted_dv_ttm','disclosed_yield','sample_dv_ttm','pb','market_cap'],stock:['pe_ttm','pb','ps_ttm','dv_ttm','market_cap'],
+    fund:['premium_pct','holding_pe_ttm','holding_dv_ttm','benchmark_pe_ttm','benchmark_disclosed_yield','benchmark_dv_ttm','benchmark_pe','benchmark_sample_pe_ttm','holding_pb','benchmark_pb']};
+  const isYield=k=>k.endsWith('dv_ttm')||k.endsWith('yield');
+  const unit=k=>isYield(k)||['premium_pct','turnover_rate'].includes(k)?'%':k==='unit_nav'?'元':k.endsWith('market_cap')?'亿元':'倍';
+  const names=V.labels, packets={},requests={};
+  let kind='sector', page=0, bins=[], selectedBin=null;
+  const size=25;
+  const node=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
+  function grouped(s){return s.taxonomy || (s.kind==='fund'?(s.code.endsWith('.OF')?'场外公募':'场内基金'):kinds[s.kind]);}
+  function option(text,value){const n=node('option',text);n.value=value;return n;}
+  async function load(k){
+    const scope=k==='fund'?'fund':'market';
+    if(!requests[scope])requests[scope]=V.read(scope==='fund'?'/data/fund-valuations/catalog.json':'/data/valuation-history/catalog.json').then(p=>{
+      if(!Array.isArray(p.items))throw Error();packets[scope]=p;return p;
+    }).catch(e=>{delete requests[scope];throw e;});
+    return requests[scope];
+  }
+  function range(id){return $(id).value===''?null:$(id).valueAsNumber;}
+  function inRange(value,low,high){return (low===null||Number.isFinite(value)&&value>=low)&&(high===null||Number.isFinite(value)&&value<=high);}
+  function clear(){searchTerm='';document.body.style.minHeight='';for(const id of ['lo','hi','plo','phi','search'])$(id).value='';$('tax').value='';selectedBin=null;page=0;}
+  function setOptions(){
+    const packet=packets[kind==='fund'?'fund':'market'];
+    const all=packet.items.filter(s=>s.kind===kind);
+    $('tax').replaceChildren(option('全部',''),...Array.from(new Set(all.map(grouped))).sort().map(s=>option(s,s)));
+    metricOptions(all);
+    const summary=$('sectors');summary.replaceChildren();summary.hidden=kind!=='sector';
+    if(kind!=='sector')return;
+    for(const tax of ['申万行业','同花顺板块','交易所指数板块']){
+      const group=all.filter(s=>grouped(s)===tax);
+      if(!group.length)continue;
+      const key=tax==='申万行业'?'pe':'sample_pe_ttm';
+      const vs=group.map(s=>s.metrics?.[key]?.value).filter(Number.isFinite).sort((a,b)=>a-b);
+      if(!vs.length)continue;
+      const i=Math.floor(vs.length/2),median=vs.length%2?vs[i]:(vs[i]+vs[i-1])/2;
+      const b=node('button');b.type='button';
+      b.append(node('strong',tax),node('b',V.fmt(median,'倍')),node('small',(names[key]||key)+'中位数 · '+vs.length+'/'+group.length+' 个'));
+      b.onclick=()=>{clear();$('tax').value=tax;metricOptions(all,key);render();};
+      summary.append(b);
+    }
+  }
+  function metricOptions(all,prior){
+    const tax=$('tax').value, known=new Set();
+    for(const s of all){
+      if(s.kind!==kind||tax&&grouped(s)!==tax)continue;
+      for(const [key,m] of Object.entries(s.metrics||{}))if(Number.isFinite(m.value)&&m.cross_section_comparable!==false)known.add(key);
+    }
+    const options=keys[kind].filter(k=>known.has(k));
+    $('metric').replaceChildren(...options.map(k=>option(names[k]||k,k)));
+    if(options.includes(prior))$('metric').value=prior;
+    else if(prior){for(const id of ['lo','hi'])$(id).value='';}
+  }
+  function chart(rows,key){
+    const values=rows.map(r=>r.m.value).sort((a,b)=>a-b), n=values.length;
+    const tax=$('tax').value||kinds[kind];$('chart-title').textContent=tax+' · '+(names[key]||'估值')+'分布';
+    $('scope').textContent=n?n.toLocaleString()+' 个有效值':'';
+    $('chart').replaceChildren();bins=[];
+    let note=n?'点击柱形可查看该区间的标的。':'当前条件下没有可绘制的样本。';
+    if(key==='unit_nav')note+=' 单位净值用于观察份额价值，历史分位只反映净值水平。';
+    $('chart-note').textContent=note;
+    if(!n)return;
+    const thresholds=key.includes('pe')&&key!=='premium_pct'?[10,15,20,30,50,80]:
+      key.includes('pb')?[.5,1,2,3,5,10]:key==='premium_pct'?[-3,-1,-.2,.2,1,3]:
+      isYield(key)?[.5,1,2,3,5,8]:key==='unit_nav'?[.5,1,1.5,2,3,5]:
+      key.includes('market_cap')?[100,500,1000,5000,10000,50000]:[.5,1,2,4,8,16];
+    const cuts=thresholds.filter(x=>x>=values[0]&&x<values[n-1]);
+    const mid=Math.floor(n/2),median=n%2?values[mid]:(values[mid-1]+values[mid])/2;
+    $('scope').textContent=n.toLocaleString()+' 个有效值 · 中位数 '+V.fmt(median,unit(key),key);
+    let low=-Infinity;
+    for(const high of [...cuts,Infinity]){bins.push({low,high,count:0});low=high;}
+    for(const v of values)bins.find(b=>v<=b.high).count++;
+    const max=Math.max(...bins.map(b=>b.count));
+    for(const [i,b] of bins.entries()){
+      const end=x=>V.fmt(x);
+      const label=bins.length===1?'全部':!Number.isFinite(b.low)?'≤ '+end(b.high):!Number.isFinite(b.high)?'> '+end(b.low):end(b.low)+'–'+end(b.high);
+      const btn=node('button');btn.className='vd-bin';btn.type='button';btn.title=label+'，共 '+b.count+' 个';
+      btn.setAttribute('aria-label',btn.title);btn.setAttribute('aria-pressed',String(i===selectedBin));
+      const bar=node('i');bar.style.height=Math.round(70*b.count/max)+'px';
+      btn.append(node('span',b.count),bar,node('small',label));
+      btn.onclick=()=>{selectedBin=selectedBin===i?null:i;page=0;render();};$('chart').append(btn);
+    }
+  }
+  function render(){
+    const packet=packets[kind==='fund'?'fund':'market'];if(!packet)return;
+    const key=$('metric').value, term=searchTerm.trim().toLowerCase(), tax=$('tax').value;
+    const lo=range('lo'),hi=range('hi'),plo=range('plo'),phi=range('phi');
+    const invalid=(lo!==null&&hi!==null&&lo>hi)||(plo!==null&&phi!==null&&plo>phi)||[plo,phi].some(x=>x!==null&&(x<0||x>100));
+    const list=packet.items.filter(s=>s.kind===kind&&(!tax||grouped(s)===tax)&&(!term||(s.name+' '+s.code).toLowerCase().includes(term)));
+    const rows=[];
+    for(const s of list){const m=s.metrics?.[key];if(!invalid&&m?.cross_section_comparable!==false&&Number.isFinite(m?.value)&&inRange(m.value,lo,hi)&&inRange(m.percentile,plo,phi))rows.push({s,m});}
+    chart(rows,key);
+    const available=list.filter(s=>Number.isFinite(s.metrics?.[key]?.value)).length;
+    $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+list.length.toLocaleString()+' 个标的披露此指标。';
+    const bin=bins[selectedBin], matched=bin?rows.filter(r=>r.m.value>bin.low&&r.m.value<=bin.high):rows;
+    const sort=$('sort').value;
+    matched.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
+    const pages=Math.max(1,Math.ceil(matched.length/size));page=Math.max(0,Math.min(page,pages-1));
+    $('count').textContent=invalid?'请检查上下限，历史分位范围为 0–100%':'筛选结果 · '+matched.length.toLocaleString()+' 个';
+    $('value-title').textContent=names[key]||'当前值';$('rows').replaceChildren();
+    for(const {s,m} of matched.slice(page*size,(page+1)*size)){
+      const tr=node('tr'), identity=node('td'),link=node('a',s.name||s.code), fav=node('td');
+      link.href=window.GuanlanFavorites.destination(s);identity.append(link,node('small',s.code),V.flowLine(kind,s.code));
+      const star=window.GuanlanFavorites?.button(kind,s.code,s.name,{compact:true});if(star)fav.append(star);
+      const rank=node('td',V.fmt(m.percentile,'%'));
+      if(Number.isFinite(m.percentile)){const meter=node('meter');meter.min=0;meter.max=100;meter.value=m.percentile;meter.setAttribute('aria-label','历史分位');rank.append(meter);}
+      tr.append(identity,node('td',grouped(s)),node('td',V.fmt(m.value,unit(key),key)),rank,node('td',m.as_of||s.as_of||'—'),fav);$('rows').append(tr);
+    }
+    $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page<=0;$('next').disabled=page>=pages-1;
+  }
+  async function choose(k,initialMetric){
+    kind=k;clear();$('sectors').hidden=true;
+    for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.dataset.kind===k));
+    $('rows').replaceChildren();$('chart').replaceChildren();$('chart-title').textContent=kinds[k]+'估值分布';$('scope').textContent='';$('chart-note').textContent='';$('count').textContent='正在读取'+kinds[k]+'目录…';
+    try{await load(k);if(k!==kind)return;setOptions();
+      if(initialMetric&&[...$('metric').options].some(o=>o.value===initialMetric))$('metric').value=initialMetric;
+      render();}
+    catch{if(k===kind){$('count').replaceChildren(document.createTextNode('暂时无法读取目录　'));const b=node('button','重试');b.onclick=()=>choose(k);$('count').append(b);}}
+  }
+  for(const [k,title] of Object.entries(kinds)){const b=node('button',title);b.type='button';b.dataset.kind=k;b.onclick=()=>choose(k);$('tabs').append(b);}
+  for(const id of ['metric','tax','lo','hi','plo','phi','sort'])$(id).addEventListener('input',e=>{if(e.isComposing)return;
+    if(id==='tax'){const packet=packets[kind==='fund'?'fund':'market'];if(packet)metricOptions(packet.items,$('metric').value);}
+    page=0;selectedBin=null;render();});
+  const search=$('search');
+  let searchTerm='',composing=false;
+  function filterSearch(){
+    if(searchTerm===search.value)return;
+    searchTerm=search.value;
+    if(searchTerm)document.body.style.minHeight='calc(100dvh + '+Math.ceil(window.scrollY)+'px)';
+    page=0;selectedBin=null;render();
+    if(!searchTerm)document.body.style.minHeight='';
+  }
+  search.addEventListener('compositionstart',()=>{composing=true;});
+  search.addEventListener('compositionend',()=>{composing=false;filterSearch();});
+  search.addEventListener('input',e=>{if(!composing&&!e.isComposing)filterSearch();});
+  $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
+  $('reset').onclick=()=>{clear();if(packets[kind==='fund'?'fund':'market'])setOptions();$('sort').selectedIndex=0;render();};
+  window.GuanlanScreenContext=()=>{
+    const chosen=bins[selectedBin];
+    return {page:'valuations',asset_kind:kind,metric:$('metric').value,taxonomy:$('tax').value,query:$('search').value.trim(),
+      lo:range('lo'),hi:range('hi'),plo:range('plo'),phi:range('phi'),bin_min:chosen?.low,bin_max:chosen?.high,sort:$('sort').value};
+  };
+  const query=new URLSearchParams(location.search),initial=query.get('kind');
+  choose(Object.hasOwn(kinds,initial)?initial:'sector',query.get('metric'));
+})();

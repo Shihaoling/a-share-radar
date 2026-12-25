@@ -9,8 +9,10 @@ from pathlib import Path
 import re
 import sys
 import time
+import unicodedata
 from urllib.parse import urlsplit
 
+from pipeline.data_service import primary_token
 from pipeline.calendar import SHANGHAI, market_session, shanghai_now
 from pipeline.minimax_news import ModelFailure, infer_article
 from pipeline.stock_api import FIELDS, _Failure
@@ -23,6 +25,7 @@ SOURCE = "tencent_announcements"
 FIELDS["anns_d"] = "ann_date,ts_code,name,title,url,rec_time"
 STAGE = "announcement_digest"
 PROMPT = """你负责总结 A 股上市公司公告。输入每条含 id、证券代码、公司、披露日期、公告标题。
+标为背景的行是前次已核实的引用，与新增披露合并后保留当天最重要的事项。更正或终止披露优先，不能沿用已失效的说法。
 只使用这些公告标题和明确写出的信息。把数据中最值得关注的披露归纳为 1 至 3 点，优先涉及并购、监管、业绩和停复牌的事项。
 摘要最多 120 个汉字，避免套话。每点最多 75 个汉字，并附上 1 至 3 个确实支持该点的输入 id。
 保持事项状态准确，区分筹划、审议、正式披露和实施。不得推断公告正文、原因、金额、股价影响或提供投资建议。
@@ -33,6 +36,9 @@ HOSTS = frozenset((
 ))
 CODE = re.compile(r"(?:00|30|43|60|68|83|87|88|92)\d{4}(?:\.(?:SH|SZ|BJ))?$")
 MATERIAL = re.compile(r"业绩|利润|停牌|复牌|合并|并购|收购|重组|立案|处罚|退市|中标|重大合同|资产出售|股份回购|权益变动")
+REVISION = re.compile(r"更正|终止|取消|澄清|撤销|不予|不实|被否|未获|修正|中止|延期")
+TITLE_LIMIT = 45
+DIGEST_STATE = ("digest","digest_seen_ids","digest_input_ids","digest_title_keys","retry_at")
 PAGE_SIZE = 300
 MAX_PAGES = 12
 TIMESTAMP_SCHEMA = 1
@@ -113,14 +119,54 @@ def validate_digest(value, ids):
     return {"summary":value["summary"].strip(),"items":items}
 
 
+def title_key(row):
+    # The model reads titles, not PDFs. Ignore URL mirrors and release-time
+    # enrichment, but never merge two companies or discard a numeric revision.
+    fields = (row.get(k) or "" for k in ("date","code","name","title"))
+    text = "\n".join(" ".join(unicodedata.normalize("NFKC",value).split()) for value in fields)
+    return sha256(text.encode()).hexdigest()[:24]
+
+
+def disclosure_sample(rows, fresh, cited, legacy):
+    """Give amendments and material filings priority across companies."""
+    ranked = sorted(rows,key=lambda r:(bool(REVISION.search(r["title"])),bool(MATERIAL.search(r["title"]))),reverse=True)
+    lead, other, companies = [], [], set()
+    for row in ranked:
+        if row["id"] in fresh:
+            (other if row["code"] in companies else lead).append(row)
+            companies.add(row["code"])
+    batch = (lead+other)[:TITLE_LIMIT]
+    if len(batch)<TITLE_LIMIT:
+        # On first migration only, an old digest without usable references
+        # needs its former sample rebuilt. Never trust its prose as evidence.
+        old = [row for row in ranked if row["id"] not in fresh and (legacy or row["id"] in cited)]
+        batch.extend(old[:TITLE_LIMIT-len(batch)])
+    return [{**{k:row[k] for k in ("id","code","name","title","date")},
+             **({} if row["id"] in fresh else {"role":"背景"})} for row in batch]
+
+
 def refresh_digest(day, rows, model_key, now, state):
     previous = state.get("digest")
-    collected = {row["id"] for row in rows}
-    added = collected.difference(state.get("digest_seen_ids", ()))
-    if not added or state.get("retry_at",0)>now.timestamp():
+    keys = {row["id"]:title_key(row) for row in rows}
+    old = state.get("digest_title_keys")
+    if old is None:
+        old = {key:keys[key] for key in state.get("digest_seen_ids",()) if key in keys}
+    seen = {value for key,value in old.items() if keys.get(key)==value}
+    fresh = set()
+    for key,signature in keys.items():
+        if signature not in seen or (key in old and old[key]!=signature):
+            fresh.add(key)
+            seen.add(signature)
+    cited = {ref for item in (previous or {}).get("items",[]) for ref in item.get("ids",[])}
+    covered = {key for key in state.get("digest_input_ids",cited) if key in keys and keys[key]==old.get(key)}
+    if not fresh:
+        if previous and old!=keys:
+            state.update(digest_seen_ids=sorted(keys),digest_title_keys=keys,digest_input_ids=sorted(covered))
         return previous
-    ranked = sorted(rows,key=lambda row:(row["id"] in added,bool(MATERIAL.search(row["title"]))),reverse=True)
-    selected = [{k:row[k] for k in ("id","code","name","title","date")} for row in ranked[:45]]
+    if state.get("retry_at",0)>now.timestamp():
+        return previous
+    legacy = previous and not cited and "digest_input_ids" not in state
+    selected = disclosure_sample(rows,fresh,cited.intersection(covered),legacy)
     ids = {row["id"] for row in selected}
     try:
         result = infer_article({"title":f"{day} A 股上市公司公告摘要","full_text":"","digest_articles":selected,
@@ -132,9 +178,11 @@ def refresh_digest(day, rows, model_key, now, state):
         print(f"announcement digest {day}: {error.code}",flush=True)
         return previous
     state["retry_at"] = 0
-    state["digest_seen_ids"] = sorted(collected)
+    covered.update(ids)
+    state.update(digest_seen_ids=sorted(keys),digest_title_keys=keys,digest_input_ids=sorted(covered))
     state["digest"] = {"date":day,"generated_at":shanghai_now().isoformat(),
-                       "input_count":len(selected),"summary":result["summary"],"items":result["items"]}
+                       "input_count":len(selected),"new_count":len(fresh),"sampled_new":len(fresh.intersection(ids)),
+                       "covered_count":len(covered),"summary":result["summary"],"items":result["items"]}
     return state["digest"]
 
 
@@ -142,6 +190,16 @@ def make_public(sessions, day, now):
     result = sessions.get(day) or {}
     digest = {k:v for k,v in (result.get("digest") or {}).items() if k!="fingerprint"}
     rows = result.get("rows",[])
+    if "digest_input_ids" in result:
+        known = set(result["digest_input_ids"])
+        keys = result.get("digest_title_keys",{})
+        covered = {r["id"] for r in rows if r["id"] in known and keys.get(r["id"])==title_key(r)}
+        rows = [{**row,"in_digest":True} if row["id"] in covered else row for row in rows]
+        if digest:
+            digest["covered_count"] = len(covered)
+            # Never point the user to a changed title as evidence for an old claim.
+            if any(ref not in covered for item in digest.get("items",[]) for ref in item["ids"]):
+                digest = {}
     return {"schema_version":1,"source":SOURCE,"trade_date":day,"generated_at":now.isoformat(),
             "announcement_count":len(rows),"collection_complete":result.get("complete",False),
             "announcements":rows,"digest":digest or None}
@@ -153,9 +211,12 @@ def publish_announcements(path, sessions, latest, now):
     today = now.date().isoformat()
     start = (now.date()-timedelta(days=now.weekday())).isoformat()
     week_rows = []
+    prior = None
     for day, saved in sorted(sessions.items(),reverse=True):
         checked = datetime.fromtimestamp(saved["checked_at"],now.tzinfo)
         packet = make_public(sessions,day,checked)
+        if day<latest and prior is None and packet["digest"]:
+            prior = packet
         publish(archive/(day+".json"),packet)
         days.append({"date":day,"count":packet["announcement_count"],"complete":packet["collection_complete"]})
         if start<=day<=today:
@@ -168,13 +229,10 @@ def publish_announcements(path, sessions, latest, now):
         "complete":all(day in checked_days for day in week_days),"announcements":week_rows,
     })
     current = make_public(sessions,latest,now)
-    if not current["digest"]:
-        previous = max((day for day,saved in sessions.items() if day<latest and saved.get("digest")),default=None)
-        if previous:
-            prior = make_public(sessions,previous,now)
-            current["digest"] = prior["digest"]
-            references = {ref for item in prior["digest"]["items"] for ref in item["ids"]}
-            current["digest_announcements"] = [row for row in prior["announcements"] if row["id"] in references]
+    if not current["digest"] and prior:
+        current["digest"] = prior["digest"]
+        references = {ref for item in prior["digest"]["items"] for ref in item["ids"]}
+        current["digest_announcements"] = [row for row in prior["announcements"] if row["id"] in references]
     publish(path,{**current,"days":days,"today":today,"week_start":start})
 
 
@@ -225,17 +283,23 @@ def collection_days(now, sessions, book=None):
 
 
 def collect_announcements(private, public, credentials, now, *, quick=False, book=None):
+    # The head page is ordered newest first. An all-day walk can consume
+    # 8-12 consecutive shared starts. Keep collecting the head every minute
+    # during trading and reconcile the complete day at lunch and after close.
     if not quick and book is not None and book.should_defer("announcement", now.timestamp()):
         # A quote gap survived its recovery window. Collect today only and leave
         # the older-day backfill for the next scheduled slot.
         quick = True
         print("announcement backfill deferred to quote recovery", flush=True)
-    token = (credentials/"sxdata-token").read_text().strip()
+    token = primary_token()
     sessions = mapping(private)
     # Establish a baseline for existing digests before merging fresh disclosures.
     for saved in sessions.values():
         if saved.get("digest") and "digest_seen_ids" not in saved:
             saved["digest_seen_ids"] = sorted({row["id"] for row in saved["rows"]})
+        if saved.get("digest") and "digest_title_keys" not in saved:
+            known = set(saved["digest_seen_ids"])
+            saved["digest_title_keys"] = {r["id"]:title_key(r) for r in saved["rows"] if r["id"] in known}
 
     def request(params):
         for attempt in range(3):
@@ -276,17 +340,25 @@ def summarize_announcements(private, public, credentials, now):
     day = max((k for k,v in sessions.items() if v.get("rows")), default="")
     result = sessions.get(day,{})
     if model_key and (rows := result.get("rows")):
-        prior, retry = result.get("digest"), result.get("retry_at")
+        prior, retry, prior_keys = result.get("digest"), result.get("retry_at"), result.get("digest_title_keys")
         if prior and "digest_seen_ids" not in result:
             return
         digest = refresh_digest(day,rows,model_key,now,result)
-        if digest is not prior or result.get("retry_at") != retry:
+        if digest is not prior or result.get("retry_at") != retry or result.get("digest_title_keys")!=prior_keys:
             with private.with_suffix(".lock").open("a") as lock:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
                 current = mapping(private)
                 if day not in current:
                     return
-                for key in ("digest","digest_seen_ids","retry_at"):
+                actual = current[day]
+                if actual.get("digest")!=prior or actual.get("digest_title_keys")!=prior_keys:
+                    return
+                if digest is not prior:
+                    sent = set(result["digest_input_ids"])
+                    actual_keys = {r["id"]:title_key(r) for r in actual.get("rows",[]) if r["id"] in sent}
+                    if any(actual_keys.get(k)!=result["digest_title_keys"][k] for k in sent):
+                        return
+                for key in DIGEST_STATE:
                     if key in result:
                         current[day][key] = result[key]
                 publish(private,current)
@@ -308,7 +380,7 @@ def main():
     trading = market_session(now)["phase"] in {"morning","afternoon","closing_auction"}
     with private.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        collect_announcements(private,public,credentials,now,quick=scheduled and trading and now.minute%15!=7,
+        collect_announcements(private,public,credentials,now,quick=scheduled and trading,
                               book=shared_ledger())
     if not scheduled:
         summarize_announcements(private,public,credentials,now)

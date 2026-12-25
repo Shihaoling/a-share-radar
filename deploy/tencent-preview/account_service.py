@@ -16,6 +16,9 @@ import sqlite3
 import time
 from urllib.parse import urlsplit
 
+import personal_workspace as workspace
+import watch_quotes
+
 STATE = Path("/var/lib/ashare-radar-preview/account")
 SOCKET = Path("/run/ashare-account/account.sock")
 ADMIN_FILES = Path("/srv/ashare-radar-preview/private-admin")
@@ -25,6 +28,12 @@ COOKIE = "__Host-ashare_session"
 WEEK = 7 * 86400
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{2,31}", re.ASCII)
 TOKEN = re.compile(r"[a-f0-9]{64}", re.ASCII)
+FAVORITE_CODES = {
+    "sector": re.compile(r"\d{6}(?:\.(?:SH|SZ|SI)|R?\.TI)", re.ASCII),
+    "index": re.compile(r"(?:\d{6}\.(?:SH|SZ)|HSI|HKTECH|HKAH|DJI|SPX|IXIC)", re.ASCII),
+    "stock": re.compile(r"(?:\d{6}\.(?:SH|SZ|BJ|NQ)|\d{5,6}\.HK)", re.ASCII),
+    "fund": re.compile(r"\d{6}\.(?:SH|SZ|OF)", re.ASCII),
+}
 ADMIN_PAGES = {"/admin/": ("index.html", "text/html; charset=utf-8"),
                "/admin/index.html": ("index.html", "text/html; charset=utf-8"),
                "/admin/admin.js": ("admin.js", "application/javascript"),
@@ -38,6 +47,10 @@ CREATE TABLE IF NOT EXISTS sessions(token BLOB PRIMARY KEY, uid INTEGER NOT NULL
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
 CREATE TABLE IF NOT EXISTS attempts(action TEXT NOT NULL, peer TEXT NOT NULL, username TEXT NOT NULL, stamp INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_time ON attempts(stamp);
+CREATE TABLE IF NOT EXISTS favorites(
+ uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, saved_at INTEGER NOT NULL,
+ PRIMARY KEY(uid,kind,code)) WITHOUT ROWID;
 """
 
 
@@ -68,7 +81,7 @@ class Accounts:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with closing(self.db()) as db:
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA+workspace.SCHEMA)
 
     def db(self):
         db = sqlite3.connect(self.path, timeout=5)
@@ -87,6 +100,44 @@ class Accounts:
             row = db.execute("SELECT uid FROM sessions WHERE token=? AND expires>?",
                              (session_key(raw), now)).fetchone()
         return row["uid"] if row else None
+
+    def favorites(self, raw, now, changes=None, *, private=False, edit=None):
+        """Check the session and read or update its owner's list in a single transaction."""
+        with closing(self.db()) as db, db:
+            db.execute("BEGIN IMMEDIATE" if changes is not None or edit is not None else "BEGIN")
+            owner = db.execute("""SELECT users.id,username,role FROM sessions JOIN users ON uid=users.id
+                WHERE token=? AND expires>?""", (session_key(raw), now)).fetchone()
+            if owner is None:
+                raise Rejected(401, "login_required", "请登录后收藏。")
+            uid = owner["id"]
+            for kind, code, name, saved in changes or ():
+                if saved:
+                    db.execute("""INSERT INTO favorites(uid,kind,code,name,saved_at) VALUES(?,?,?,?,?)
+                        ON CONFLICT(uid,kind,code) DO UPDATE SET name=excluded.name""", (uid,kind,code,name,now))
+                else:
+                    db.execute("DELETE FROM favorites WHERE uid=? AND kind=? AND code=?", (uid,kind,code))
+            if edit is not None:
+                try:
+                    workspace.commit_change(db,uid,edit)
+                except workspace.EditConflict:
+                    raise Rejected(409,"collection_changed","这条记录已经变更，请重新读取后再保存。") from None
+            detail={"annotations":workspace.annotations(db,uid)} if private else {}
+            rows = db.execute("""SELECT kind,code,name FROM favorites WHERE uid=?
+                ORDER BY saved_at DESC, kind, code""", (uid,))
+            return {**session_body({"username":owner["username"], "role":owner["role"]}, raw),
+                    "favorites":[dict(row) for row in rows],"workspace":workspace.brief(db,uid),**detail}
+
+    def watch(self, raw, now):
+        with closing(self.db()) as db, db:
+            db.execute("BEGIN")
+            owner=db.execute("""SELECT users.id,username FROM sessions JOIN users ON uid=users.id
+                WHERE token=? AND expires>?""",(session_key(raw),now)).fetchone()
+            if owner is None:
+                raise Rejected(401,"login_required","请先登录。")
+            entries=workspace.watch_entries(db,owner["id"])
+        # Release the read transaction before touching the market snapshots.
+        data=watch_quotes.snapshot(self.path.parent.parent,entries,now)
+        return {"owner":owner["username"],**data}
 
     def admit(self, action, peer, name, now):
         # A forwarding proxy may share one peer across many visitors. Also limit each login name.
@@ -159,6 +210,22 @@ class Accounts:
             if created:
                 output.unlink(missing_ok=True)
             raise
+
+
+def favorite_change(item):
+    invalid = Rejected(400, "invalid_favorite", "请从行情页面选择有效的收藏标的。")
+    if not isinstance(item, dict) or set(item) != {"kind", "code", "name", "saved"}:
+        raise invalid
+    kind, code, name, saved = (item[k] for k in ("kind", "code", "name", "saved"))
+    if not isinstance(kind, str) or kind not in FAVORITE_CODES or not isinstance(code, str):
+        raise invalid
+    code = code.strip().upper()
+    if not FAVORITE_CODES[kind].fullmatch(code) or type(saved) is not bool or not isinstance(name, str):
+        raise invalid
+    name = name.strip()
+    if not name or len(name) > 200 or any(ord(ch)<32 or 0xd800<=ord(ch)<=0xdfff for ch in name):
+        raise invalid
+    return kind, code, name, saved
 
 
 def session_body(user, raw):
@@ -240,6 +307,32 @@ class Handler(BaseHTTPRequestHandler):
             # Consume the bounded, proxy-buffered request even when authorization will fail.
             # Closing a Unix socket with unread body bytes can discard its HTTP response.
             payload = self.read_post_bytes()
+            if path == "/api/account/collection":
+                if accounts.identity(raw,now) is None:
+                    raise Rejected(401,"login_required","请先登录。")
+                body=self.post_body(raw,payload)
+                try:
+                    edit=workspace.check_change(body,FAVORITE_CODES)
+                except ValueError:
+                    raise Rejected(400,"invalid_collection","请检查分组、备注、提醒幅度或总览设置。") from None
+                self.send(200,accounts.favorites(raw,now,private=True,edit=edit))
+                return
+            if path in {"/api/account/favorites", "/api/account/favorites/import"}:
+                if accounts.identity(raw, now) is None:
+                    raise Rejected(401, "login_required", "请登录后收藏。")
+                body = self.post_body(raw, payload)
+                if path.endswith("/import"):
+                    entries = body.get("sectors")
+                    if set(body) != {"sectors"} or not isinstance(entries, list) or not 1 <= len(entries) <= 32:
+                        raise Rejected(400, "invalid_favorite", "请检查要导入的自选板块。")
+                    changes = [favorite_change({"kind":"sector", "code":pair[0], "name":pair[1], "saved":True})
+                               for pair in entries if isinstance(pair, list) and len(pair) == 2]
+                    if len(changes) != len(entries):
+                        raise Rejected(400, "invalid_favorite", "请检查要导入的自选板块。")
+                else:
+                    changes = [favorite_change(body)]
+                self.send(200, accounts.favorites(raw, now, changes))
+                return
             if path == "/api/admin/scheduler":
                 self.require_admin(accounts.user(raw, now))
                 body = self.post_body(raw, payload)
@@ -295,6 +388,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/internal/research-assistant/identity" and self.command == "GET":
             self.send(200, {"id": accounts.identity(raw, now)})
+            return
+        if path == "/api/account/collection":
+            self.send(200,accounts.favorites(raw,now,private=True))
+            return
+        if path == "/api/account/watch":
+            self.send(200,accounts.watch(raw,now))
+            return
+        if path == "/api/account/favorites":
+            self.send(200, accounts.favorites(raw, now))
+            return
+        favorite_query = urlsplit(self.path).query
+        if path == "/api/account/session" and favorite_query in {"favorites=1", "favorites=1&guest_cookie=0"}:
+            try:
+                self.send(200, accounts.favorites(raw, now))
+            except Rejected as error:
+                if error.status != 401:
+                    raise
+                self.send(200, {**session_body(None, raw), "favorites":[]}, cookie=raw if raw != candidate and favorite_query == "favorites=1" else None)
             return
         if path == "/api/account/session":
             self.send(200, session_body(accounts.user(raw,now),raw), cookie=raw if raw != candidate else None)

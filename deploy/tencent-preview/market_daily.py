@@ -8,10 +8,12 @@ import os
 from pathlib import Path
 import sys
 
+from pipeline.data_service import primary_token
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from pipeline.stock_api import FIELDS, _Failure, _basic_records, _index_bars, _index_code, _sw_bars
 from pipeline.trend import positive
 import global_indices
+from index_turnover import COUNTS as SZ_COMPONENT_COUNTS
 from relay_common import STATE, relay_client
 from relay_quotes import SOURCE, publish
 
@@ -25,6 +27,26 @@ def read_daily():
     }
     daily.setdefault("market_caps", {})
     return daily
+
+
+def full_bar(bar):
+    """An official price-only recovery is usable, but still needs OHLC and turnover."""
+    return (bool(bar) and bar.get("complete") is True
+            and all(bar.get(k) is not None for k in ("open","high","low","close","volume","amount")))
+
+
+def dated_index_bar(bar, code, route):
+    """A backup can confirm the close without confirming the component turnover."""
+    provider = route if route in ("primary", "backup") else "unknown"
+    result = dict(bar, ts_code=code, api="index_daily", upstream_provider=provider)
+    if code in SZ_COMPONENT_COUNTS and provider != "primary":
+        # Some routes return all Shenzhen / all ChiNext turnover with the
+        # component index price. Keep the price and allow a later completion.
+        for key in ("volume", "amount", "volume_unit", "amount_unit",
+                    "volume_unit_label", "amount_unit_label"):
+            result.pop(key, None)
+        result["complete"] = False
+    return result
 
 
 def merge_daily(data, daily, through=None):
@@ -64,6 +86,14 @@ def merge_daily(data, daily, through=None):
 
 
 def refresh():
+    # Serialize duplicate mainland collectors without blocking Hong Kong
+    # intraday and gap-recovery publications during network requests.
+    with OUTPUT.with_suffix(".collector.lock").open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        collect_daily()
+
+
+def collect_daily():
     now = shanghai_now()
     day = now.date()
     if is_trading_day(day) is not True:
@@ -78,40 +108,60 @@ def refresh():
     date = day.isoformat()
     api_date = day.strftime("%Y%m%d")
     stamp = now.isoformat()
-    token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "sxdata-token").read_text().strip()
+    token = primary_token()
     source = json.loads(SOURCE.read_text())
     daily = read_daily()
-    daily.update(schema_version=1, source="sxdata_daily", trade_date=date)
+    if (daily.get("trade_date") or "") > date:
+        return
+    staged = {}
     index_map = {_index_code(item): item["id"] for item in source["market"] if _index_code(item)}
     industry_ids = {i["id"] for i in source["sectors"] if i.get("taxonomy") == "SW2021"}
     stock_codes = {s["ts_code"] for i in source["sectors"] for s in i.get("stocks", []) if s.get("ts_code")}
     FIELDS["index_dailybasic"] = "ts_code,trade_date,total_mv"
 
+    index_routes = {}
+
     def request(api, query):
         try:
             with relay_client(token, timeout=18) as client:
-                return client.request(api, query)
+                rows = client.request(api, query)
+                if api == "index_daily":
+                    index_routes[query["ts_code"]] = getattr(client, "route", None)
+                return rows
         except _Failure as error:
             print(json.dumps({"api": api, "status": error.code}), flush=True)
             return []
 
-    def save(entity_id, bar):
-        by_day = daily["bars"].setdefault(entity_id, {})
+    def save(current, entity_id, bar):
+        by_day = current["bars"].setdefault(entity_id, {})
+        old = by_day.get(bar["date"])
+        if old:
+            if full_bar(old):
+                return
+            # Respect the existing closing-universe precision for price and
+            # pct points. Never paste new volume onto a conflicting close.
+            if any(type(old.get(k)) in (int, float) and abs(old[k]-bar[k]) > tolerance
+                   for k, tolerance in (("close",.001), ("change_pct",.01))):
+                print(json.dumps({"daily": "conflicting_close", "symbol": entity_id, "day": date}), flush=True)
+                return
+            if old.get("available_at"):
+                bar["available_at"] = old["available_at"]
         by_day[bar["date"]] = bar
         for key in sorted(by_day)[:-250]:
             del by_day[key]
 
     try:
         for code, entity_id in index_map.items():
-            if date in daily["bars"].get(entity_id, {}):
+            if full_bar(daily["bars"].get(entity_id, {}).get(date)):
                 continue
             rows = request("index_daily", {"ts_code": code, "start_date": api_date, "end_date": api_date})
             try:
                 for bar in _index_bars(rows, code, day, day, stamp):
-                    save(entity_id, bar)
+                    staged[entity_id] = dated_index_bar(bar, code, index_routes.get(code))
             except _Failure as error:
                 print(json.dumps({"api": "index_daily", "symbol": code, "status": error.code}), flush=True)
-        if (pre_open_recovery or now.time() >= time(18, 30)) and any(date not in daily["bars"].get(code, {}) for code in industry_ids):
+        if (pre_open_recovery or now.time() >= time(18, 30)) and any(
+                not full_bar(daily["bars"].get(code, {}).get(date)) for code in industry_ids):
             rows = request("sw_daily", {"trade_date": api_date})
             if rows:
                 grouped = {}
@@ -121,7 +171,7 @@ def refresh():
                 for code, group in grouped.items():
                     try:
                         for bar in _sw_bars(group, {code}, day, day, stamp, token).get(code, []):
-                            save(code, bar)
+                            staged[code] = bar
                     except _Failure as error:
                         print(json.dumps({"api": "sw_daily", "symbol": code, "status": error.code}), flush=True)
         missing_stocks = any(daily["stocks"].get(code, {}).get("quote_date") != date for code in stock_codes)
@@ -178,31 +228,65 @@ def refresh():
     except _Failure as error:
         print(json.dumps({"daily": error.code}), flush=True)
     finally:
-        publish(OUTPUT, daily)
-        print(json.dumps({"day": date, "daily_bars": sum(date in bars for bars in daily["bars"].values()),
-                          "valued_stocks": sum(value["quote_date"] == date for value in daily["stocks"].values())}), flush=True)
+        with OUTPUT.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            current = read_daily()
+            if (current.get("trade_date") or "") <= date:
+                current.update(schema_version=1, source="sxdata_daily", trade_date=date)
+                # Only this worker owns these fields. Re-check staged bars
+                # against the latest file; never copy old global snapshots.
+                for key in ("stocks", "market_caps", "stock_batch_attempts", "trend_cap_attempts"):
+                    if key in daily:
+                        current[key] = daily[key]
+                for entity_id, bar in staged.items():
+                    save(current, entity_id, bar)
+                publish(OUTPUT, current)
+        print(json.dumps({"day": date, "daily_bars": sum(date in bars for bars in current["bars"].values()),
+                          "valued_stocks": sum(value["quote_date"] == date for value in current["stocks"].values())}), flush=True)
 
 
-def refresh_global():
+def refresh_global(*, reports=False):
     def request(api, params):
         with relay_client(token, timeout=15) as client:
             return client.request_primary(api, params)
 
-    token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "sxdata-token").read_text().strip()
+    token = primary_token()
     FIELDS["index_global"] = "ts_code,trade_date,close,pre_close,pct_chg"
-    updates = global_indices.collect(shanghai_now(), request, read_daily().get("global_indices", {}))
-    if updates:
-        with OUTPUT.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            daily = read_daily()
-            daily["global_indices"] = global_indices.merge(daily.get("global_indices", {}), updates)
+    now = shanghai_now()
+    cached = read_daily().get("global_indices", {})
+    updates = global_indices.collect(now, request, cached, scheduled=True)
+    if reports:
+        import hk_index_reports
+        report_cache = hk_index_reports.refresh(now)
+    with OUTPUT.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        daily = read_daily()
+        cached = daily.get("global_indices", {})
+        merged = global_indices.merge(cached, updates)
+        intraday = daily.get("global_intraday") or {}
+        if reports:
+            merged, intraday = hk_index_reports.with_report(merged, intraday, report_cache, now)
+        changed = merged != cached or intraday != (daily.get("global_intraday") or {})
+        for code in global_indices.INDICES.keys() & intraday.keys() & merged.keys():
+            market = global_indices.INDICES[code][1]
+            entry = global_indices.with_previous_close(intraday[code], market, merged[code].get("history", []))
+            if entry is not intraday[code]:
+                intraday[code] = entry
+                changed = True
+        if changed:
+            daily["global_indices"] = merged
+            if intraday:
+                daily["global_intraday"] = intraday
             publish(OUTPUT, daily)
-    print(json.dumps({"global_indices_latest_date":{code:max(bars) for code,bars in updates.items()}}), flush=True)
+        cached = merged
+    missing = {code:global_indices.last_completed(market,now).date().isoformat()
+               for code,(_,market) in global_indices.INDICES.items()
+               if not global_indices.has_close(cached.get(code,{}),global_indices.last_completed(market,now))}
+    print(json.dumps({"global_indices_latest_date":{code:max(bars) for code,bars in updates.items()},
+                      "waiting_for":missing}), flush=True)
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--global"]:
-    refresh_global()
+    refresh_global(reports=True)
 elif __name__ == "__main__":
-    with OUTPUT.with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        refresh()
+    refresh()

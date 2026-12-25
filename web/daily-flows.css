@@ -1,0 +1,119 @@
+/* Daily money flow. Turnover is expressed in the original trading currency. */
+#daily-flows {
+  --section-symbol:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27M3%207h17l-4-4M21%2017H4l4%204M6%2012h12%27/%3E%3C/svg%3E);
+  min-width:0; padding:clamp(14px,1.45vw,22px);color:var(--ink);
+}
+#daily-flows :is(.flow-head,.flow-name,.flow-legs,.flow-chart-head,.flow-caption,.flow-axis) {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+}
+#daily-flows .flow-head {gap:12px;flex-wrap:wrap}
+#daily-flows .panel-title {margin:0 auto 0 0}
+.flow-periods {display:flex;background:var(--market-grid);background:color-mix(in srgb,var(--workspace-accent) 7%,transparent);padding:3px;border-radius:11px}
+.flow-periods button,#flow-date {border:1px solid transparent;background:none;color:var(--muted);font:inherit;font-size:13px;
+  padding:5px 13px;border-radius:8px;min-height:30px;cursor:pointer}
+.flow-periods button[aria-pressed=true] {color:var(--workspace-accent);background:var(--market-surface);box-shadow:0 2px 7px #163f7017;font-weight:650}
+.flow-periods button:disabled {opacity:.45;cursor:default}
+#flow-date {font-variant-numeric:tabular-nums;color:var(--ink);border-color:var(--workspace-edge);background:var(--market-surface);min-height:36px}
+.flow-caption {margin:12px 0 9px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.flow-cards {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.flow-stat {text-align:left;min-width:0;cursor:pointer;display:grid;align-content:start;gap:6px;background:var(--market-raised);font:inherit;
+  color:var(--ink);border:1px solid var(--workspace-edge);border-radius:13px;padding:12px clamp(10px,1vw,17px);transition:background .18s,border-color .18s}
+.flow-stat[aria-pressed=true] {border-color:color-mix(in srgb,var(--workspace-accent) 70%,transparent);
+  background:var(--ripple),var(--market-surface);box-shadow:0 3px 12px -6px #144f9c22}
+.flow-stat[aria-pressed=true] strong {color:var(--workspace-accent)}
+#daily-flows button:focus-visible {outline:2px solid var(--workspace-accent);outline-offset:1px}
+.flow-name strong {font-size:15px;font-weight:600}
+.flow-legs,.flow-name small,.flow-money small,.flow-axis,.flow-nodata {color:var(--muted);font-size:12px;line-height:1.5}
+.flow-money {display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 6px}
+.flow-money b {font-size:clamp(20px,1.7vw,28px);font-weight:650;line-height:1.35}
+.flow-legs {flex-wrap:wrap;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.flow-legs span {white-space:nowrap}
+.flow-nodata {margin-top:4px}
+#flow-chart {margin:16px 0 6px}
+.flow-chart-head {font-size:13px;flex-wrap:wrap}
+.flow-chart-head strong {font-weight:600}
+.flow-readout {color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.flow-bars {position:relative;display:flex;isolation:isolate;height:100px;touch-action:pan-y;user-select:none;-webkit-user-select:none;margin:7px 0 2px}
+.flow-bars::before {content:"";position:absolute;top:50%;background:var(--workspace-edge);width:100%;height:1px;z-index:-1}
+.flow-bar {position:relative;display:block;flex:1;min-width:0;border:0;color:var(--muted);background:none;cursor:crosshair;border-radius:5px;padding:0}
+.flow-bar i {position:absolute;left:50%;transform:translateX(-50%);width:min(55%,27px);bottom:50%;
+  border-radius:4px 4px 1px 1px;background:currentColor;opacity:.8}
+.flow-bar.down i {bottom:auto;top:50%;border-radius:1px 1px 4px 4px}
+.flow-bar.is-read {background:color-mix(in srgb,var(--workspace-accent) 9%,transparent)}
+.flow-bar.is-read i {opacity:1}
+.flow-info {border-top:1px solid var(--workspace-edge);padding-top:10px;color:var(--muted);line-height:1.75;font-size:13px}
+.flow-info summary {cursor:pointer;width:fit-content}
+.flow-info p {margin:6px 0}
+.flow-info a {color:var(--workspace-accent);margin-right:18px}
+@media (min-width:821px) and (max-width:1240px) {
+  #daily-flows .flow-legs {gap:2px;align-items:start;flex-direction:column}
+}
+@media(max-width:820px){
+  .flow-cards {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .flow-bars {height:84px}
+}
+@media(max-width:610px){
+  #daily-flows {padding:13px}
+  #daily-flows .flow-head {gap:8px 4px}
+  .flow-periods {order:3;flex:0 0 100%}
+  .flow-periods button {flex:1;padding:5px 4px;min-height:34px}
+  #flow-date {max-width:130px;padding:5px 6px}
+  .flow-stat {padding:10px;gap:4px}
+  .flow-name strong {font-size:14px}
+  #daily-flows .flow-legs {align-items:start;flex-direction:column;gap:0}
+  .flow-caption,.flow-readout,.flow-chart-head {font-size:12px}
+  .flow-money b {font-size:clamp(16px,5.1vw,21px)}
+  .flow-money small {font-size:11px}
+  #daily-flows .flow-money {column-gap:4px}
+}
+
+/* The intraday view always uses Eastmoney's SH + SZ session, in CNY. */
+#order-book {margin-top:14px}
+#order-book[hidden],#order-intraday[hidden] {display:none}
+.order-post-title {margin-right:auto;font-size:14px}
+#overview-trend index-orders {display:block;min-width:0;min-height:99px;color:var(--muted);font-size:12px}
+#overview-trend index-orders:empty::before {display:block;content:'正在读取资金流向…';padding:18px}
+.order-tabs {display:flex;padding:3px;background:color-mix(in srgb,var(--workspace-accent) 8%,transparent);border-radius:12px}
+.order-tabs button {cursor:pointer;border:none;color:var(--muted);font:inherit;font-size:13px;white-space:nowrap;
+  background:transparent;padding:5px 12px;border-radius:9px;min-height:30px}
+.order-tabs button[aria-pressed=true] {background:var(--market-surface);color:var(--workspace-accent);box-shadow:0 1px 5px #1a436c17;font-weight:630}
+.ord-body {display:grid;grid-template-columns:minmax(320px,.95fr) minmax(300px,1.22fr);gap:clamp(18px,2.8vw,48px);align-items:center;margin-bottom:14px}
+.ord-row {display:grid;grid-template-columns:.84fr 1fr 1fr 1.06fr;align-items:center;gap:3px;white-space:nowrap;text-align:right;
+  font:inherit;font-variant-numeric:tabular-nums;font-size:clamp(13px,1.1vw,15px);width:100%;min-height:39px;
+  background:transparent;color:var(--ink);border-radius:9px;border:1px solid transparent;padding:5px 10px}
+.ord-row span:first-child {text-align:left}
+.ord-row:not(.ord-label) {cursor:pointer}
+.ord-row[aria-pressed=true] {background:color-mix(in srgb,var(--workspace-accent) 8%,transparent);
+  border-color:color-mix(in srgb,var(--workspace-accent) 28%,transparent)}
+.ord-row[aria-pressed=true] span:first-child {color:var(--workspace-accent);font-weight:650}
+.ord-row.ord-label {color:var(--muted);font-size:12px;min-height:29px}
+#order-figure,.order-table {min-width:0}
+.order-graph .order-tabs {margin-right:auto}
+.order-graph .order-tabs button {font-size:12px;min-height:24px;padding:3px 8px}
+@media(max-width:470px){
+  .order-graph .order-tabs {margin-right:0}
+  .order-graph .flow-readout {width:100%}
+}
+.ord-plot {position:relative;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair;color:var(--workspace-accent);margin-top:10px}
+.ord-plot svg {display:block;width:100%;height:153px;overflow:visible}
+.ord-grid, .ord-zero, .ord-guide {stroke:var(--workspace-edge);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:4 5}
+.ord-guide {stroke:var(--muted);stroke-dasharray:3 3}
+.ord-zero {stroke-dasharray:none;stroke:var(--muted);opacity:.55}
+.ord-area {fill:currentColor;opacity:.08}
+.ord-line {fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ord-tip,.ord-pulse {fill:currentColor}
+.ord-status {font-variant-numeric:tabular-nums}
+.ord-status.on::before {content:"";display:inline-block;width:7px;height:7px;background:var(--workspace-accent);border-radius:50%;margin-right:6px}
+@media(prefers-reduced-motion:no-preference){
+  .ord-pulse,.ord-status.on::before {animation:ord-breathe 2.3s ease-in-out infinite}
+  @keyframes ord-breathe {50% {opacity:.48}}
+}
+@media(max-width:920px){.ord-body{grid-template-columns:minmax(0,1fr);gap:14px}.ord-plot svg{height:130px}}
+@media(max-width:610px){
+  .ord-row {font-size:clamp(11px,3.2vw,14px);padding:5px 4px;min-height:36px;gap:2px}
+  .order-tabs button {font-size:12px;padding:4px 8px}
+  .order-graph .flow-axis {font-size:10px}
+  .order-graph .flow-readout {font-size:12px}
+  .ord-body {gap:12px}
+  .ord-plot svg {height:114px}
+}

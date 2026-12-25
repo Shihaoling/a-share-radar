@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh verified benchmark valuations and disclosed holding charts
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 17:23:44 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 21:58:44 Asia/Shanghai
+OnCalendar=Tue..Sun *-*-* 06:31:44 Asia/Shanghai
+AccuracySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

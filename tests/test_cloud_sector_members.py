@@ -44,6 +44,117 @@ class ConstituentsTests(unittest.TestCase):
                           "sw_items": [{"code": SW, "kind": "L1", "name": "农林牧渔"}]})
         self.store = directory.Directory(self.public, self.root)
 
+    def test_ths_timeout_does_not_block_other_feeds_or_a_fresh_reader(self):
+        stamp=NOW.timestamp()
+        with closing(self.store.connect()) as db, db:
+            db.execute("UPDATE jobs SET due=?",(stamp+600,))
+            db.execute("UPDATE jobs SET due=?,requested=? WHERE code=?",(stamp,stamp-180,PRICE))
+            db.execute("UPDATE jobs SET due=? WHERE code=?",(stamp,INDEX))
+            self.assertEqual(self.store.scheduling(db,stamp)["code"],PRICE)
+            self.assertEqual(self.store.scheduling(db,stamp,{"ths_member"})["code"],INDEX)
+            self.assertIsNone(self.store.scheduling(db,stamp,{"ths_member","index_weight"}))
+            db.execute("UPDATE jobs SET requested=? WHERE code=?",(stamp-1,PRICE))
+            self.assertEqual(self.store.scheduling(db,stamp,{"ths_member"})["code"],PRICE)
+            db.execute("UPDATE jobs SET due=? WHERE code=?",(stamp+60,PRICE))
+            self.assertEqual(self.store.scheduling(db,stamp,{"ths_member"})["code"],INDEX)
+
+    def test_reserved_minute_only_for_recent_batch_and_never_for_requested_jobs(self):
+        now=datetime.fromisoformat("2026-12-21T20:26:53+08:00")
+        job={"code":"885959.TI","requested":0}
+        marker=self.store.minute_window
+        directory.publish(marker,{"pending_at":(now-timedelta(seconds=58)).timestamp()})
+        delay=self.store.history_delay
+        self.assertEqual(delay(job,now),3)
+        self.assertEqual(delay(job,now.replace(second=56)),1)
+        self.assertEqual(delay(job,now.replace(second=57)),0)
+        self.assertEqual(delay(job,now+timedelta(minutes=2)),0)
+        self.assertEqual(delay({**job,"requested":now.timestamp()},now),0)
+        self.assertEqual(delay({**job,"code":"@hot"},now),0)
+        directory.publish(marker,{"pending_at":(now+timedelta(minutes=2)).timestamp()})
+        self.assertEqual(delay(job,now),0)
+
+    def test_yield_extra_seconds_only_during_an_active_successful_archive(self):
+        now = NOW.replace(hour=23,minute=2,second=36)
+        job = {"code": TOTAL, "requested":0}
+        delay = self.store.history_delay
+        event = {"worker":"cycle_collect","outcome":"ok","started_at":now.timestamp()-6}
+        recent = [event]
+        with patch.object(directory, "read_gate", return_value={"usage":{"recent":recent}}):
+            self.assertEqual(delay(job, now),3)
+            self.assertEqual(delay(dict(job, requested=1), now),0)
+            self.assertEqual(delay(job, now.replace(second=41)),0)
+            recent.append(dict(event, outcome="transport_error"))
+            self.assertEqual(delay(job, now),0)
+            recent.append(dict(event, outcome="in_flight", started_at=now.timestamp()+5))
+            self.assertEqual(delay(job, now),0)
+            self.assertEqual(delay(job, now.replace(second=46)),1)
+            self.assertEqual(delay(job, now.replace(second=47)),0)
+
+    def test_only_unattended_members_yield_in_verified_overnight_slots(self):
+        now = NOW.replace(hour=23,minute=2,second=7)
+        task = {"code": TOTAL, "requested":0}
+        delay = self.store.history_delay
+        with patch.object(directory, "read_gate") as gate:
+            gate.return_value={}
+            self.assertEqual(delay(task,now),0)
+            row={"started_at":now.timestamp()-60,"outcome":"ok","worker":"cycle_collect"}
+            gate.return_value={"usage":{"recent":[row,{"worker":"asset_research"}]}}
+            self.assertEqual(delay(task,now),3)
+            self.assertEqual(delay(task,now.replace(second=27)),1)
+            self.assertEqual(delay(task,now.replace(second=28)),0)
+            self.assertEqual(delay(task,now+timedelta(minutes=1)),0)
+            self.assertEqual(delay({**task,"requested":1},now),0)
+            self.assertEqual(delay({**task,"code":"@hot"},now),0)
+            row["outcome"]="in_flight"
+            self.assertEqual(delay(task,now),3)
+            row["outcome"]="transport_error"
+            self.assertEqual(delay(task,now),0)
+            row.update(outcome="ok",started_at=now.timestamp()+7)
+            self.assertEqual(delay(task,now),0)
+            t=now.replace(hour=20,minute=10)
+            row.update(started_at=t.timestamp())
+            self.assertEqual(delay(task,t),0)
+            gate.side_effect=ValueError()
+            self.assertEqual(delay(task,now),0)
+        slot=now.replace(hour=19,minute=22)
+        self.assertEqual(delay(task,slot),4)
+        self.assertEqual(delay({**task,"requested":1},slot),0)
+        self.assertEqual(delay({**task,"code":"@daily"},slot),0)
+
+    def test_only_background_work_yields_to_fresh_history_queue(self):
+        now = NOW.replace(hour=17, second=32)
+        task = {"code": TOTAL, "requested":0}
+        self.assertEqual(self.store.history_delay(task, now), 0)
+        directory.publish(self.store.history_status, {"updated_at":now.isoformat(), "target":{"api":"daily"}})
+        self.assertEqual(self.store.history_delay(task, now), 15)
+        self.assertEqual(self.store.history_delay({**task,"requested":now.timestamp()}, now), 0)
+        self.assertEqual(self.store.history_delay({**task,"code":"@hot"}, now), 0)
+        self.assertEqual(self.store.history_delay(task, now.replace(second=47)), 0)
+        self.assertEqual(self.store.history_delay(task, now + timedelta(minutes=3)), 0)
+        now = now.replace(year=2026,month=12,day=13,hour=12,minute=25,second=18)
+        directory.publish(self.store.history_status, {"updated_at":now.isoformat(), "target":{"api":"daily"},
+             "coverage":{"trading_amount":430,"float_market_cap":431},"expected_sessions":728,"outcome":"received"})
+        self.assertEqual(self.store.history_delay(task,now),4)
+        self.assertEqual(self.store.history_delay(task,now.replace(second=58)),0)
+        self.assertEqual(self.store.history_delay({**task,"requested":now.timestamp()},now),0)
+        self.assertEqual(self.store.history_delay({**task,"code":"@daily"},now),0)
+
+    def test_yield_only_for_deferred_weekend_index_in_the_same_minute(self):
+        now = datetime.fromisoformat("2026-12-20T15:57:34+08:00")
+        marker=self.store.history_status.with_name("index-yield.json")
+        job={"code":"885959.TI","requested":0}
+        self.assertEqual(self.store.history_delay(job,now),0)
+        directory.publish(marker,{"minute":now.isoformat(timespec="minutes")})
+        self.assertEqual(self.store.history_delay(job,now),4)
+        self.assertEqual(self.store.history_delay(job,now.replace(second=43)),1)
+        self.assertEqual(self.store.history_delay(job,now.replace(second=44)),0)
+        self.assertEqual(self.store.history_delay(job,now+timedelta(minutes=5)),0)
+        self.assertEqual(self.store.history_delay({**job,"requested":now.timestamp()},now),0)
+        self.assertEqual(self.store.history_delay({**job,"code":"@hot"},now),0)
+        weekday=now+timedelta(days=1)
+        directory.publish(marker,{"minute":weekday.isoformat(timespec="minutes")})
+        self.assertEqual(self.store.history_delay(job,weekday),0)
+
     def job(self, code):
         with closing(self.store.connect()) as db:
             return dict(db.execute("SELECT * FROM jobs WHERE code=?", (code,)).fetchone())
@@ -130,6 +241,28 @@ class ConstituentsTests(unittest.TestCase):
         self.assertEqual(request.call_args.args[1:3], ("ths_daily", {"trade_date": "20261118"}))
         self.assertEqual(set(self.publication("sector-reference")["quotes"]), {first, late})
 
+    def test_conflicting_daily_references_are_isolated_and_a_later_clean_receipt_can_repair(self):
+        one,two,three=CONCEPTS[:3]
+        def row(code,price,change=1,day=PRIOR):
+            return dict(ts_code=code,trade_date=day,close=price,pct_change=change)
+        self.assertTrue(self.store.finish_special("@daily",[row(one,100)],PRIOR,NOW))
+        rows=[row(one,101),row(one,103),row(one,101),
+              row(two,50,1),row(two,50,2),row(two,50,2),
+              row(three,10,None),row(three,10.0,0),row(three,10,9,day=DAY)]
+        for sample in (rows,reversed(rows)):
+            self.assertTrue(self.store.finish_special("@daily",sample,PRIOR,NOW))
+            quotes=self.publication("sector-reference")["quotes"]
+            self.assertEqual(set(quotes),{one,three})
+            self.assertEqual((quotes[one]["price"],quotes[three]["change_pct"]),(100,0))
+        saved=self.publication("sector-reference")
+        later=NOW+timedelta(hours=1)
+        self.assertFalse(self.store.finish_special("@daily",rows[:6],PRIOR,later))
+        self.assertTrue(self.store.finish_special("@daily",[row(three,10,None)],PRIOR,later))
+        self.assertEqual(self.publication("sector-reference"),saved)
+        self.assertTrue(self.store.finish_special("@daily",[row(one,102),row(two,50,2)],PRIOR,later))
+        quotes=self.publication("sector-reference")["quotes"]
+        self.assertEqual((quotes[one]["price"],quotes[two]["change_pct"],quotes[three]["change_pct"]),(102,2,0))
+
     def test_index_weight_pagination_survives_restart_selects_only_latest_exact_board(self):
         def weight(board, stock, day, pct):
             return dict(index_code=board, con_code=stock, trade_date=day.replace("-", ""), weight=pct)
@@ -211,6 +344,38 @@ class ConstituentsTests(unittest.TestCase):
             self.store.work("fixture", now)
         return request.call_args.args if request.called else None
 
+    def test_backoff_tracks_identical_singly_checked_rosters_and_prioritises_real_requests(self):
+        self.make_due([PRICE])
+        self.fetch([])
+        hour = timedelta(hours=1)
+        self.fetch([], NOW+hour)
+        self.assertEqual(self.job(PRICE)["due"], (NOW+3*hour).timestamp())
+        self.store.demand(PRICE,NOW+hour,interactive=False)
+        self.assertEqual(self.job(PRICE)["due"], (NOW+3*hour).timestamp())
+        self.store.demand(PRICE,NOW+hour)
+        self.assertEqual(self.job(PRICE)["due"], (NOW+2*hour).timestamp())
+        self.fetch([self.ths_row(PRICE,"600001.SH")],NOW+2*hour)
+        self.assertEqual(self.job(PRICE)["due"], (NOW+3*hour).timestamp())
+        self.assertEqual(self.constituents(PRICE)["status"],"partial")
+        self.fetch([self.ths_row(PRICE,"600001.SH"),self.ths_row(PRICE,"600003.SH")],NOW+3*hour)
+        self.assertEqual(self.constituents(PRICE)["status"],"ready")
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM partial_receipts").fetchone()[0],0)
+
+    def test_no_progress_backoff_is_bounded_and_does_not_override_external_failure(self):
+        self.make_due([PRICE])
+        weekend=NOW.replace(year=2026,month=12,day=13)
+        with closing(self.store.connect()) as db, db:
+            for expected in [1,2,4,8,12,12]:
+                delay=self.store.partial_delay(db,PRICE,"missing_members",2,[{"code":"600001.SH"}],weekend)
+                self.assertEqual(delay,3600*expected)
+            self.assertEqual(self.store.partial_delay(db,PRICE,"missing_members",3,[{"code":"600001.SH"}],weekend),3600)
+            self.store.partial_delay(db,PRICE,"missing_members",3,[{"code":"600001.SH"}],weekend)
+            db.execute("UPDATE jobs SET failures=1,attempted=?,due=?,reason='rate_limited' WHERE code=?",
+                       (weekend.timestamp(),weekend.timestamp()+8000,PRICE))
+        self.store.demand(PRICE,weekend)
+        self.assertEqual(self.job(PRICE)["due"],weekend.timestamp()+8000)
+
     def test_columnless_empty_membership_only_defers_the_single_board(self):
         self.make_due([PRICE])
         gate = self.root / "gate.json"
@@ -219,7 +384,7 @@ class ConstituentsTests(unittest.TestCase):
         body.geturl = lambda: stock_api.ENDPOINT
         opener = Mock()
         opener.open.return_value = body
-        with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate)), \
+        with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate), PRIMARY_DATA_TOKEN="ac"*28, clear=True), \
              patch.object(stock_api.urllib.request, "build_opener", return_value=opener), \
              patch.object(directory, "shanghai_now", return_value=NOW):
             self.store.work("fixture", NOW)
@@ -334,7 +499,7 @@ class ConstituentsTests(unittest.TestCase):
         self.assertEqual(len(batch), directory.BATCH_CODES)
         gate=self.root/"rate-gate.json"
         directory.publish(gate, {"request_window":[now.timestamp()-20]*100})
-        with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate)), \
+        with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate), PRIMARY_DATA_TOKEN="ac"*28, clear=True), \
              patch.object(data_service.time,"time",return_value=now.timestamp()), patch.object(directory,"_Client") as client:
             self.store.work("fixture", now)
         client.assert_not_called()
@@ -363,7 +528,7 @@ class ConstituentsTests(unittest.TestCase):
         gate = self.root / "shared-gate.json"
         stamp = NOW.timestamp()
         directory.publish(gate, {"request_window": [stamp - 50 + i / 4 for i in range(100)]})
-        with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate)), \
+        with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate), PRIMARY_DATA_TOKEN="ac"*28, clear=True), \
              patch.object(data_service.time, "time", return_value=stamp), patch.object(directory, "_Client") as client:
             with self.assertRaises(directory._Failure) as caught:
                 directory.local_request("fixture", "ths_member", {"ts_code": PRICE}, True)

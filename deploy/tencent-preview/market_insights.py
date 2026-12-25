@@ -130,9 +130,16 @@ def headline_inputs(now, daily, live, stocks, catalog):
             "industry_total":len(industries)}
 
 
-def ask(title, packet, key, prompt, validator, *, stage):
+def ask(title, packet, key, prompt, validator, *, stage, weekly_retry=False):
+    # The market-reading effort can be set to xhigh while its published text stays capped at 100 characters.
+    # This limit includes internal reasoning. The validator still caps visible
+    # weekly sections at 100/120 characters and checks references individually.
+    cap = {"market_reading":24576, "market_weekend_brief":16384}.get(stage, MODEL_CONFIG["max_completion_tokens"])
+    config = {**MODEL_CONFIG, "max_completion_tokens":cap}
+    if weekly_retry and stage=="market_weekend_brief":
+        config["weekly_retry"]=True
     return infer_article({"title": title, "full_text": json.dumps(packet, ensure_ascii=False), "digest_articles": packet},
-                         MODEL_CONFIG, key, prompt=prompt, validator=validator,stage=stage)
+                         config, key, prompt=prompt, validator=validator,stage=stage)
 
 
 def breadth(rows):

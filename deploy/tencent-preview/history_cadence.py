@@ -1,0 +1,107 @@
+"""Cheap preflight for a completed history scan. No access to credentials or the network."""
+from datetime import datetime, timedelta, timezone, time
+import json
+from pathlib import Path
+
+SHANGHAI = timezone(timedelta(hours=8))
+MAX_WAIT = 300
+IDLE = frozenset(("up_to_date","waiting_for_missing_data"))
+
+
+# The stock minute worker can otherwise hold the relay lock continuously
+# for up to 20 minutes, including the two daily closing publications.
+SECTOR_RELEASES = (time(19,22),time(21,8))
+SECTOR_RECHECKS = (time(19,43),time(21,39),time(23,9))
+
+
+def archive_interval(now, *, publishing=False):
+    """Keep the open, scheduled evening gaps and daily publication windows clear."""
+    t=now.time().replace(tzinfo=None)
+    if publishing or time(8,30)<=t<time(19,30):
+        return 6
+    if now.hour in (19,20,21) and not 30<=now.minute<59:
+        return 6
+    return 3
+
+
+def slow_history_feeds(now, reader, worker):
+    """Yield a repeatedly timing-out overnight feed for up to four minutes.
+
+    Use completed attempts from the same worker only. Leave the durable job
+    queue, primary service limits, and the retry clocks of other workers alone.
+    """
+    if archive_interval(now)!=3:
+        return set()
+    try:
+        recent=reader().get("usage",{}).get("recent",[])
+        stamp=now.timestamp()
+        attempts={}
+        for event in reversed(recent):
+            if event.get("worker")!=worker or event.get("route")!="primary":
+                continue
+            feed=event.get("api")
+            if not feed or event.get("outcome")=="in_flight":
+                continue
+            series=attempts.setdefault(feed,[])
+            if len(series)>=3:
+                continue
+            age=stamp-event["finished_at"]
+            series.append(0<=age<(900 if series else 240)
+                          and event.get("outcome")=="transport_error"
+                          and event.get("transport") in ("open_timeout","read_timeout"))
+        return {feed for feed,stalls in attempts.items() if len(stalls)==3 and all(stalls)}
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        # This hint never grants a slot. The primary gate still checks every request.
+        return set()
+
+
+def release_window_delay(now):
+    """Yield outside the relay lock, including the normal inter-service gap.
+    The release runs at second 03 and needs only one request slot.
+    """
+    for slot in SECTOR_RELEASES:
+        start = datetime.combine(now.date(),slot,tzinfo=now.tzinfo)
+        elapsed = (now-start).total_seconds()
+        if -8 <= elapsed < 18:
+            return 18-elapsed
+    return 0
+
+
+def idle_until(now, retry):
+    stamp = now.timestamp()
+    return min([stamp + MAX_WAIT] + [when for row in retry.values() for when in row.values()
+                                     if type(when) in (int,float) and when>stamp])
+
+
+def scheduled_idle(gate, now=None):
+    """Skip only a recent, verified idle interval in the default systemd job.
+    A stale/missing state, a publication or the next archive job always wakes it.
+    """
+    if not gate:
+        return False
+    now = now or datetime.now(SHANGHAI)
+    if now.minute%5 == 2 or (now.hour,now.minute)==(17,10):
+        return False
+    state = Path(gate).parent.parent
+    cache = state/"relay/market-fundamentals"
+    archive = cache/"history"
+    snapshots = state/"asset-research/valuation-history"
+    try:
+        path = archive/"status.json"
+        written = path.stat().st_mtime_ns
+        status = json.loads(path.read_bytes())
+        if status.get("outcome") not in IDLE or status.get("target") is not None:
+            return False
+        if not 0 < status.get("idle_until",0)-now.timestamp() <= MAX_WAIT:
+            return False
+        if not str(status["updated_at"]).startswith(now.date().isoformat()):
+            return False
+        if not (snapshots/"index-daily/000001.SH.json").is_file():
+            return False
+        for file in (cache, archive/"rows.json", archive/"checkpoint.json", snapshots,
+                     state/"quote-output/market-fundamentals.json"):
+            if file.stat().st_mtime_ns > written:
+                return False
+        return True
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        return False

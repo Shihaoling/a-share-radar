@@ -1,0 +1,23 @@
+[Unit]
+Description=Publish mainland and Hong Kong stock directories and dated quotes
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=/var/lib/ashare-radar-preview
+Environment=PYTHONPATH=/opt/ashare-radar-preview/deploy/tencent-preview:/opt/ashare-radar-preview/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
+LoadCredential=primary-data-token:/etc/ashare-radar-preview/primary-data-token
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/equity_board.py
+TimeoutStartSec=65s
+MemoryMax=160M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview
+Nice=10

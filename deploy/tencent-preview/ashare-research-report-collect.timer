@@ -2,10 +2,14 @@
 Description=Refresh the broker report catalog during A-share trading
 
 [Timer]
-OnCalendar=Mon..Fri *-*-* 09:30..59:49 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 10,13,14:*:49 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 11:00..29:49 Asia/Shanghai
-AccuracySec=1s
+OnCalendar=Mon..Fri *-*-* 09:30..59:55 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:*:55 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:00..29:55 Asia/Shanghai
+# Late publications, corrected titles and the last six calendar days.
+OnCalendar=*-*-* 08:42:49 Asia/Shanghai
+OnCalendar=*-*-* 12:22:49 Asia/Shanghai
+OnCalendar=*-*-* 15,18,21:27:49 Asia/Shanghai
+AccuracySec=150ms
 
 [Install]
 WantedBy=timers.target

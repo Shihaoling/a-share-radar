@@ -230,7 +230,10 @@ def retry_at(now, job, status, current_missing):
         return now.timestamp()+PACE
     if current_missing:
         # Allow the two published THS cuts and the evening SW cut time to pass.
-        cuts = {"ths_daily": (time(19,5),time(21,5),time(23)),
+        # The first THS bulk release is scheduled for 19:20. If no
+        # entries are published yet, allow the 19:22 board sync to go first.
+        first=time(19,26) if status=="empty" else time(19,5)
+        cuts = {"ths_daily": (first,time(21,5),time(23)),
                 "sw_daily": (time(18,35),time(21,5),time(23))}
         for cut in cuts.get(job.api,(time(17,5),time(20,5),time(23))):
             if now.time() < cut:

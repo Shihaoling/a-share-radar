@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh after the close and retry late valuation and turnover disclosures
+
+[Timer]
+OnCalendar=*-*-* 07:14:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 18:47:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 21:27:00 Asia/Shanghai
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

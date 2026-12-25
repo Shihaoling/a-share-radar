@@ -123,7 +123,7 @@ class PriceValidationTests(unittest.TestCase):
         self.assertEqual(result["data_checks"][0]["field"], "last")
 
     def test_unknown_calendar_fails_closed(self):
-        result = self.check(dashboard(observation(), observation("sina")), datetime.fromisoformat("2027-01-04T16:00:00+08:00"))
+        result = self.check(dashboard(observation(), observation("sina")), datetime.fromisoformat("2028-01-04T16:00:00+08:00"))
         self.assertEqual(result["data_checks"][0]["status"], "not_comparable")
         self.assertIsNone(result["validation_summary"]["target_date"])
 

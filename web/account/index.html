@@ -6,16 +6,21 @@
   <meta name="referrer" content="same-origin">
   <title>账户 · 观澜</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./account.css?v=20261119-1">
-  <script defer src="./account.js?v=20261119-1"></script>
-  <link rel="stylesheet" href="../market-theme.css?v=source-cards-20261124">
-  <script src="../market-theme.js?v=source-cards-20261124"></script>
-  <link rel="stylesheet" href="../research-assistant.css?v=source-cards-20261124">
-  <script defer src="../research-assistant.js?v=source-cards-20261124" data-assistant-page="account"></script>
+  <link rel="stylesheet" href="./account.css?v=927234144ec44be3">
+  <script defer src="../favorites.js?v=2029133a0b0d02f0"></script>
+  <script defer src="./account.js?v=9b80c78c56b38691"></script>
+  <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
+  <script src="../market-theme.js?v=b03bb7359e263e35"></script>
+  <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
+  <script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
+  <link rel="stylesheet" href="../research-assistant.css?v=9501f62aca151b8f">
+  <script defer src="../research-assistant.js?v=99da52afd9ef912d" data-assistant-page="account"></script>
+  <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
+  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到账户</a>
-  <header class="mast"><div><a class="brand" href="../">观澜</a><span>账户</span><a class="back" href="../">返回市场总览</a></div></header>
+  <header class="mast"><div><a href="/#overview" data-go-back aria-label="返回上一页">返回</a><a class="brand" href="../">观澜</a><span>账户</span></div></header>
   <main id="main" class="account-shell">
     <section class="card account" aria-labelledby="title">
       <h1 id="title">账户</h1>
@@ -36,11 +41,58 @@
       </div>
       <div id="member" hidden>
         <dl class="profile"><div><dt>用户名</dt><dd id="name"></dd></div><div><dt>账户类型</dt><dd id="role"></dd></div></dl>
+        <button id="finish-favorite" class="primary" type="button" hidden>收藏并返回</button>
         <div class="actions"><a class="primary" id="admin-link" href="../admin/" hidden>打开管理后台</a><button class="secondary" id="logout" type="button">退出登录</button></div>
       </div>
       <noscript><p>请启用 JavaScript 登录账户。</p></noscript>
     </section>
+    <section id="favorites" class="card collection" aria-labelledby="favorites-title" hidden>
+      <div class="collection-head">
+        <h2 id="favorites-title">我的收藏</h2>
+        <button id="open-layout" type="button" class="secondary" hidden>设置市场总览</button>
+      </div>
+      <div id="collection-filters" class="collection-filters" hidden>
+        <input id="collection-query" type="search" aria-label="搜索收藏" maxlength="80" placeholder="搜索名称、代码或备注" autocomplete="off">
+        <select id="collection-folder" aria-label="筛选分组"><option value="">全部分组</option></select>
+      </div>
+      <button id="reload-private" class="secondary" type="button" hidden>重新读取设置</button>
+      <p id="favorite-status" class="hint" role="status" aria-live="polite"></p>
+      <nav id="favorite-filters" class="favorite-filters" aria-label="按标的类型筛选"></nav>
+      <ul id="favorite-list" class="favorite-list"></ul>
+      <button id="more-favorites" class="secondary" type="button" hidden>显示更多</button>
+      <details id="legacy-favorites" hidden><summary>导入此浏览器的旧版板块自选</summary>
+        <p id="legacy-note" class="hint"></p>
+        <button id="import-favorites" class="secondary" type="button">导入到当前账户</button>
+      </details>
+    </section>
   </main>
+  <dialog id="favorite-editor" class="personal-editor" aria-labelledby="editing-title">
+    <form id="favorite-settings" autocomplete="off">
+      <div class="collection-head"><h2 id="editing-title">整理收藏</h2><button type="button" class="dismiss" aria-label="关闭编辑">×</button></div>
+      <label for="favorite-folder">分组</label>
+      <input id="favorite-folder" type="text" list="saved-folders" maxlength="24" placeholder="选择已有分组或输入新名称">
+      <datalist id="saved-folders"></datalist>
+      <label for="favorite-note">个人备注</label>
+      <textarea id="favorite-note" rows="4" maxlength="400" placeholder="记录关注原因或待核对的数据"></textarea>
+      <label class="pin-option"><input type="checkbox" id="favorite-pinned">固定在市场总览</label>
+      <div id="threshold-fields">
+        <label for="alert-threshold">当日涨跌幅达到 ± (%)</label>
+        <input id="alert-threshold" type="number" min="0.1" max="100" step="0.01" placeholder="留空关闭提醒" inputmode="decimal">
+        <small>行情达到设定幅度时，在总览中标记。仅在页面打开时更新。</small>
+      </div>
+      <p class="editor-message" role="status"></p>
+      <button type="submit" class="primary">保存收藏设置</button>
+    </form>
+  </dialog>
+  <dialog id="layout-editor" class="personal-editor" aria-labelledby="layout-title">
+    <form id="layout-settings">
+      <div class="collection-head"><h2 id="layout-title">设置市场总览</h2><button type="button" class="dismiss" aria-label="关闭设置">×</button></div>
+      <small>大盘指数始终在顶部。勾选需要显示的内容，用箭头调整顺序。</small>
+      <ol id="layout-items"></ol>
+      <p class="editor-message" role="status"></p>
+      <div class="collection-head"><button type="button" class="secondary" id="layout-reset">恢复默认</button><button type="submit" class="primary">保存布局</button></div>
+    </form>
+  </dialog>
   <footer class="site-beian" style="text-align:center;padding:18px 12px 26px;font-size:11px;color:#8b97a5;"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">苏ICP备2026093550号</a></footer>
 </body>
 </html>

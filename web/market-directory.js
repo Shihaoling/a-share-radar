@@ -1,0 +1,551 @@
+/* On-demand search and stock board. Only the selected exchange's quotes are polled. */
+(() => {
+  'use strict';
+  if(window.GuanlanDirectory?.lookup)return;
+  const internet = new Set('00700 09988 03690 09618 09888 01024 09999 09626 09961 00780 06618 00241 00772 03888 03896 00268 06060 01810 09901'.split(' ').map(n=>n+'.HK'));
+  const aliases = {
+    HKTECH:'恒科 恒生科技 港股科技 HSTECH', HSI:'恒指 恒生 香港恒生', IXIC:'纳指 纳斯达克 NASDAQ',SPX:'标普 S&P500',DJI:'道指',
+    '000001.SH':'上证综指 沪指 上证大盘', '399001.SZ':'深成指 深证成份', '399006.SZ':'创业板指数',
+    '00700.HK':'腾讯 TENCENT', '09988.HK':'阿里 BABA ALIBABA 淘宝', '03690.HK':'美团 MEITUAN',
+    '09618.HK':'京东 JD', '09888.HK':'百度 BAIDU', '09626.HK':'B站 BILI','09999.HK':'网易 NETEASE',
+    '01024.HK':'快手 KUAISHOU', '01810.HK':'小米 XIAOMI','09961.HK':'携程 CTRIP TRIP'
+  };
+  const types={index:'指数',HK:'港股',CN:'A股',listed:'场内基金',otc:'场外基金',sector:'板块'};
+  const scopeOf=kind=>['CN','HK'].includes(kind)?'股票':['listed','otc'].includes(kind)?'基金':types[kind];
+  const norm=q=>String(q||'').normalize('NFKC').toUpperCase().replace(/[\s·\-_()]/g,'');
+  const cache=new Map(), digits=/\d/;
+  const el=(tag,cls,text)=>{
+    const n=document.createElement(tag);
+    if(cls)n.className=cls;
+    if(text!=null)n.textContent=text;
+    return n;
+  };
+  const button=(text,fn,cls)=>{
+    const b=el('button',cls,text);b.type='button';b.addEventListener('click',fn);return b;
+  };
+  function load(file,ttl=1800000){
+    const saved=cache.get(file);
+    if(ttl&&saved&&Date.now()<saved.expires)return saved.job;
+    const job=fetch('/data/equities/'+file+'.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)})
+      .then(r=>{if(!r.ok)throw Error('directory');return r.json();})
+      .then(d=>{
+        if(d?.schema!==1)throw Error('directory');
+        if(file==='catalog'||file==='search'){
+          const kinds=file==='catalog'?['HK','CN']:['index','sector','listed','otc'];
+          // The index board needs only a few dozen names. Build the much larger
+          // stock and fund search records only when those slices are read.
+          const master={};
+          for(const kind of kinds){
+            if(!Array.isArray(d[kind]))throw Error('directory');
+            let ready;
+            Object.defineProperty(master,kind,{enumerable:true,get:()=>ready??=d[kind].map(row=>item(kind,row))});
+          }
+          return master;
+        }
+        if(!Array.isArray(d.fields)||!d.items||!/^\d{4}-\d{2}-\d{2}$/.test(d.day))throw Error('quote');
+        return d;
+      });
+    cache.set(file,{job,expires:Date.now()+ttl});
+    job.catch(()=>{if(cache.get(file)?.job===job)cache.delete(file);});
+    return job;
+  }
+  function item(kind,row){
+    const [code,name,tag]=row, stock=kind==='HK'||kind==='CN';
+    const label=norm(name),short=norm(code.split('.')[0]);
+    const alias=[];
+    const counter=kind==='HK'&&/^\d{5}\.HK$/.test(row[7])?row[7]:'';
+    if(counter)alias.push(norm(counter),counter.slice(0,5));
+    if(stock&&row[6])alias.push(norm(row[6]));
+    if(aliases[code])alias.push(...aliases[code].split(' ').map(norm));
+    if(kind==='index'){
+      // Some official abbreviations omit the suffix. Keep these matches in the index group.
+      for(const term of [label,...alias])if(!term.endsWith('指数'))alias.push(term+'指数');
+    }
+    if(kind==='listed'||kind==='otc'){
+      const bench=kind==='listed'?norm(tag):'';
+      if(bench)alias.push(bench);
+      for(const term of window.GuanlanFundNames?.(name,bench)||[])alias.push(norm(term));
+    }
+    const group=scopeOf(kind);
+    const codeKey=norm(code);
+    const noFlag=kind==='CN'?label.replace(/^(XD|DR|XR)/,''):label;
+    return {code,kind,label,group,codeKey,short,noFlag,name,alias,counter,currency:kind==='HK'?tag:'CNY',industry:stock?row[4]:'',
+      type:kind==='sector'&&tag?tag:types[kind]};
+  }
+  function prepare(value){
+    const q=norm(value).replace(/^([A-Z]{2})\.?(\d{1,6})$/, (all,p,n)=>
+      /^(?:HK|SZ|SH|BJ|OF|TI|SI)$/.test(p)?n.padStart(p==='HK'?5:6,'0')+'.'+p:all)
+      .replace(/^(\d{1,5})(?:\.)?HK$/,(_,n)=>n.padStart(5,'0')+'.HK');
+    const alias=q.replace(/中证50(?!\d)/g,'中证A50').replace(/沪深三百/g,'沪深300')
+      .replace(/(?:FTSE(?:CHINA)?|富时)(?=A50(?!\d))/g,'富时中国')
+      .replace(/MSCI(?=A50(?!\d))/g,'MSCI中国');
+    const number=/^\d+$/.test(q);
+    return {q,number,hk:number&&q.length<=5?q.padStart(5,'0')+'.HK':'',terms:q===alias?[q]:[q,alias]};
+  }
+  function score(r,probe){
+    if(r.codeKey===probe.q||r.short===probe.q||r.code===probe.hk||(r.counter&&r.counter===probe.hk))return 0;
+    let best=Infinity;
+    for(const t of probe.terms){
+      if(r.label===t||r.noFlag===t)return 1;
+      if(r.alias.includes(t))best=Math.min(best,2);
+      if(probe.number&&r.short.startsWith(t))best=Math.min(best,6);
+      if(r.codeKey.startsWith(t))best=Math.min(best,6);
+      const pos=r.label.indexOf(t);
+      if(pos!==-1){
+        const split=digits.test(t.at(-1))&&digits.test(r.label[pos+t.length])||
+          digits.test(t[0])&&digits.test(r.label[pos-1]);
+        best=Math.min(best,split?9:pos===0?3:4);
+      }
+      if(best>5&&!probe.number&&r.alias.some(a=>a.includes(t)))best=5;
+    }
+    return best;
+  }
+  function results(groups,query,filter,limit=10){
+    const buckets=Array.from({length:10},()=>[]);
+    const p=prepare(query);
+    let total=0;
+    for(const row of groups){
+      if(filter!=='全部'&&filter!==row.group)continue;
+      const value=score(row,p);
+      if(!Number.isFinite(value))continue;
+      total++;
+      if(buckets[value].length<limit)buckets[value].push(row);
+    }
+    return {total,rows:buckets.flat().slice(0,limit)};
+  }
+  function href({kind,code}){
+    const c=encodeURIComponent(code);
+    if(kind==='sector')return '/sector/?code='+c;
+    if(kind==='listed'||kind==='otc')return '/?code='+c+'#funds'+(kind==='otc'?'-otc':'');
+    if(kind==='index'&&!code.includes('.'))return '/?index='+c+'#overview';
+    return '/asset/?type='+(kind==='index'?'index':'stock')+'&code='+c;
+  }
+  function bind(root){
+    if(root.bound)return root.openList();
+    const input=root.querySelector('input');
+    const frame=el('div','omni-pop'),tabs=el('div','omni-tabs'),list=el('div','omni-items'),msg=el('p','omni-message');
+    let filter='全部',cursor=-1,opened=false,composing=false,timer=0,loadId=0,ready=false,pending=false;
+    let records=[],unavailable=0,options=[];
+    frame.hidden=true;root.bound=true;
+    list.setAttribute('role','listbox');list.id='market-matches';list.setAttribute('aria-label','匹配标的');
+    msg.setAttribute('role','status');
+    input.setAttribute('aria-controls',list.id);
+    frame.append(tabs,list,msg);root.append(frame);
+    function choose(i){
+      cursor=i;
+      for(const [index,a] of options.entries())a.setAttribute('aria-selected',String(index===i));
+      input.removeAttribute('aria-activedescendant');
+      if(i>=0){
+        input.setAttribute('aria-activedescendant',options[i].id);
+        const y=options[i].offsetTop,bottom=y+options[i].offsetHeight;
+        if(y<list.scrollTop)list.scrollTop=y;
+        else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=bottom-list.clientHeight;
+      }
+    }
+    for(const text of ['全部','指数','股票','基金','板块']){
+      tabs.append(button(text,()=>{
+        filter=text;input.focus({preventScroll:true});paint();
+      }));
+    }
+    function paint(){
+      clearTimeout(timer);timer=0;
+      if(!opened||composing)return;
+      const q=input.value.trim(),has=!!norm(q);
+      for(const b of tabs.children)b.setAttribute('aria-pressed',String(filter===b.textContent));
+      const starter=['000001.SH','HKTECH','00700.HK','09988.HK','513050.SH','006327.OF','HSI','000300.SH'];
+      const {rows,total}=has?results(records,q,filter):{rows:filter==='全部'?
+        starter.map(c=>records.find(x=>x.code===c)).filter(Boolean):
+        records.filter(x=>x.group===filter).slice(0,8),total:0};
+      list.replaceChildren();
+      options=rows.map((r,i)=>{
+        const a=el('a','omni-result');
+        a.id='market-match-'+i;a.setAttribute('role','option');a.href=href(r);
+        a.append(el('span','omni-kind',r.type),el('strong','',r.name),el('small','',r.counter?'临时 '+r.counter:r.code));
+        a.title=r.name+' · '+r.code;
+        a.addEventListener('click',e=>{
+          if(e.metaKey||e.ctrlKey||e.shiftKey)return;
+          if(a.href===location.href){e.preventDefault();document.getElementById('overview-indices')?.scrollIntoView({block:'start'});}
+          close();
+        });
+        list.append(a);
+        return a;
+      });
+      choose(-1);list.scrollTop=0;
+      msg.textContent=pending?'正在读取目录…':unavailable===2?'暂时无法读取目录，点此重试':unavailable?'部分目录未载入，点此重试':
+        !has?'常用标的':!total?'没有匹配的标的，试试简称或代码':total>rows.length?'匹配 '+total.toLocaleString('zh-CN')+' 项，输入更多关键词可缩小范围':'共 '+total+' 项';
+      msg.classList.toggle('retry',Boolean(unavailable));
+    }
+    async function read(){
+      if(pending)return;
+      const serial=++loadId;
+      pending=true;unavailable=0;
+      paint();
+      const parts={};
+      await Promise.all(['catalog','search'].map(async name=>{
+        try{Object.assign(parts,await load(name));}
+        catch{unavailable++;}
+        if(serial!==loadId)return;
+        records=['index','HK','CN','listed','otc','sector'].flatMap(k=>parts[k]||[]);
+        paint();
+      }));
+      pending=false;ready=!unavailable;paint();
+    }
+    const outside=e=>{if(!root.contains(e.target))close();};
+    function close(){
+      opened=false;frame.hidden=true;clearTimeout(timer);
+      input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
+      document.removeEventListener('pointerdown',outside,true);
+      document.removeEventListener('focusin',outside);
+      root.classList.remove('active');
+    }
+    function open(){
+      if(!root.isConnected||opened||!root.contains(document.activeElement))return;
+      opened=true;frame.hidden=false;root.classList.add('active');
+      document.addEventListener('pointerdown',outside,true);
+      document.addEventListener('focusin',outside);
+      input.setAttribute('aria-expanded','true');
+      if(!ready||['search','catalog'].some(k=>!(cache.get(k)?.expires>Date.now())))read();else paint();
+    }
+    root.openList=open;root.dismiss=close;
+    msg.addEventListener('click',()=>{if(unavailable)read();});
+    frame.addEventListener('mousedown',e=>{if(e.button===0)e.preventDefault();});
+    input.addEventListener('focus',open);
+    input.addEventListener('click',open);
+    input.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer);});
+    input.addEventListener('compositionend',()=>{composing=false;paint();});
+    input.addEventListener('input',e=>{
+      if(composing||e.isComposing)return;
+      open();clearTimeout(timer);timer=setTimeout(paint,50);
+    });
+    input.addEventListener('keydown',e=>{
+      if(composing||e.isComposing||e.keyCode===229)return;
+      if(e.key==='Escape'){if(opened){e.preventDefault();close();}return;}
+      if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
+      e.preventDefault();open();
+      if(timer){clearTimeout(timer);timer=0;paint();}
+      if(!options.length)return;
+      if(e.key==='Enter'&&pending)return;
+      if(e.key==='Enter'){options[Math.max(cursor,0)]?.click();return;}
+      choose((cursor+(e.key==='ArrowDown'?1:cursor<0?0:-1)+options.length)%options.length);
+    });
+    open();
+  }
+
+  const size=30, decimals=new Map();
+  function format(x,n=2){
+    if(!Number.isFinite(x))return '—';
+    if(!decimals.has(n))decimals.set(n,new Intl.NumberFormat('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n}));
+    return decimals.get(n).format(x);
+  }
+  function compact(x){
+    if(!Number.isFinite(x))return '—';
+    return x>=1e12?format(x/1e12)+'万亿':x>=1e8?format(x/1e8)+'亿':x>=1e4?format(x/1e4)+'万':format(x,0);
+  }
+  function value(v,key,market){
+    if(!Number.isFinite(v))return '—';
+    if(['amount','volume','market_cap'].includes(key))return compact(v);
+    if(key==='change_pct')return (v>0?'+':'')+format(v)+'%';
+    if(key==='turnover_rate')return format(v)+'%';
+    return format(v,market==='HK'&&Math.round(v*1000)%10?3:2);
+  }
+  // The preview is a single, ranked page. It carries whole-market breadth
+  // and is never filtered as though it were the entire exchange.
+  function previewFor(packet,mk,scope,day,{sort,direction,query,page}){
+    const view=packet?.views?.[scope];
+    if(!view||packet.market!==mk||day&&packet.day!==day||page||norm(query)||sort!=='amount'||direction!==-1)return null;
+    const {rows,total,counts}=view;
+    if(!Number.isSafeInteger(total)||total<1||!Array.isArray(rows)||rows.length!==Math.min(size,total)
+        ||!Array.isArray(counts)||counts.length!==4||counts.some(n=>!Number.isSafeInteger(n)||n<0)
+        ||counts.reduce((a,b)=>a+b,0)>total||!packet.as_of?.startsWith(packet.day+'T'))return null;
+    const seen=new Set();
+    for(const row of rows){
+      const code=row?.[0];
+      if(!(mk==='HK'?/^[0-9]{5}\.HK$/:/^[0-9]{6}\.(SH|SZ|BJ)$/).test(code)
+          ||!row[1]||seen.has(code)||scope==='internet'&&!internet.has(code))return null;
+      seen.add(code);
+    }
+    return view;
+  }
+  let board=null;
+  function create(host,environment){
+    const {expected,icon}=environment;
+    const previous=history.state?.equities||{};
+    let scope=['internet','HK','CN'].includes(previous.scope)?previous.scope:'HK';
+    let sort=previous.sort||'amount',direction=previous.direction===1?1:-1,page=previous.page||0;
+    let job=0,timer,query=previous.query||'',directory,reading=false,failed=false,visible=[],visibleDay,focusKey,explicitSort=!!previous.explicitSort;
+    const quotes={},previews={},panel=el('section','panel stock-panel'),bar=el('header','stock-top'),
+      name=el('div','stock-heading'),title=el('h2','', '股票行情'),status=el('p','stock-date'),
+      controls=el('div','stock-options'),tabs=el('div','segmented stock-tabs'),label=el('label','stock-query'),
+      search=el('input'),breadth=el('div','stock-breadth'),summary=el('p','stock-results'),
+      frame=el('div','stock-frame'),table=el('table','stock-table'),head=el('thead'),body=el('tbody'),
+      pages=el('nav','stock-pages'),notice=el('div','stock-notice'),source=el('small','stock-source');
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','股票市场');
+    for(const [key,text] of [['HK','全部港股'],['internet','互联网科技'],['CN','A 股']]){
+      const b=button(text,()=>{
+        if(scope===key)return;
+        scope=key;page=0;explicitSort=false;sort='amount';direction=-1;paint();reload();
+      });
+      b.dataset.scope=key;
+      tabs.append(b);
+    }
+    status.setAttribute('role','status');
+    pages.setAttribute('aria-label','股票页码');
+    search.type='search';search.placeholder='名称、拼音首字母或代码';search.autocomplete='off';
+    search.value=query;search.id='stock-search';search.maxLength=60;search.setAttribute('aria-label','搜索股票');
+    label.append(icon('search',17),search);controls.append(tabs,label);name.append(title,status);
+    bar.append(name,controls);
+    table.append(head,body);frame.append(table);
+    panel.append(bar,breadth,summary,frame,notice,pages,source);host.replaceChildren(panel);
+    const market=()=>scope==='CN'?'CN':'HK';
+    function save(){
+      history.replaceState({...history.state,equities:{scope,sort,direction,page,query,explicitSort}},'');
+    }
+    function filter(){
+      const mk=market(),pool=directory?.[mk]||[];
+      let rows=scope==='internet'?pool.filter(r=>internet.has(r.code)):pool;
+      return norm(query)?results(rows,query,'股票',rows.length).rows:rows;
+    }
+    const columns=()=>[
+      ['name','股票'], ['price','最新价'], ['change_pct','涨跌幅'], ['amount','成交额'],
+      ['volume','成交量（股）'],['open','今开'],['high','最高'],['low','最低'],['previous_close','前收'],
+      ...(market()==='HK'?[['pe','市盈率'],['pb','市净率']]:[]),['quote_timestamp','行情时间']
+    ];
+    function headings(){
+      const tr=el('tr');
+      for(const [key,text] of columns()){
+        const th=el('th','field-'+key);th.scope='col';
+        if(key==='name'){th.textContent=text;tr.append(th);continue;}
+        const b=button(text,()=>{
+          direction=sort===key?-direction:-1;
+          sort=key;page=0;explicitSort=true;focusKey=key;paint();focusKey=null;
+        });
+        b.dataset.key=key;
+        b.append(el('span','stock-order',key===sort?(direction===1?'↑':'↓'):'↕'));
+        th.setAttribute('aria-sort',key===sort?direction===1?'ascending':'descending':'none');
+        th.append(b);tr.append(th);
+      }
+      head.replaceChildren(tr);
+    }
+    function pager(total){
+      const count=Math.ceil(total/size);
+      pages.hidden=count<=1;pages.replaceChildren();
+      if(count<=1)return;
+      function move(to){
+        const top=panel.getBoundingClientRect().top;
+        page=Math.min(count-1,Math.max(0,to));paint();
+        if(top<0)panel.scrollIntoView({block:'start',behavior:'instant'});
+        head.querySelector('button')?.focus({preventScroll:true});
+      }
+      const prev=button('上一页',()=>move(page-1));prev.disabled=!page;
+      const next=button('下一页',()=>move(page+1));next.disabled=page>=count-1;
+      pages.append(prev);let last=-1;
+      for(const index of [...new Set([0,page-1,page,page+1,count-1])].filter(i=>i>=0&&i<count)){
+        if(index>last+1)pages.append(el('span','','…'));
+        const n=button(String(index+1),()=>move(index));if(index===page)n.setAttribute('aria-current','page');
+        pages.append(n);last=index;
+      }
+      pages.append(next);
+    }
+    function stockRow(r,q,idle,day){
+      const row=el('tr'),cell=el('th','field-name'),wrap=el('div','stock-name'),
+        a=el('a'),small=el('small','',r.counter?'临时 '+r.counter:r.code);
+      const other=r.kind==='HK'&&({CNY:'人民币',USD:'美元'})[r.currency];
+      if(other)small.textContent+=' · '+other;
+      a.href=href(r);a.title=r.name+' · '+(r.counter?r.code+' · ':'')+small.textContent;
+      const txt=el('strong','',r.name);
+      a.append(txt,small);
+      const star=window.GuanlanFavorites?.button('stock',r.code,r.name,{compact:true});
+      if(star)wrap.append(star);
+      wrap.append(a);cell.scope='row';cell.append(wrap);row.append(cell);
+      for(const [key] of columns().slice(1)){
+        const v=q?.[key]??(key==='previous_close'?idle?.[1]:null);
+        const td=el('td','field-'+key);
+        if(key==='quote_timestamp'){
+          const ts=q?.quote_timestamp||idle?.[0];
+          td.textContent=ts?ts.slice(11,19):'—';
+          td.title=ts?day+' '+ts.slice(11,19):'';
+        }else if(key==='price'&&!q){
+          td.textContent=idle?'未成交':'待更新';td.classList.add('stock-missing');
+        }else{
+          td.textContent=value(v,key,market());
+          if(key==='price'||key==='change_pct'){
+            if(q?.change_pct>0)td.classList.add('up');
+            if(q?.change_pct<0)td.classList.add('down');
+          }
+          if(Number.isFinite(v)){
+            const money=['price','amount','open','high','low','previous_close'].includes(key);
+            td.title=v.toLocaleString('zh-CN',{maximumFractionDigits:4})+(money?' '+(other||(r.kind==='HK'?'港元':'元')):'');
+          }
+        }
+        row.append(td);
+      }
+      return row;
+    }
+    function paint(){
+      if(!host.isConnected)return;
+      const mk=market(),day=expected(mk),latest=quotes[mk];
+      const preview=(!directory||!latest||day&&day!==latest.day)
+        ?previewFor(previews[mk],mk,scope,day,{sort,direction,page,query}):null;
+      const feed=preview?previews[mk]:latest,usable=!!feed&&(!day||day===feed.day);
+      const unit=mk==='HK'?'港元，其他币种另标':'元',period=usable?feed.day:day;
+      title.textContent=scope==='internet'?'港股互联网科技':mk==='HK'?'港股行情':'A 股行情';
+      for(const b of tabs.children){
+        const active=b.dataset.scope===scope;
+        b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
+      }
+      status.textContent=[period,usable&&feed.as_of?'最新报价 '+feed.as_of.slice(11,19):failed?'行情读取失败':'行情更新中…',
+        '价格和成交额单位为'+unit].filter(Boolean).join(' · ');
+      notice.hidden=true;notice.replaceChildren();
+      if(failed||!directory&&!preview){
+        notice.hidden=false;
+        notice.textContent=failed?(usable?'本轮未能刷新，保留上次同日读数。':'目录或行情尚未载入。'):'正在载入股票目录…';
+        if(failed)notice.append(button('重新读取',()=>reload(true),'outline-button'));
+      }
+      const sourceTag=mk==='HK'?(feed?.confirmed?.length?
+        '腾讯行情 · 港交所已核对 '+feed.confirmed.length.toLocaleString('zh-CN')+' 只收盘价和成交量。':
+        '腾讯行情 · 各股报价时间见表内。'):'沪深北交易行情 · 按各股实际报价时间展示。';
+      source.textContent=scope==='internet'?'选取网站关注的港股互联网与科技公司。'+sourceTag:sourceTag;
+      const focus=focusKey||head.querySelector(':focus')?.dataset.key;
+      if(!head.childNodes.length||head.dataset.mode!==mk+sort+direction){
+        headings();head.dataset.mode=mk+sort+direction;
+        if(focus)head.querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
+      }
+      if(!preview&&!directory){
+        body.replaceChildren();pager(0);summary.textContent='';breadth.hidden=true;
+        visible=[];visibleDay=period;
+        return; // Keep the user's page number until we know how many pages there are.
+      }
+      const selected=preview?preview.rows.map(row=>item(mk,row)):filter().slice();
+      const total=preview?preview.total:selected.length;
+      const positions=usable?Object.fromEntries(feed.fields.map((v,i)=>[v,i])):{};
+      const get=r=>usable&&feed.items[r.code],idle=r=>usable&&feed.no_trades?.[r.code];
+      const raw=(r,key)=>get(r)?.[positions[key]];
+      let [up,flat,down,untraded]=preview?.counts||[0,0,0,0];
+      if(!preview)for(const r of selected){
+        const pct=raw(r,'change_pct');
+        if(Number.isFinite(pct)){if(pct>0)up++;else if(pct<0)down++;else flat++;}
+        if(idle(r))untraded++;
+      }
+      breadth.replaceChildren();
+      for(const [caption,count,cls] of [['上涨',up,'up'],['平盘',flat,'flat'],['下跌',down,'down']]){
+        const box=el('div','stock-stat '+cls);box.append(caption,el('b','',count.toLocaleString('zh-CN')));breadth.append(box);
+      }
+      const scanned=up+down+flat,missing=total-scanned-untraded;
+      breadth.hidden=!scanned;
+      if(scanned){
+        const gauge=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        gauge.setAttribute('viewBox','0 0 '+scanned+' 5');gauge.setAttribute('preserveAspectRatio','none');
+        gauge.setAttribute('aria-hidden','true');let x=0;
+        for(const [n,c] of [[up,'up'],[flat,'flat'],[down,'down']]){
+          const rect=document.createElementNS(gauge.namespaceURI,'rect');
+          rect.setAttribute('x',x);rect.setAttribute('width',n);rect.setAttribute('height',5);
+          rect.setAttribute('class',c);gauge.append(rect);x+=n;
+        }
+        breadth.append(gauge);
+      }
+      summary.textContent=['共 '+total.toLocaleString('zh-CN')+' 只',untraded?'未成交 '+untraded+' 只':'',
+        missing?'涨跌待更新 '+missing+' 只':''].filter(Boolean).join(' · ');
+      if(!selected.length&&directory){
+        notice.hidden=false;
+        notice.textContent='当前范围没有匹配的股票。';
+        if(norm(query))for(const next of ['HK','CN'].filter(x=>x!==scope)){
+          const count=results(directory[next],query,'股票',1).total;
+          if(count)notice.append(button('查看'+types[next]+' '+count+' 项',()=>tabs.querySelector('[data-scope="'+next+'"]').click(),'outline-button'));
+        }
+      }
+      const compare=(a,b)=>{
+        const x=raw(a,sort),y=raw(b,sort);
+        if(x==null||y==null)return (x==null)-(y==null);
+        if(mk==='HK'&&a.currency!==b.currency&&['price','amount','open','high','low','previous_close'].includes(sort)){
+          const rank={HKD:0,CNY:1,USD:2};
+          return (rank[a.currency]||0)-(rank[b.currency]||0);
+        }
+        return x===y?0:(x>y?1:-1)*direction;
+      };
+      // Preserve the exact name, code or initials above weaker search matches.
+      if(!norm(query)||explicitSort)selected.sort(compare);
+      else {
+        const probe=prepare(query);
+        const ranked=new Map(selected.map(r=>[r,score(r,probe)]));
+        selected.sort((a,b)=>ranked.get(a)-ranked.get(b)||compare(a,b));
+      }
+      page=Math.min(Math.max(0,page),Math.max(0,Math.ceil(total/size)-1));
+      visible=selected.slice(page*size,(page+1)*size);visibleDay=period;
+      const focusPath=body.querySelector('a:focus')?.getAttribute('href');
+      const fragment=document.createDocumentFragment();
+      for(const r of visible){
+        const row=get(r);
+        const q=row?Object.fromEntries(feed.fields.map((k,i)=>[k,row[i]])):null;
+        fragment.append(stockRow(r,q,idle(r),period));
+      }
+      body.replaceChildren(fragment);
+      if(focusPath)Array.from(body.querySelectorAll('a')).find(a=>a.getAttribute('href')===focusPath)?.focus({preventScroll:true});
+      pager(total);save();
+    }
+    async function reload(force=false){
+      clearTimeout(timer);
+      if(document.hidden||!host.isConnected)return;
+      const n=++job,mk=market();
+      failed=false;
+      if(!quotes[mk]&&page===0&&!norm(query)&&sort==='amount'&&direction===-1){
+        load(mk.toLowerCase()+'-first',18000).then(packet=>{
+          if(n!==job||market()!==mk||!host.isConnected||directory&&quotes[mk])return;
+          previews[mk]=packet;
+          if(!reading)paint();
+        }).catch(()=>{}); // The full directory remains available without a preview.
+      }
+      const getRows=load('catalog').then(d=>{
+        if(n!==job)return;
+        directory=d;
+        if(!reading&&(norm(query)||page>0||sort!=='amount'||direction!==-1))paint();
+      });
+      const getFeed=load(mk.toLowerCase(),force?0:24000).then(d=>{
+        if(!quotes[mk]||d.day>quotes[mk].day||d.day===quotes[mk].day&&(d.as_of||'')>=(quotes[mk].as_of||''))quotes[mk]=d;
+      });
+      const results=await Promise.allSettled([getRows,getFeed]);
+      if(job!==n||!host.isConnected)return;
+      failed=results.some(r=>r.status==='rejected');
+      if(!reading)paint();
+      timer=setTimeout(()=>reload(),30000);
+    }
+    function update(){
+      if(reading)return;
+      query=search.value;page=0;explicitSort=false;paint();
+    }
+    search.addEventListener('compositionstart',()=>reading=true);
+    search.addEventListener('compositionend',()=>{reading=false;update();});
+    search.addEventListener('input',e=>{if(!e.isComposing)update();});
+    const visibility=()=>{if(!document.hidden)reload();else clearTimeout(timer);};
+    const stars=()=>{if(!reading)paint();};
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('guanlan:workspace',stars);
+    window.addEventListener('guanlan:favorites',stars);
+    function stop(){
+      job++;clearTimeout(timer);document.removeEventListener('visibilitychange',visibility);
+      window.removeEventListener('guanlan:workspace',stars);window.removeEventListener('guanlan:favorites',stars);
+    }
+    paint();reload();
+    return {host,stop,reload,context:()=>({page:'stocks',section:scope,day:visibleDay,subjects:visible.map(r=>({type:'stock',code:r.code}))})};
+  }
+  function mount(host,environment){
+    if(board?.host===host)return;
+    board?.stop();board=host?create(host,environment):null;
+  }
+  // Reuse the site's instrument matching without starting a quote board
+  // or opening a search result in a new page.
+  async function lookup(query,limit=12) {
+    const parts=await Promise.allSettled(['catalog','search'].map(name=>load(name)));
+    const available=Object.assign({},...parts.map(p=>p.value));
+    if(!available.index&&!available.HK)throw Error('directory');
+    const rows=['index','HK','CN','listed','otc','sector'].flatMap(k=>available[k]||[]);
+    const found=results(rows,query,'全部',limit);
+    return {...found,partial:parts.some(p=>p.status==='rejected')};
+  }
+  // The dedicated index route reads only the index slice, and reuses the same
+  // aliases, number boundaries and ranking as the global search.
+  async function indices(force=false) {
+    const rows=(await load('search',force?0:1800000)).index;
+    return query=>query?results(rows,query,'指数',rows.length).rows:rows;
+  }
+  window.GuanlanDirectory={bind,mount,lookup,indices,refresh:()=>board?.reload(true),context:()=>board?.context()};
+})();

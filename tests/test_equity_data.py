@@ -14,7 +14,7 @@ from pipeline.equity_data import (
 )
 
 NOW = datetime.fromisoformat("2026-11-16T19:00:00+08:00")
-SECRET = "synthetic-equity-test-token-never-persist"
+SECRET = "ac" * 28
 
 
 def row(code="600000.SH", day="20261116"):
@@ -44,7 +44,7 @@ class Response:
     status = 200
     headers = {}
 
-    def __init__(self, value, url="http://tus.sxdata.top/tu_share/"):
+    def __init__(self, value, url="http://1.15.232.63:8030/"):
         self.body = json.dumps(value).encode()
         self.url = url
 
@@ -139,28 +139,31 @@ class EquityDataTests(unittest.TestCase):
         self.assertEqual(failure.exception.retry_seconds, 86400)
 
     def test_transport_uses_whole_day_fixed_endpoint_and_budget(self):
-        client = DailyClient(SECRET, max_requests=1, now=NOW)
+        with patch.dict("os.environ", {"PRIMARY_DATA_TOKEN": SECRET}):
+            client = DailyClient(SECRET, max_requests=1, now=NOW)
         with patch.object(client.opener, "open", return_value=Response(payload([row()]))) as mocked:
             client.request("2026-11-16")
             request = mocked.call_args.args[0]
             sent = json.loads(request.data)
-            self.assertEqual(request.full_url, "http://tus.sxdata.top/tu_share/")
+            self.assertEqual(request.full_url, "http://1.15.232.63:8030/")
             self.assertEqual(sent["params"], {"trade_date": "20261116", "limit": 6000})
             self.assertEqual(sent["api_name"], "daily")
+            self.assertEqual(sent["token"], SECRET)
             with self.assertRaises(_Failure) as failure:
                 client.request("2026-11-13")
             self.assertEqual(str(failure.exception), "budget_exhausted")
             self.assertEqual(mocked.call_count, 1)
 
     def test_redirect_body_not_accepted(self):
-        client = DailyClient(SECRET, now=NOW)
+        with patch.dict("os.environ", {"PRIMARY_DATA_TOKEN": SECRET}):
+            client = DailyClient(SECRET, now=NOW)
         with patch.object(client.opener, "open", return_value=Response(payload([row()]), "https://elsewhere.invalid/")):
             with self.assertRaises(_Failure) as failure:
                 client.request("2026-11-16")
             self.assertEqual(str(failure.exception), "redirect_blocked")
 
     def test_resumes_missing_days_only_and_loads_sorted_bars(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"STOCK_API_TOKEN": SECRET}):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"PRIMARY_DATA_TOKEN": SECRET}):
             def request(_client, day):
                 _client.count += 1
                 return _parse_payload(payload([row(day=day.replace("-", ""))]), day)
@@ -189,7 +192,7 @@ class EquityDataTests(unittest.TestCase):
             mocked.assert_not_called()
 
     def test_failure_checkpoint_applies_cooldown_without_retry_storm(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"STOCK_API_TOKEN": SECRET}):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"PRIMARY_DATA_TOKEN": SECRET}):
             with patch.object(DailyClient, "request", side_effect=_Failure("rate_limited", 3600)) as mocked:
                 first = collect_equity_history(dashboard(), {}, NOW, output_dir=temporary)
                 second = collect_equity_history(dashboard(), {}, NOW, output_dir=temporary)
@@ -209,7 +212,7 @@ class EquityDataTests(unittest.TestCase):
             client.count += 1
             attempts.append(day)
             raise _Failure('provider_error', 300, provider_code=-1, provider_reason='provider_error')
-        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'STOCK_API_TOKEN': SECRET}), \
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'PRIMARY_DATA_TOKEN': SECRET}), \
              patch.object(DailyClient, 'request', request), patch('pipeline.equity_data.time.sleep') as sleep:
             result = collect_equity_history(dashboard(), {}, NOW, max_requests=10, output_dir=temporary)
         self.assertEqual(len(attempts), 2)
@@ -233,7 +236,7 @@ class EquityDataTests(unittest.TestCase):
             client.count += 1
             raise _Failure("transport_error", 60)
 
-        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {"STOCK_API_TOKEN": SECRET}), \
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {"PRIMARY_DATA_TOKEN": SECRET}), \
              patch.object(DailyClient, "request", request), \
              patch("pipeline.equity_data.time.sleep", side_effect=lambda seconds: events.append(seconds)), \
              patch("pipeline.equity_data._atomic_json", side_effect=lambda *args: events.append("checkpoint")):
@@ -241,7 +244,7 @@ class EquityDataTests(unittest.TestCase):
         self.assertEqual(events, ["lock", "request", "unlock", 60, "lock", "request", "unlock", "checkpoint"])
 
     def test_explicit_permission_error_never_retries(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'STOCK_API_TOKEN': SECRET}), \
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'PRIMARY_DATA_TOKEN': SECRET}), \
              patch.object(DailyClient, 'request', side_effect=_Failure('api_denied', 86400, provider_code=403, provider_reason='authorization_denied')) as mocked, \
              patch('pipeline.equity_data.time.sleep') as sleep:
             result = collect_equity_history(dashboard(), {}, NOW, output_dir=temporary)

@@ -1,0 +1,26 @@
+[Unit]
+Description=Keep two live Eastmoney SH/SZ cash observations for the order-flow writer
+After=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+RuntimeDirectory=ashare-order-push
+RuntimeDirectoryMode=0700
+StateDirectory=ashare-radar-preview/relay/order-minutes
+StateDirectoryMode=0700
+UMask=0077
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/order_push.py
+RuntimeMaxSec=125min
+TimeoutStopSec=8s
+MemoryMax=100M
+Nice=10
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/etc/ashare-radar-preview

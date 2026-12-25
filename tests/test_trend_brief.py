@@ -4,10 +4,16 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/tencent-preview"))
 
-from trend_brief import market_inputs, validate
+from trend_brief import ModelFailure, market_inputs, retry_delay, validate
 
 
 class TrendBriefEvidenceTests(unittest.TestCase):
+    def test_no_second_half_hour_pause_after_short_shared_limit(self):
+        self.assertEqual(retry_delay(ModelFailure("shared_model_cooldown", 18)), 60)
+        self.assertEqual(retry_delay(ModelFailure("http_429_plan_or_quota", 300)), 300)
+        self.assertEqual(retry_delay(ModelFailure("http_429", 5400, origin="provider")), 5400)
+        self.assertEqual(retry_delay(ModelFailure("invalid_json", 86400)), 3600)
+
     def test_post_close_publication_remains_background(self):
         board = {"id": "s", "name": "板块名称", "group": "sw", "leaders": [], "as_of": "2026-11-19",
                  "windows": {"10": {"state": 2, "score": 2.0, "start_date": "2026-11-05", "return_pct": 5.0}}}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Schedule fund valuation nav
+
+[Timer]
+Unit=ashare-fund-valuation-input@nav.service
+OnCalendar=*-*-* 20:19:31 Asia/Shanghai
+OnCalendar=*-*-* 22:37:31 Asia/Shanghai
+OnCalendar=*-*-* 07:53:31 Asia/Shanghai
+AccuracySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

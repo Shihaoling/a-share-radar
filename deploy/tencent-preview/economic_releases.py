@@ -5,6 +5,7 @@ from contextlib import closing
 from csv import DictReader
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from fractions import Fraction
 from html.parser import HTMLParser
 from io import StringIO
 import json
@@ -21,7 +22,12 @@ from trend_brief import timestamp
 
 NBS_RELEASES = "https://www.stats.gov.cn/sj/zxfb/"
 ALFRED = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
-HOSTS = {"www.stats.gov.cn", "www.bea.gov", "www.bls.gov", "blsmon1.bls.gov", "alfred.stlouisfed.org"}
+FED = "https://www.federalreserve.gov"
+FOMC_CALENDAR = FED + "/monetarypolicy/fomccalendars.htm"
+FOMC_INDICATOR = "us_fed_rate"
+FOMC_NUMBER = r"(?:\d+(?:[ -]\d+)?/\d+|\d+(?:\.\d+)?)"
+HOSTS = {"www.stats.gov.cn", "www.bea.gov", "www.bls.gov", "blsmon1.bls.gov",
+         "alfred.stlouisfed.org", "www.federalreserve.gov"}
 MONTHS = ["January", "February", "March", "April", "May", "June",
           "July", "August", "September", "October", "November", "December"]
 NUMBER = r"[−+-]?\d[\d,]*(?:\.\d+)?"
@@ -55,6 +61,7 @@ NEWS_TERMS = {
     "us_pce": (r"核心PCE|PCE物价|PCE.{0,8}价格|个人消费支出|美国.{0,8}通胀", r"美联储|美国CPI|美国消费|布伦特"),
     "us_jobs": (r"非农|美国.{0,8}(失业率|就业)|ADP", r"美联储|初请失业金|美国.{0,8}(工资|裁员)"),
     "us_cpi": (r"美国.{0,8}(CPI|通胀|消费者价格)|美国核心CPI", r"美联储|美国PCE|美国.{0,8}房租|布伦特|原油"),
+    FOMC_INDICATOR: (r"美联储|FOMC|联邦基金利率", r"利率决议|美国.{0,8}(通胀|就业|国债)|美国CPI|美国PCE"),
 }
 
 
@@ -117,6 +124,40 @@ def point(label, number, unit="%"):
     return {"label": label, "value": float(number.replace(",", "").replace("−", "-")), "unit": unit}
 
 
+def fomc_statement_url(at):
+    decision = at.astimezone(EASTERN)
+    return f"{FED}/newsevents/pressreleases/monetary{decision:%Y%m%d}a.htm"
+
+
+def fomc_number(raw):
+    mixed = re.fullmatch(r"(\d+)[ -](\d+/\d+)", raw)
+    return Fraction(mixed[1]) + Fraction(mixed[2]) if mixed else Fraction(raw)
+
+
+def fomc_points(text):
+    match = re.search(r"the Committee decided to (raise|lower|maintain|keep) the target range for the federal funds rate "
+                      rf"(?:by ({FOMC_NUMBER}) percentage points? )?(?:to|at|of) ({FOMC_NUMBER}) to ({FOMC_NUMBER}) percent",
+                      text, re.I)
+    if not match:
+        return []
+    change, size, lower, upper = match.groups()
+    try:
+        lower, upper = fomc_number(lower), fomc_number(upper)
+        if lower >= upper:
+            return []
+        points = [point("目标区间下限", str(float(lower))), point("目标区间上限", str(float(upper)))]
+        if change.lower() in {"maintain", "keep"}:
+            points.append(point("本次调整", "0", "基点"))
+        elif size is not None:
+            change_bp = 100 * fomc_number(size)
+            if change.lower() == "lower":
+                change_bp = -change_bp
+            points.append(point("本次调整", str(float(change_bp)), "基点"))
+        return points
+    except (ValueError, ZeroDivisionError):
+        return []
+
+
 def cn_change(label, text, pattern):
     match = re.search(pattern + CN_CHANGE, text)
     if not match:
@@ -170,6 +211,8 @@ def chinese_points(code, period, text):
 
 
 def english_points(code, period, text):
+    if code == FOMC_INDICATOR:
+        return fomc_points(text)
     if code == "us_gdp":
         match = re.search(rf"Real gross domestic product \(GDP\) (increased|decreased) at an annual rate of ({NUMBER}) percent", text, re.I)
         if match:
@@ -335,7 +378,10 @@ def collect_release_levels(events):
         if not data:
             continue
         code = row["indicator"]
-        if code in US_LEVEL_SERIES:
+        if code == FOMC_INDICATOR:
+            row["release_levels"] = [{**item, "basis": "美联储公布的政策利率目标区间", "source_url": data["source_url"]}
+                                     for item in data["metrics"] if item["label"] in {"目标区间下限", "目标区间上限"}]
+        elif code in US_LEVEL_SERIES:
             if len(row.get("release_levels",[])) < len(US_LEVEL_SERIES[code]):
                 us_rows.append(row)
         elif code in prices:
@@ -376,6 +422,8 @@ def collect_one(row, nbs_urls, fallback):
         token = "cpi" if code == "us_cpi" else "empsit"
         date = timestamp(row["at"]).strftime("%m%d%Y")
         url = f"https://www.bls.gov/news.release/archives/{token}_{date}.htm"
+    elif code == FOMC_INDICATOR:
+        url = fomc_statement_url(timestamp(row["at"]))
     if url:
         try:
             page = fetch_release(url)

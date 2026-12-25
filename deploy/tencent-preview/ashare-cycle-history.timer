@@ -1,0 +1,12 @@
+[Unit]
+Description=Run a single bounded cycle history worker outside live quotes
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 00..08,16..23:*:03 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 12:05..49:03 Asia/Shanghai
+OnCalendar=Sat,Sun *-*-* *:*:03 Asia/Shanghai
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -13,12 +13,17 @@
     @media(max-width:500px){main{padding:24px 14px}.top{flex-direction:column;gap:16px}h1{font-size:24px}.actions{justify-content:flex-start}.status-head{flex-direction:column;gap:17px}.heartbeat{text-align:left;white-space:normal}.status-title{font-size:18px}.metrics{gap:10px}.metric{padding:15px;min-height:110px}.metric-value{font-size:18px}.metric-value.textual{font-size:14px}.chart-toolbar{flex-direction:column;gap:12px}.select{width:100%;max-width:none}.chart-wrap{height:220px;padding-inline:8px}.panel-head{padding-inline:17px}.chart-foot{padding-inline:17px}th,td{padding-inline:15px}.footer{display:block}.footer>span{display:block}.status{padding:20px}.progress-line{font-size:9px}}
     @media(prefers-reduced-motion:reduce){*{transition:none!important}}
   </style>
-  <link rel="stylesheet" href="./research-assistant.css?v=source-cards-20261124">
-  <script defer src="./research-assistant.js?v=source-cards-20261124" data-assistant-page="training-monitor"></script>
+  <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
+  <script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
+  <link rel="stylesheet" href="./research-assistant.css?v=9501f62aca151b8f">
+  <script defer src="./research-assistant.js?v=99da52afd9ef912d" data-assistant-page="training-monitor"></script>
+  <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
+  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
 </head>
 <body>
   <main>
     <header class="top">
+      <a href="/#overview" data-go-back aria-label="返回上一页">返回</a>
       <div><div class="eyebrow">GUANLAN · LOCAL RESEARCH</div><h1>本机训练监视器</h1><p class="intro">观察真实训练、验证与调优进度。完成本机评估后，再处理云端发布。</p></div>
       <div class="actions"><span class="badge">本机模式 · 本页不上传</span><button id="refresh" class="button" type="button">立即刷新</button></div>
     </header>
@@ -39,7 +44,7 @@
       <article class="panel"><div class="panel-head"><div><h3 class="panel-title">验证集 MAE</h3><div class="panel-subtitle">单位：百分点 · 较低代表该验证集误差较小</div></div><div id="validation-value" class="chart-current">—<small>最近记录</small></div></div><div id="validation-chart" class="chart-wrap"><div class="chart-empty">等待首个有效验证轮次</div></div><div id="validation-foot" class="chart-foot">暂无验证记录。</div></article>
     </section>
     <div class="bottom-grid">
-      <section class="panel" aria-labelledby="candidate-title"><div class="panel-head"><div><h2 id="candidate-title" class="panel-title">候选模型比较</h2><div class="panel-subtitle">按已记录验证 MAE 排序，缺少成绩的候选置后</div></div><span id="candidate-count" class="panel-subtitle">等待候选报告</span></div><div class="table-wrap"><table><thead><tr><th>排名</th><th>候选</th><th class="numeric">验证 MAE（百分点）</th></tr></thead><tbody id="candidates"></tbody></table><div id="candidate-empty" class="table-empty">验证完成后显示实际候选结果。</div></div></section>
+      <section class="panel" aria-labelledby="candidate-title"><div class="panel-head"><div><h2 id="candidate-title" class="panel-title">候选模型比较</h2><div class="panel-subtitle">按已记录验证 MAE 排序，缺少成绩的候选置后</div></div><span id="candidate-count" class="panel-subtitle">等待候选报告</span></div><div class="table-wrap" data-list-scroll tabindex="0" aria-label="候选模型比较"><table><thead><tr><th>排名</th><th>候选</th><th class="numeric">验证 MAE（百分点）</th></tr></thead><tbody id="candidates"></tbody></table><div id="candidate-empty" class="table-empty">验证完成后显示实际候选结果。</div></div></section>
       <section class="panel" aria-labelledby="resource-title"><div class="panel-head"><div><h2 id="resource-title" class="panel-title">设备、速度与内存</h2><div class="panel-subtitle">仅展示训练程序上报值</div></div></div><div class="resource-body">
         <div class="resource-row"><span>当前轮吞吐</span><strong id="throughput">—</strong></div>
         <div class="resource-row"><span>运行设备</span><strong id="device">—</strong></div>

@@ -1,0 +1,22 @@
+[Unit]
+Description=Publish official ChinaBond government bond yields
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0022
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/china_bond_yields.py
+TimeoutStartSec=90s
+Nice=19
+CPUWeight=10
+IOWeight=10
+MemoryMax=160M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/quote-output
+ProtectHome=yes
+PrivateTmp=yes

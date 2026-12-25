@@ -4,6 +4,7 @@ After=network-online.target ashare-asset-research.service
 
 [Service]
 Type=oneshot
+ExecCondition=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/schedule_control.py check %n
 User=ubuntu
 Group=ubuntu
 Nice=15
@@ -13,7 +14,6 @@ WorkingDirectory=/opt/ashare-radar-preview/runtime
 Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
-LoadCredential=sxdata-token:/etc/ashare-radar-preview/sxdata-token
 ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/market_gap_recovery.py %i
 TimeoutStartSec=600
 MemoryMax=220M

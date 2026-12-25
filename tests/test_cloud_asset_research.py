@@ -1,5 +1,6 @@
 import gzip
 import json
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 import sys
@@ -52,6 +53,27 @@ class ResearchIntegrationTests(unittest.TestCase):
         later=datetime.fromisoformat('2026-11-19T11:35:00+08:00')
         self.assertEqual(watched_stocks(path,later),{})
 
+    def test_partial_close_corrections_do_not_inherit_incompatible_previous_changes(self):
+        code,day='885100.TI','2026-11-18'
+        with closing(self.store.db()) as db,db:
+            def update(close,**fields):
+                self.store.put_bars(db,'sector',code,[dict(date=day,close=close,**fields)],'ths_daily')
+                bar=self.store.history(db,'sector',code,day)[-1]
+                return bar,self.store.quote_fields({},bar)
+            update(101,pre_close=100,pct_chg=1)
+            same,_=update(101.0)
+            self.assertEqual((same['pre_close'],same['pct_chg']),(100,1))
+            changed,quote=update(95)
+            self.assertEqual((changed['pre_close'],quote['price'],quote['change_pct']),(None,95,None))
+            _,quote=update(95,pre_close=100,pct_chg=-5)
+            self.assertEqual((quote['price'],quote['change_pct']),(95,-5))
+            changed,quote=update(95,pre_close=90)
+            self.assertIsNone(changed['pct_chg'])
+            self.assertAlmostEqual(quote['change_pct'],100*(95/90-1))
+            changed,quote=update(95,pct_chg=-1)
+            self.assertIsNone(changed['pre_close'])
+            self.assertEqual(quote['change_pct'],-1)
+
     def test_one_broken_publication_does_not_block_other_series(self):
         member=self.store.out/'sector-members/000685.SH.json'
         self.save(member,{'members':[None]})
@@ -78,9 +100,111 @@ class ResearchIntegrationTests(unittest.TestCase):
         self.store.sync_prices()
         packet=self.store.instrument('stock','000001.SZ',NOW)
         self.assertEqual((packet['quote_basis'],packet['quote_at'],packet['price']),('close','2026-11-17',11))
-        with self.store.db() as db:
+        with closing(self.store.db()) as db, db:
             self.assertEqual(db.execute('SELECT complete FROM coverage').fetchone()[0],0)
             self.assertEqual(db.execute("SELECT count(*) FROM bars WHERE kind='stock'").fetchone()[0],1)
+
+    def test_website_does_not_wait_for_write_lock_and_retries_demand(self):
+        import time
+        self.save(self.store.out/'stock-quotes.json', {'stocks':[self.q]})
+        path = self.store.private/'live-watch.json'
+        with closing(self.store.db()) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            start = time.monotonic()
+            packet = self.store.instrument('stock','000001.SZ', NOW)
+            self.assertLess(time.monotonic()-start, 1.5)
+            self.assertFalse(path.exists())
+            self.assertEqual(packet["price"], 12)
+            self.assertIn(("stock", "000001.SZ"), self.store.pending_views)
+            writer.rollback()
+        self.store.flush_watches()
+        self.assertFalse(self.store.pending_views)
+        self.assertIn('000001.SZ', watched_stocks(path,NOW))
+
+    def test_retry_after_reading_an_existing_quote_uses_named_rows(self):
+        from datetime import timedelta
+        self.save(self.store.out/'stock-quotes.json',{'stocks':[self.q]})
+        self.store.instrument('stock','000001.SZ',NOW)
+        later=NOW+timedelta(seconds=61)
+        self.store.defer_watch('stock','000001.SZ',later)
+        self.store.flush_watches()
+        self.assertFalse(self.store.pending_views)
+        with closing(self.store.db()) as db:
+            self.assertEqual(db.execute("SELECT stamp FROM watched WHERE kind='stock' AND code='000001.SZ'").fetchone()[0],
+                             later.timestamp())
+            self.assertEqual(self.store.observed(db,'stock','000001.SZ')['price'],12)
+
+    def test_capture_health_is_private_and_failures_do_not_stop_independent_tasks(self):
+        from asset_research import CaptureCycle
+        from datetime import timedelta
+        from unittest.mock import patch
+        cycle=CaptureCycle(self.store)
+        health=self.store.private/"capture-health.json"
+        with patch.object(self.store.intraday,"capture",side_effect=TypeError("private content")), \
+             patch.object(self.store,'capture_members') as boards, \
+             patch.object(self.store,'flush_watches',side_effect=ValueError("stock ID")), \
+             patch.object(self.store.intraday,"expire") as expire:
+            cycle.tick(NOW)
+            cycle.tick(NOW+timedelta(seconds=4))
+            self.assertEqual(boards.call_count,2)
+            self.assertEqual(expire.call_count,2)
+            payload=json.loads(health.read_text())
+            self.assertEqual(payload["errors"],{"intraday":"TypeError","watches":"ValueError"})
+            self.assertEqual(payload["last_ok"]["boards"],NOW.timestamp())
+            self.assertNotIn("private content",health.read_text())
+            self.assertNotIn("stock ID",health.read_text())
+            self.assertFalse((self.store.out/health.name).exists())
+        cycle.tick(NOW+timedelta(seconds=8))
+        after=json.loads(health.read_text())
+        self.assertEqual(after["errors"],{})
+        self.assertEqual(after["last_ok"]["intraday"],NOW.timestamp()+8)
+        self.assertEqual(after["failures"]["watches"],2)
+
+    def test_chart_preferences_admit_only_published_fund_shares(self):
+        from datetime import timedelta
+        import cycle_collect as worker
+        self.save(self.root/'request-usage/market-fund-dates.json',{
+            "schema":1, "dates":{"000198.OF":["2013-01-01",""],
+               "511990.SH":["2013-01-01","2013-01-03"],
+               "159000.SZ":["2027-01-01","2027-01-01"]}})
+        for code in ("000198.OF","511990.SH","600000.SH","159000.SZ","000198.SH","../511990.SH"):
+            self.store.note_fund_series(code,NOW)
+        self.assertEqual(set(self.store.pending_views),{("fund","000198.OF"),("fund","511990.SH")})
+        self.assertFalse(worker.viewed_funds(NOW,self.store.private))
+        self.store.flush_watches()
+        self.assertEqual(worker.viewed_funds(NOW,self.store.private),[
+            ("fund_nav","000198.OF"),("fund_daily","511990.SH"),("fund_nav","511990.SH")])
+        self.assertFalse(worker.viewed_funds(NOW+timedelta(hours=25),self.store.private))
+        self.store.note_fund_series("000198.OF",NOW+timedelta(seconds=60))
+        self.assertFalse(self.store.pending_views)
+        self.assertFalse((self.store.private/"live-watch.json").exists())
+        later=NOW+timedelta(hours=26)
+        self.store.note_fund_series("000198.OF",later)
+        self.store.flush_watches()
+        with closing(self.store.db()) as db:
+            rows=db.execute("SELECT code,stamp FROM watched WHERE kind='fund'").fetchall()
+            self.assertEqual([(r[0],r[1]) for r in rows],
+                [("000198.OF",later.replace(second=0).timestamp())])
+
+    def test_read_only_does_not_publish_watch_or_mutate_and_close_beats_early_tick(self):
+        day = '2026-11-19'
+        q = {**self.q, 'quote_timestamp':day+'T14:09:52+08:00'}
+        self.save(self.store.out/'stock-quotes.json', {'stocks':[q]})
+        with closing(self.store.db()) as db, db:
+            db.execute("INSERT OR REPLACE INTO bars VALUES('stock','000001.SZ',?,11.2,10,12,'sxdata_daily')", (day,))
+        now = datetime.fromisoformat('2026-11-21T11:20:00+08:00')
+        quick = self.store.instrument('stock','000001.SZ',now,quote_only=True)
+        self.assertEqual((quick['price'],quick['change_pct'],quick['quote_at']),(11.2,12,day))
+        self.assertNotIn('chart',quick)
+        packet = self.store.instrument('stock','000001.SZ',now,read_only=True)
+        self.assertEqual((packet['quote_basis'],packet['price'],packet['change_pct']), ('close',11.2,12))
+        self.assertFalse((self.store.out/'asset-research/stock/000001.SZ.json').exists())
+        with closing(self.store.db()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM watched").fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT count(*) FROM last_quotes").fetchone()[0],0)
+        self.assertFalse((self.store.private/'live-watch.json').exists())
+        live = self.store.instrument('stock','000001.SZ',now)
+        self.assertEqual((live['quote_basis'], live['price'],live['quote_at']), ('close',11.2,day))
 
     def test_reported_index_previous_close_fills_only_prior_session_and_yields_to_daily(self):
         day = '2026-11-19'
@@ -94,11 +218,11 @@ class ResearchIntegrationTests(unittest.TestCase):
         now = datetime.fromisoformat(available)
         self.store.sync_prices(now)
         def bars():
-            with self.store.db() as db:
+            with closing(self.store.db()) as db, db:
                 return [tuple(r) for r in db.execute('SELECT day,close,source FROM bars ORDER BY day')]
         self.assertEqual(bars(), [('2026-11-17',4000,'saved_daily'),
                                   ('2026-11-18',3983.7667,'sxdata_rt_idx_k.pre_close')])
-        with self.store.db() as db:
+        with closing(self.store.db()) as db, db:
             evidence = db.execute('SELECT * FROM index_close_evidence').fetchone()
             self.assertEqual(tuple(evidence), ('000300.SH','2026-11-18',3983.7667,'sxdata_rt_idx_k.pre_close',
                                                row['quote_timestamp'],available))
@@ -131,9 +255,9 @@ class ResearchIntegrationTests(unittest.TestCase):
             with self.subTest(packet=bad):
                 self.save(path, bad)
                 self.store.sync_prices(now)
-                with self.store.db() as db:
+                with closing(self.store.db()) as db, db:
                     self.assertEqual(db.execute('SELECT count(*) FROM index_close_evidence').fetchone()[0], 0)
         self.save(path, packet)
         self.store.sync_prices(now)
-        with self.store.db() as db:
+        with closing(self.store.db()) as db, db:
             self.assertEqual(tuple(db.execute('SELECT day,close FROM index_close_evidence').fetchone()), ('2026-09-30',10))

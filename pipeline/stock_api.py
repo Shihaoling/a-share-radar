@@ -28,7 +28,7 @@ from pathlib import Path
 
 from pipeline.calendar import SHANGHAI, is_trading_day, market_session, previous_trading_day, shanghai_now
 
-from .data_service import ENDPOINT, PRIMARY_ENDPOINT, token_for_api, credential_matches, primary_token, reserve_request, finish_request, failed
+from .data_service import ENDPOINT, PRIMARY_ENDPOINT, credential_matches, primary_token, reserve_request, finish_request, failed
 MAX_BYTES = 4 * 1024 * 1024
 MIN_HISTORY_BARS = 181
 ROW_PARSER_VERSION = 2
@@ -110,10 +110,6 @@ def _endpoint(cfg):
     value = cfg.get("endpoint", cfg.get("base_url", cfg.get("url", ENDPOINT)))
     if not isinstance(value, str) or value != ENDPOINT:
         raise _Failure("invalid_endpoint")
-    parsed = urllib.parse.urlsplit(value)
-    if (value != ENDPOINT or parsed.scheme != "http" or parsed.netloc != "tus.sxdata.top"
-            or parsed.path != "/tu_share/" or parsed.query or parsed.fragment):
-        raise _Failure("invalid_endpoint")
     return ENDPOINT
 
 
@@ -171,7 +167,7 @@ def _transport_kind(error, received_headers):
 
 
 @contextmanager
-def _service_errors(api, now, *, event=None, transport_retry=60, redirect_retry=3600, primary=False):
+def _service_errors(api, now, *, event=None, transport_retry=60, redirect_retry=3600, primary=True):
     response = {}
     started = time.monotonic()
     transport = None
@@ -189,7 +185,8 @@ def _service_errors(api, now, *, event=None, transport_retry=60, redirect_retry=
     except Exception:
         failure = _Failure("invalid_payload", 900)
     else:
-        finish_request(api, event, "ok", (time.monotonic()-started)*1000, response.get("http_status"))
+        finish_request(api, event, "ok", (time.monotonic()-started)*1000, response.get("http_status"),
+                       row_count=response.get("row_count"))
         return
     duration_ms = (time.monotonic()-started)*1000
     limited = failure.code == "rate_limited" or failure.provider_reason == "rate_limited"
@@ -197,7 +194,7 @@ def _service_errors(api, now, *, event=None, transport_retry=60, redirect_retry=
     outcome = ("http_429" if status == 429 else "provider_429" if limited and failure.provider_code == 429
                else "provider_rate_limited" if limited else failure.code)
     failed(api, failure.retry_seconds or 60, host=failure.host or limited,
-           code="rate_limited" if limited else failure.code, **({"primary":True} if primary else {}))
+           code="rate_limited" if limited else failure.code, primary=primary)
     finish_request(api, event, outcome, duration_ms, status, transport)
     raise failure from None
 
@@ -224,7 +221,7 @@ def _provider_reason(payload):
     return 'provider_error'
 
 
-def _rows(payload, api, *, primary=False):
+def _rows(payload, api, *, primary=False, columns=None):
     if not isinstance(payload, dict) or type(payload.get("code")) is not int:
         raise _Failure("invalid_payload")
     code = payload["code"]
@@ -239,7 +236,7 @@ def _rows(payload, api, *, primary=False):
     # The relay omits column names when this membership query has no matches.
     if (primary or api == "ths_member") and fields == [] and items == []:
         return []
-    expected = FIELDS[api].split(",")
+    expected = (FIELDS if columns is None else columns)[api].split(",")
     if (not isinstance(fields, list) or not all(isinstance(f, str) for f in fields)
             or len(fields) != len(expected) or set(fields) != set(expected)
             or not isinstance(items, list) or len(items) > 15000):
@@ -250,9 +247,16 @@ def _rows(payload, api, *, primary=False):
 
 
 class _Client:
+    request_fields = FIELDS
+
+    def decode_rows(self, payload, api, *, primary=False):
+        if self.request_fields is not FIELDS:
+            return _rows(payload, api, primary=primary, columns=self.request_fields)
+        return _rows(payload, api, primary=True) if primary else _rows(payload, api)
+
     def __init__(self, token, cfg, now):
-        if not credential_matches(token): raise _Failure("credential_mismatch",3600)
-        self._token = token
+        if token and not credential_matches(token):
+            raise _Failure("credential_mismatch", 3600)
         self._primary_token = primary_token()
         self.route = None
         self.url = _endpoint(cfg)
@@ -269,6 +273,9 @@ class _Client:
     def remaining(self):
         return self.budget - (time.monotonic() - self.started)
 
+    def reserve(self, api, options):
+        return _service_before(api, self.remaining(), self.interval, **options)
+
     def request(self, api, params):
         if self.count >= self.max_requests or self.remaining() <= 0:
             raise _Failure("budget_exhausted")
@@ -280,45 +287,28 @@ class _Client:
                 time.sleep(delay)
         if self.remaining() <= 0:
             raise _Failure("budget_exhausted")
-        self.route = None
-        if self._primary_token and api != "rt_sw_k":
-            try:
-                rows = self._send(api, params, primary=True)
-                if rows or api not in {"rt_k","rt_idx_k"}:
-                    return rows
-            except _Failure as error:
-                if error.code in ("gate_unavailable","local_rate_limit","shared_spacing","adaptive_spacing"):
-                    raise
-                if self.remaining() <= 0:
-                    raise
-                # A route-local denial, timeout or rate limit leaves the backup eligible.
-                self.count -= int(self.route == "primary")
-            else:
-                self.count -= 1
-        return self._send(api, params)
+        return self.request_primary(api, params)
 
     def request_primary(self, api, params, *, bulk=False):
+        self.route = None
         if not self._primary_token or api == "rt_sw_k":
             raise _Failure("primary_not_configured")
-        self.route = None
-        return self._send(api, params, primary=True, bulk=bulk)
-
-    def _send(self, api, params, *, primary=False, bulk=False):
-        url = PRIMARY_ENDPOINT if primary else self.url
-        credential = self._primary_token if primary else token_for_api(self._token,api)
+        if self.count >= self.max_requests or self.remaining() <= 0:
+            raise _Failure("budget_exhausted")
+        url = PRIMARY_ENDPOINT
+        credential = self._primary_token
         body = json.dumps({"api_name":api, "token":credential, "params":params,
-                           "fields":FIELDS[api]},separators=(",",":")).encode("utf-8")
+                           "fields":self.request_fields[api]},separators=(",",":")).encode("utf-8")
         headers = {"Content-Type":"application/json","Accept":"application/json",
                    "User-Agent":"A-share-radar/daily-supplement"}
-        if primary:
-            headers["Accept-Encoding"] = "gzip"
+        headers["Accept-Encoding"] = "gzip"
         request = urllib.request.Request(url, data=body, method="POST", headers=headers)
-        options = {"primary":True,"bulk":bulk} if primary else {}
-        event = _service_before(api, self.remaining(), self.interval, **options)
+        options = {"primary":True,"bulk":bulk}
+        event = self.reserve(api, options)
         self.count += 1
         self.last = time.monotonic()
-        self.route = "primary" if primary else "backup"
-        with _service_errors(api, self.now, event=event, **({"primary":True} if primary else {})) as observed:
+        self.route = "primary"
+        with _service_errors(api, self.now, event=event, primary=True) as observed:
             with self.opener.open(request, timeout=min(self.timeout,self.remaining())) as response:
                 observed["http_status"] = getattr(response,"status",200)
                 if response.geturl() != url:
@@ -329,7 +319,7 @@ class _Client:
                 length = response.headers.get("Content-Length") if response.headers else None
                 if length and (not str(length).isdigit() or int(length) > MAX_BYTES):
                     raise _Failure("response_too_large")
-                if primary and response.headers and response.headers.get("Content-Encoding") == "gzip":
+                if response.headers and response.headers.get("Content-Encoding") == "gzip":
                     with gzip.GzipFile(fileobj=response) as stream:
                         raw = stream.read(MAX_BYTES+1)
                 else:
@@ -339,7 +329,10 @@ class _Client:
                 if self.remaining() <= 0:
                     raise _Failure("budget_exhausted")
             data = json.loads(raw.decode("utf-8"),parse_constant=_reject_constant)
-            return _rows(data,api,primary=True) if primary else _rows(data,api)
+            rows = self.decode_rows(data, api, primary=True)
+            if api in {"rt_k", "rt_idx_k", "rt_etf_k"}:
+                observed["row_count"] = len(rows)
+            return rows
 
 
 def _service_before(api, remaining, min_interval=6, **route):
@@ -632,7 +625,7 @@ def _apply_basic(stocks, cache, cutoff):
 def _enrich_legacy(data, config=None, now=None):
     """Return a deep copy; at most four POSTs, no retries and no public credentials.
 
-    Only the STOCK_API_TOKEN environment variable provides credentials. Endpoint,
+    Only the primary data credential is accepted. Endpoint,
     request and runtime overrides are constrained to the built-in safety ceilings.
     Run this adapter only in the full collection path, not during quote polling.
     """
@@ -662,7 +655,7 @@ def _enrich_legacy(data, config=None, now=None):
               if isinstance(stock, dict) and _stock_code(stock.get("code") or stock.get("ts_code"))]
     state["financial_status"] = "pending_constituents" if not stocks else "vendor_ratios_only"
     state["financial_message"] = "待成分：未发现可用股票代码，跳过全市场估值请求" if not stocks else "供应商估值仅作日线补充，归母财务待补充"
-    token = os.environ.get("STOCK_API_TOKEN", "")
+    token = primary_token()
     if not token or not token.strip():
         source.update(status="pending", error_code="not_configured", message="尚未配置股票数据凭据，保留现有数据")
         return result
@@ -793,7 +786,7 @@ def _clean_text(value, token, limit=200):
         return ""
     if not isinstance(value, str):
         raise _Failure("invalid_text")
-    value = value.replace(token.strip().removeprefix("backup15000_"), "[redacted]") if token and token.strip().removeprefix("backup15000_") else value
+    value = value.replace(token.strip(), "[redacted]") if token and token.strip() else value
     return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", value)).strip()[:limit]
 
 
@@ -1220,7 +1213,7 @@ def enrich_with_stock_api(data, config=None, now=None):
               "message": "申万2021一级行业与指数行情；兼容服务上游未知"}
     states["stock_api"] = source
     result["sources"] = list(states.values())
-    token = os.environ.get("STOCK_API_TOKEN", "")
+    token = primary_token()
     if not token or not token.strip():
         source.update(error_code="not_configured", message="尚未配置股票数据凭据，保留现有数据")
         return result
@@ -1353,20 +1346,21 @@ def enrich_with_stock_api(data, config=None, now=None):
     for item in index_map.values():
         item["primary_provider"] = "stock_api"
     # A source timestamp is required even when the payload is obtained after close.
-    if is_trading_day(now.date()) is True and cfg.get("realtime_enabled",True):
+    if index_map and is_trading_day(now.date()) is True and cfg.get("realtime_enabled", True):
         realtime = state.setdefault("realtime", {})
-        for api, items in (("rt_idx_k", index_map), ("rt_sw_k", sector_map)):
-            if not items:
-                continue
-            def save_realtime(rows, api=api, items=items):
-                quotes = _realtime(rows, items, now, api, token)
-                realtime[api] = {"fetched_at": stamp, "quotes": quotes}
-                _apply_realtime(result, items, quotes, stamp)
-            attempt(api, {"ts_code": ",".join(items)}, save_realtime,
-                    ttl=_bounded(cfg.get("realtime_cache_seconds"), 60, 60, 3600))
-            cached = realtime.get(api, {})
-            if cached.get("quotes"):
-                _apply_realtime(result, items, {code: quote for code, quote in cached["quotes"].items() if quote.get("quote_date") == now.date().isoformat()}, cached.get("fetched_at", stamp))
+
+        def save_realtime(rows):
+            quotes = _realtime(rows, index_map, now, "rt_idx_k", token)
+            realtime["rt_idx_k"] = {"fetched_at": stamp, "quotes": quotes}
+            _apply_realtime(result, index_map, quotes, stamp)
+
+        attempt("rt_idx_k", {"ts_code": ",".join(index_map)}, save_realtime,
+                ttl=_bounded(cfg.get("realtime_cache_seconds"), 60, 60, 3600))
+        cached = realtime.get("rt_idx_k", {})
+        if cached.get("quotes"):
+            current = {code: quote for code, quote in cached["quotes"].items()
+                       if quote.get("quote_date") == now.date().isoformat()}
+            _apply_realtime(result, index_map, current, cached.get("fetched_at", stamp))
     if quotes_only:
         return complete()
     cutoff = now.date() if is_trading_day(now.date()) is True and now.time().replace(tzinfo=None) >= clock(15) else previous_trading_day(now.date())

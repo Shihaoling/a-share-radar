@@ -113,10 +113,10 @@ class BoardQuoteWatchTests(unittest.TestCase):
 
     def run_worker(self, relay, source_clock, receive, tick, slots=None):
         root = self.watch.members_dir
-        (root / "sxdata-token").write_text("fixture")
+        (root / "primary-data-token").write_text("ac"*28)
         with ExitStack() as stack:
             stack.enter_context(patch.dict("os.environ", {"CREDENTIALS_DIRECTORY": str(root),
-                "RADAR_EXPECTED_STOCK_KEY_SHA256": sha256(b"fixture").hexdigest()}))
+                "RADAR_EXPECTED_PRIMARY_KEY_SHA256": sha256(b"ac"*28).hexdigest()}))
             stack.enter_context(patch.multiple(relay, STATE=root, SOURCE=root / "view.json"))
             stack.enter_context(patch("market_daily.read_daily", return_value={}))
             stack.enter_context(patch("market_daily.merge_daily"))
@@ -152,7 +152,11 @@ class BoardQuoteWatchTests(unittest.TestCase):
         relay.publish(public / "stock-quotes.json", {"source": "sxdata_relay", "stocks": [quote(last, old_stamp)]})
         snapshots, calls = [], []
 
-        def receive(token, api, symbols, gap):
+        def receive(token, api, symbols, gap, *, selector=None, receipt):
+            self.assertIsNone(selector)
+            self.assertEqual(receipt["api"],api)
+            self.assertEqual(receipt["requested"],len(symbols))
+            self.assertEqual(receipt["event"],"quote_batch")
             self.assertEqual(api, "rt_k")
             self.assertEqual(list(symbols)[:2], [core, direct])
             calls.append(set(symbols))
@@ -197,7 +201,11 @@ class BoardQuoteWatchTests(unittest.TestCase):
                     relay._Failure("transport_error", 60), relay._Failure("http_error", 60, host=True)]
         calls = []
 
-        def receive(token, api, symbols, gap):
+        def receive(token, api, symbols, gap, *, selector=None, receipt):
+            self.assertIsNone(selector)
+            self.assertEqual(receipt["api"],api)
+            self.assertEqual(receipt["requested"],len(symbols))
+            self.assertEqual(receipt["event"],"quote_batch")
             if api == "rt_k":
                 calls.append((instant, tuple(symbols)))
                 if len(calls) <= len(failures):

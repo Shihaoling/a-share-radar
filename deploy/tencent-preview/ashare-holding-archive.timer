@@ -1,0 +1,12 @@
+[Unit]
+Description=Fill older fund disclosures through the shared low-priority request gate
+
+[Timer]
+OnCalendar=*-*-* 00:14:32 Asia/Shanghai
+OnCalendar=*-*-* 03:11:32 Asia/Shanghai
+OnCalendar=*-*-* 20:03:32 Asia/Shanghai
+AccuracySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

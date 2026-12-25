@@ -1,5 +1,5 @@
 [Unit]
-Description=SXData sector rankings, closing references and stock memberships
+Description=primary market data sector rankings, closing references and stock memberships
 After=network-online.target
 
 [Service]
@@ -15,7 +15,6 @@ Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
 EnvironmentFile=-/etc/ashare-radar-preview/relay-identity.env
-LoadCredential=sxdata-token:/etc/ashare-radar-preview/sxdata-token
 ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/sector_directory.py
 Restart=on-failure
 RestartSec=10

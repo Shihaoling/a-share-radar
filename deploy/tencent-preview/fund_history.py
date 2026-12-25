@@ -1,36 +1,31 @@
-"""Incremental ETF close-price history from the built-in SXData fund_daily API.
-
-One request per trading day returns the whole market snapshot; results are cached
-by date so later runs only fetch the newest session. No external data source is
-contacted and the shared request gate still applies to every call.
-"""
+"""Incremental listed-fund closing prices from fund_daily, cached by session and eligible catalog."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
-import sys
 import time
 from datetime import date, datetime, time as clock
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from pipeline.data_service import primary_token as load_token
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
-from pipeline.funds import _Client as FundClient, _Failure, _positive
+from pipeline.funds import DOCS, _Client as FundClient, _Failure, _positive
 
 STATE = Path("/var/lib/ashare-radar-preview")
 FUNDS_SNAPSHOT = STATE / "request-usage/public-funds.json"
 OUTPUT = STATE / "request-usage/public-fund-history.json"
 HISTORY_DAYS = 40
 MAX_PER_RUN = 40
-ENDPOINT = "http://tus.sxdata.top/tu_share/"
 CODE = re.compile(r"^\d{6}\.(?:SH|SZ)$")
 CFG = {"max_requests": 1, "min_interval_seconds": 3, "budget_seconds": 50, "timeout_seconds": 12}
 BACKFILL_BUDGET = 480
 MAX_RATE_RETRIES = 2
 NOTES = [
-    "历史收盘价来自本站内置 SXData/Tushare 兼容接口 fund_daily，按交易日缓存。",
+    "历史收盘价来自 fund_daily，按交易日保存。",
     "走势图只展示场内收盘价，不含净值、分红再投与货币时间价值。",
     "仅供站内数据整理，不构成投资建议。",
 ]
@@ -115,7 +110,7 @@ def build_payload(days, generated_at, status, errors=None):
         "generated_at": generated_at,
         "source": "sxdata_fund_api",
         "provider": "stock_api",
-        "endpoint": ENDPOINT,
+        "source_url": "https://tushare.pro/document/2?doc_id=127",
         "status": status,
         "days": ordered,
         "errors": list(errors or [])[:20],
@@ -123,22 +118,56 @@ def build_payload(days, generated_at, status, errors=None):
     }
 
 
-def load_token():
-    """systemd exposes the SXData key as a credential file, not an environment variable."""
-    directory = os.environ.get("CREDENTIALS_DIRECTORY")
-    if not directory:
-        return
-    try:
-        token = (Path(directory) / "sxdata-token").read_text().strip()
-    except OSError:
-        return
-    if token:
-        os.environ["STOCK_API_TOKEN"] = token
+def merge_published_closes(snapshot, now, *, output=OUTPUT):
+    """Release today's verified directory closes immediately, with no API call.
+
+    The regular history job remains authoritative. It can fill absent codes
+    and verify the date's full catalog scope on its next scheduled run.
+    """
+    local = shanghai_now(now)
+    if (local.time()<clock(15,30) or is_trading_day(local.date()) is not True
+            or not isinstance(snapshot,dict) or snapshot.get("provider")!="stock_api"):
+        return 0
+    day = local.date().isoformat()
+    stamp = local.isoformat(timespec="seconds")
+    if str(snapshot.get("generated_at",""))[:10]!=day:
+        return 0
+    current = read(output)
+    if current.get("generated_at","")>=stamp:
+        return 0
+    known = {item["date"]:item for item in current.get("days",[]) if isinstance(item,dict)
+             and isinstance(item.get("date"),str) and isinstance(item.get("close"),dict)}
+    if max(known,default="")>day:
+        return 0
+    prior = known.get(day,{}).get("close",{})
+    fresh = {}
+    for row in snapshot.get("funds",[]):
+        if (not isinstance(row,dict) or row.get("price_kind")!="daily_close"
+                or row.get("price_date")!=day or (row.get("list_date") or "")>day
+                or (row.get("data_sources") or {}).get("price")!=DOCS["fund_daily"]):
+            continue
+        code = row.get("code")
+        value = _positive(row.get("price"))
+        if value is None or not isinstance(code,str) or not CODE.fullmatch(code) or code in prior:
+            continue
+        price = round(value,6)
+        if fresh.setdefault(code,price)!=price:
+            raise ValueError("ambiguous published fund close")
+    if not fresh:
+        return 0
+    known[day] = {"date":day,"close":{**prior,**fresh}}
+    scopes = current.get("catalog_scopes",{})
+    status = "success" if day in scopes and current.get("status")=="success" else "partial"
+    packet = build_payload(known.values(),stamp,status)
+    packet["catalog_scopes"] = {r["date"]:scopes[r["date"]] for r in packet["days"] if r["date"] in scopes}
+    if day not in scopes:
+        packet["unverified_scope"] = day
+    publish(output,packet)
+    return len(fresh)
 
 
 def collect(now=None, *, snapshot=None, client_factory=None, max_requests=MAX_PER_RUN, output=OUTPUT):
     """Fetch missing daily closes and atomically publish the cached history."""
-    load_token()
     now = shanghai_now(now)
     stamp = now.isoformat(timespec="seconds")
     snapshot = read(FUNDS_SNAPSHOT) if snapshot is None else snapshot
@@ -151,11 +180,26 @@ def collect(now=None, *, snapshot=None, client_factory=None, max_requests=MAX_PE
     if not codes:
         print(json.dumps({"published": stamp, "status": "pending", "reason": "no_funds_snapshot"}, ensure_ascii=False), flush=True)
         return "pending"
-    token = os.environ.get("STOCK_API_TOKEN", "").strip()
+    token = load_token()
     if not token:
         print(json.dumps({"published": stamp, "status": "pending", "reason": "not_configured"}, ensure_ascii=False), flush=True)
         return "pending"
-    missing = [day for day in targets if day not in existing]
+    listed = {row["code"]: row.get("list_date") or "" for row in snapshot.get("funds", [])
+              if isinstance(row, dict) and row.get("code") in codes
+              and (row.get("list_date") or row.get("price_date") or "list_date" not in row)}
+    prior_scopes = old.get("catalog_scopes", {})
+    scopes = dict(prior_scopes) if isinstance(prior_scopes, dict) else {}
+    expected = {day: {code for code, start in listed.items() if start <= day} for day in targets}
+    stamps = {day: hashlib.sha256(",".join(sorted(eligible)).encode()).hexdigest()
+              for day, eligible in expected.items()}
+    def needs_fetch(day):
+        if not expected[day]:
+            return False
+        if day not in existing or day==old.get("unverified_scope") and day not in scopes:
+            return True
+        return scopes.get(day) != stamps[day] and not expected[day].issubset(existing[day]["close"])
+
+    missing = [day for day in targets if needs_fetch(day)]
     # Newest first: a rate limit on an older date must not block the latest chart point.
     todo = list(reversed(missing))[:max(0, int(max_requests))]
     factory = client_factory or (lambda cfg_now: FundClient(token, CFG, cfg_now))
@@ -163,6 +207,8 @@ def collect(now=None, *, snapshot=None, client_factory=None, max_requests=MAX_PE
     fetched = 0
     deadline = time.monotonic() + BACKFILL_BUDGET
     for day in todo:
+        if time.monotonic() >= deadline:
+            break
         rows = None
         attempts = 0
         while True:
@@ -187,15 +233,21 @@ def collect(now=None, *, snapshot=None, client_factory=None, max_requests=MAX_PE
         if rows is None:
             # A cooldown or gate rejection applies to every later date as well.
             break
-        closes = clean_day(rows, day, codes)
+        closes = clean_day(rows, day, expected[day])
         if not closes:
             errors.append(f"{day}:empty_or_invalid")
             continue
-        existing[day] = {"date": day, "close": closes}
+        previous = existing.get(day, {}).get("close", {})
+        existing[day] = {"date": day, "close": {**{code: close for code, close in previous.items()
+                                                 if code in expected[day]}, **closes}}
+        scopes[day] = stamps[day]
         fetched += 1
-    remaining = [day for day in targets if day not in existing]
+    remaining = [day for day in targets if needs_fetch(day)]
     status = "success" if not remaining and not errors else "partial" if existing else "error"
     payload = build_payload(existing.values(), stamp, status, errors)
+    payload["catalog_scopes"] = {day: scopes[day] for day in targets if day in scopes}
+    if old.get("unverified_scope") in remaining:
+        payload["unverified_scope"] = old["unverified_scope"]
     publish(Path(output), payload)
     print(json.dumps({"published": stamp, "status": status, "fetched": fetched,
                       "days": len(payload["days"]), "errors": len(errors)}, ensure_ascii=False), flush=True)

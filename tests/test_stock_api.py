@@ -13,8 +13,8 @@ from pipeline.stock_api import _Failure, _NoRedirect, enrich_with_stock_api as c
 
 
 NOW = datetime.fromisoformat('2026-11-16T19:00:00+08:00')
-SECRET = 'synthetic-test-secret-do-not-persist'
-ENDPOINT = 'http://tus.sxdata.top/tu_share/'
+SECRET = "ac" * 28
+ENDPOINT = 'http://1.15.232.63:8030/'
 LIVE_NOW = NOW.replace(hour=14, minute=0)
 
 
@@ -192,7 +192,7 @@ def fake_provider(overrides=None, primary=False, now=NOW, capability_seed=None):
     provider = Provider(overrides, primary=primary, now=now)
     opener = Mock()
     opener.open.side_effect = provider
-    with patch.dict(os.environ, {'STOCK_API_TOKEN': SECRET}), \
+    with patch.dict(os.environ, {'PRIMARY_DATA_TOKEN': SECRET}), \
          patch('pipeline.stock_api.urllib.request.build_opener', return_value=opener), \
          patch('pipeline.stock_api._capability_seed', return_value=capability_seed or {}), \
          patch('pipeline.stock_api.time.sleep') as sleep:
@@ -218,7 +218,7 @@ class StockApiTests(unittest.TestCase):
         self.assertEqual(source(result)['error_code'], 'not_configured')
         self.assertEqual(data, original)
         self.assertIsNot(result, data)
-        with patch.dict(os.environ, {'STOCK_API_TOKEN': SECRET}), \
+        with patch.dict(os.environ, {'PRIMARY_DATA_TOKEN': SECRET}), \
              patch('pipeline.stock_api.urllib.request.build_opener') as build:
             offline = enrich_with_stock_api(data, {'network_enabled': False}, NOW)
         build.assert_not_called()
@@ -262,7 +262,7 @@ class StockApiTests(unittest.TestCase):
             self.assertEqual(request.get_method(), 'POST')
         for payload in provider.requests:
             self.assertEqual(set(payload), {'api_name', 'token', 'params', 'fields'})
-            self.assertEqual(payload['token'], 'backup15000_'+SECRET)
+            self.assertEqual(payload['token'], SECRET)
         self.assertGreaterEqual(len(sleep.call_args_list), opener.open.call_count - 1)
         self.assertTrue(all(call.args[0] >= 2.9 for call in sleep.call_args_list))
         self.assert_safe(result)
@@ -497,7 +497,7 @@ class PrimaryStockApiTests(unittest.TestCase):
             missing = collect_stock_api(data, now=NOW)
         build.assert_not_called()
         self.assertEqual(source(missing)['error_code'], 'not_configured')
-        with patch.dict(os.environ, {'STOCK_API_TOKEN': SECRET}), \
+        with patch.dict(os.environ, {'PRIMARY_DATA_TOKEN': SECRET}), \
              patch('pipeline.stock_api.urllib.request.build_opener') as build:
             offline = collect_stock_api(data, {'network_enabled': False}, NOW)
         build.assert_not_called()
@@ -573,26 +573,25 @@ class PrimaryStockApiTests(unittest.TestCase):
         self.assertLessEqual(opener.open.call_count, 12)
         self.assert_safe(refreshed)
 
-    def test_quotes_only_requests_two_realtime_apis_and_reuses_sixty_second_cache(self):
+    def test_quotes_only_requests_only_index_and_reuses_sixty_second_cache(self):
         with fake_provider(primary=True, now=LIVE_NOW) as (provider, opener, _):
             result = collect_stock_api(canonical_seed(), {'stock_api': {'quotes_only': True}}, LIVE_NOW)
-        self.assertEqual({row['api_name'] for row in provider.requests}, {'rt_idx_k', 'rt_sw_k'})
-        self.assertEqual(opener.open.call_count, 2)
+        self.assertEqual({row['api_name'] for row in provider.requests}, {'rt_idx_k'})
+        self.assertEqual(opener.open.call_count, 1)
         index_quote = result['market'][0]['live_quote']
-        sector_quote = result['sectors'][0]['live_quote']
+        self.assertNotIn('live_quote', result['sectors'][0])
         self.assertEqual(index_quote['volume_unit'], 'unknown')
-        self.assertEqual(sector_quote['volume_unit'], 'share')
-        self.assertEqual(sector_quote['amount_unit'], 'CNY')
-        self.assertEqual(sector_quote['amount'], 67890)
-        self.assertEqual(sector_quote['upstream_provider'], 'unknown')
+        self.assertEqual(index_quote['amount_unit'], 'CNY')
+        self.assertEqual(index_quote['amount'], 67890)
+        self.assertEqual(index_quote['upstream_provider'], 'unknown')
         self.assert_safe(result)
         with fake_provider(primary=True, now=LIVE_NOW + timedelta(seconds=30)) as (_, opener, _):
             cached = collect_stock_api(result, {'stock_api': {'quotes_only': True}}, LIVE_NOW + timedelta(seconds=30))
         self.assertEqual(opener.open.call_count, 0)
         with fake_provider(primary=True, now=LIVE_NOW + timedelta(seconds=61)) as (provider, opener, _):
             refreshed = collect_stock_api(cached, {'stock_api': {'quotes_only': True}}, LIVE_NOW + timedelta(seconds=61))
-        self.assertEqual({row['api_name'] for row in provider.requests}, {'rt_idx_k', 'rt_sw_k'})
-        self.assertEqual(opener.open.call_count, 2)
+        self.assertEqual({row['api_name'] for row in provider.requests}, {'rt_idx_k'})
+        self.assertEqual(opener.open.call_count, 1)
         self.assert_safe(refreshed)
 
     def test_api_permission_denial_only_cools_the_denied_endpoint(self):
@@ -671,7 +670,7 @@ class PrimaryStockApiTests(unittest.TestCase):
                     result = collect_stock_api(canonical_seed(), {'stock_api': {'quotes_only': True}}, LIVE_NOW)
                 self.assertEqual(result['market'][0]['price'], 2990)
                 self.assertNotIn('live_quote', result['market'][0])
-                self.assertIn('rt_sw_k', [request['api_name'] for request in provider.requests])
+                self.assertNotIn('rt_sw_k', [request['api_name'] for request in provider.requests])
                 self.assert_safe(result)
 
     def test_confirmed_daily_close_is_primary_after_close_while_live_observation_is_retained(self):

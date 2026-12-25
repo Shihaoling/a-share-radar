@@ -61,6 +61,24 @@ class VisitorStatsTests(unittest.TestCase):
             self.assertEqual(json.loads(snap.read_text(encoding="utf-8"))["totals"]["requests_all"],
                              result["totals"]["requests_all"])
 
+    def test_coarse_timings_do_not_create_visitors_or_bias_ready_percentiles(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            log, db, state = root / "log", root / "visits.sqlite3", root / "offset.json"
+            def timing(value):
+                return (json.dumps({"at":NOW.isoformat(),"timing":value})+"\n").encode()
+            log.write_bytes(b"".join(timing(v) for v in ("lnr0.43.48.95", "lnr1.22.32.540",
+                "lnw1.30.0.1500", "lne0.1.0.10", "shr0.1.1.2","invalid","lnr0.20.10.60","lnr0.1.0.6001")))
+            self.assertEqual(collect(log,db,state,now=NOW),0)
+            self.assertEqual(collect(log,db,state,now=NOW),0)
+            data = build_snapshot(db,now=NOW)
+            self.assertEqual(data["totals"]["requests_all"],0)
+            row = data["overview_24h"][0]
+            self.assertEqual((row["count"],row["ready"],row["waiting"],row["left"],row["retried"]),(4,2,1,1,2))
+            self.assertEqual((row["median_ms"],row["p90_ms"]),(950,5400))
+            self.assertEqual(data["overview_24h"][3]["median_ms"],20)
+            self.assertFalse(any(row["count"] for row in build_snapshot(db,now=NOW+timedelta(hours=25))["overview_24h"]))
+
     def test_rotation_resets_offset_and_retention_purges(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

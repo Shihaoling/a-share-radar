@@ -6,65 +6,215 @@
   <meta name="referrer" content="same-origin">
   <title>管理后台 · 观澜</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="../account/account.css?v=20261119-1">
-  <link rel="stylesheet" href="./admin.css?v=clean-copy">
-  <script defer src="./admin.js?v=visitor-stats-20261125"></script>
-  <link rel="stylesheet" href="../market-theme.css?v=source-cards-20261124">
-  <script src="../market-theme.js?v=source-cards-20261124"></script>
-  <link rel="stylesheet" href="../research-assistant.css?v=source-cards-20261124">
-  <script defer src="../research-assistant.js?v=source-cards-20261124" data-assistant-page="admin"></script>
+  <link rel="stylesheet" href="../account/account.css?v=927234144ec44be3">
+  <link rel="stylesheet" href="./admin.css?v=fb5394b321b112b3">
+  <script defer src="./scheduler.js?v=c3db22ee4e7f1aa5"></script>
+  <script defer src="./admin.js?v=d7fc562eca5b468c"></script>
+  <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
+  <script src="../market-theme.js?v=b03bb7359e263e35"></script>
+  <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
+  <script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
+  <link rel="stylesheet" href="../research-assistant.css?v=9501f62aca151b8f">
+  <script defer src="../research-assistant.js?v=99da52afd9ef912d" data-assistant-page="admin"></script>
+  <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
+  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到用量统计</a>
-  <header class="mast"><div><a class="brand" href="../">观澜</a><span>管理后台</span><a class="back" href="../account/">账户</a></div></header>
+  <header class="mast"><div><a href="/account/" data-go-back aria-label="返回上一页">返回</a><a class="brand" href="../">观澜</a><span>管理后台</span><a class="back" href="../account/">账户</a></div></header>
   <main id="main" class="dashboard">
+    <nav class="admin-nav" aria-label="控制台栏目">
+      <a id="usage-link" href="#usage" aria-current="page">接口用量</a>
+      <a id="scheduler-link" href="#scheduler">采集调度</a>
+      <a href="#prompt-section">模型设置</a>
+      <a href="#visitor-section">访问统计</a>
+    </nav>
+    <div id="usage">
     <header class="page-head"><div><h1>接口用量</h1><p id="as-of">正在读取统计…</p></div><button class="secondary" type="button" id="refresh">刷新</button></header>
     <p class="notice" id="status" role="status" aria-live="polite"></p>
-    <section class="card" id="visitor-section" aria-labelledby="visitor-title">
-      <div class="section-head"><h2 id="visitor-title">访客访问统计</h2><span class="section-note" id="visitor-as-of">正在读取…</span></div>
-      <p class="section-note">统计公网 HTTPS 访问，数据每分钟更新，仅管理员可见；最多保留最近 30 天，同一秒内相同请求只计一次。</p>
-      <dl class="totals" id="visitor-totals">
-        <div><dt>近 24 小时请求</dt><dd id="v-req-24h">—</dd><small>次</small></div>
-        <div><dt>近 24 小时独立访客</dt><dd id="v-ip-24h">—</dd><small>个 IP</small></div>
-        <div><dt>近 7 天请求</dt><dd id="v-req-7d">—</dd><small>次</small></div>
-        <div><dt>近 7 天独立访客</dt><dd id="v-ip-7d">—</dd><small>个 IP</small></div>
-      </dl>
-      <details open><summary>独立访客 IP（近 7 天，按请求数）</summary>
-        <div class="scroll" tabindex="0" aria-label="独立访客 IP 列表"><table>
-          <thead><tr><th scope="col">IP 地址</th><th scope="col">请求</th><th scope="col">页面浏览</th><th scope="col">首次访问</th><th scope="col">最近访问</th><th scope="col">客户端</th></tr></thead>
-          <tbody id="visitor-ips"></tbody>
-        </table></div>
-      </details>
-      <details><summary>热门页面（近 7 天）</summary>
-        <div class="scroll" tabindex="0" aria-label="热门页面"><table>
-          <thead><tr><th scope="col">页面路径</th><th scope="col">请求</th><th scope="col">独立 IP</th></tr></thead>
-          <tbody id="visitor-paths"></tbody>
-        </table></div>
-      </details>
-      <details><summary>近 24 小时逐时流量</summary>
-        <div class="scroll" tabindex="0" aria-label="逐小时访问量"><table>
-          <thead><tr><th scope="col">时段（北京时间）</th><th scope="col">请求</th><th scope="col">独立 IP</th></tr></thead>
-          <tbody id="visitor-hours"></tbody>
-        </table></div>
-      </details>
-      <details><summary>最近访问记录（50 条）</summary>
-        <div class="scroll" tabindex="0" aria-label="最近访问记录"><table>
-          <thead><tr><th scope="col">时间</th><th scope="col">IP 地址</th><th scope="col">路径</th><th scope="col">状态</th></tr></thead>
-          <tbody id="visitor-recent"></tbody>
-        </table></div>
-      </details>
-      <p class="hint" id="visitor-note"></p>
-    </section>
     <div id="results" hidden>
       <section class="card" aria-labelledby="rolling-title">
         <div class="section-head"><h2 id="rolling-title">专属模型 近期调用</h2>
           <label>环节 <select id="rolling-stage"></select></label>
         </div>
-        <div class="scroll" tabindex="0" aria-label="专属模型 近期请求与 Token"><table>
-          <thead><tr><th scope="col">时间范围</th><th scope="col">调用次数</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">总 Token</th><th scope="col">Token 回执</th></tr></thead>
+        <div class="quota-banner" id="model-plan" hidden>
+          <div class="quota-current"><span>本期套餐</span><strong id="quota-title"></strong>
+            <meter id="quota-meter" min="0" max="100" low="12" high="30" optimum="100" aria-label="本期剩余额度"></meter></div>
+          <div><p id="quota-window"></p><p id="quota-tasks"></p><p id="quota-rate"></p></div>
+        </div>
+        <details class="quota-ranking quota-detail" id="quota-detail" hidden>
+          <summary>本期用量与调度依据</summary>
+          <div class="quota-body">
+            <div class="quota-history">
+              <p id="quota-point"></p>
+              <div class="quota-graph">
+                <div class="quota-axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+                <div id="quota-curve" tabindex="0" role="slider" aria-label="本期已用额度，左右键切换采样时间" aria-valuemin="0"></div>
+                <div class="quota-times" aria-hidden="true"><span id="quota-axis-start"></span><span id="quota-axis-mid"></span><span id="quota-axis-end"></span></div>
+              </div>
+              <p class="section-note">曲线来自套餐账户的官方读数，空白处没有采样。</p>
+            </div>
+            <div>
+              <ul class="quota-limits" id="quota-limits"></ul>
+              <p class="section-note">本期和本周均有读数时，以较低的剩余比例为准。达标后仍按原排期和限流规则执行。</p>
+            </div>
+          </div>
+        </details>
+        <details class="quota-ranking" id="quota-windows" hidden>
+          <summary>最近各期用量与采样记录</summary>
+          <p class="section-note" id="quota-health"></p>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="最近八期额度和站内用量">
+            <table><thead><tr><th scope="col">已结束时段</th><th scope="col">首末剩余</th><th scope="col">最低剩余</th><th scope="col">有效采样</th><th scope="col">相邻采样</th><th scope="col">最长空档</th><th scope="col">站内调用</th><th scope="col">Token 回执</th><th scope="col">总 Token</th></tr></thead>
+            <tbody id="quota-windows-rows"></tbody></table>
+          </div>
+          <p class="section-note">首末剩余取各期首次和末次有效读数。相邻采样间隔超过 45 秒单独计次，空闲时会降低查询频率。超过 150 秒无采样计为空档，包含时段首尾。套餐可能由多个服务共用，本站调用和 Token 单独统计。</p>
+        </details>
+        <p id="model-availability" class="section-note" role="status"></p>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="专属模型 近期请求与 Token"><table>
+          <thead><tr><th scope="col">时间范围</th><th scope="col">调用次数</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">总 Token</th><th scope="col">Token 回执</th><th scope="col">通过 / 失败 / 待回执</th><th scope="col">未通过 Token</th><th scope="col">耗时中位 / P90</th></tr></thead>
           <tbody id="rolling-usage"></tbody>
         </table></div>
+        <details class="quota-ranking" id="model-progress" hidden>
+          <summary>快讯、公告与研报解读进度</summary>
+          <ul class="model-coverage" id="model-coverage"></ul>
+          <p class="section-note">分母为已收录数。快讯可直接取原文汇总，单条解读另计。未解读包含待处理、待重试及材料不足的内容。</p>
+        </details>
+        <details class="quota-ranking" id="queue-health" hidden>
+          <summary id="queue-title">公告与研报处理队列</summary>
+          <ul class="document-lanes" id="queue-lanes"></ul>
+          <div class="section-head">
+            <label>近七日记录 <select id="queue-select"><option value="announcements">公告</option><option value="reports">研报</option></select></label>
+            <p class="section-note" id="queue-range"></p>
+          </div>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="按日处理量和积压">
+            <table><thead><tr><th scope="col">日期</th><th scope="col">新增</th><th scope="col">完成</th><th scope="col">未通过篇次</th><th scope="col">重新入队</th><th scope="col">到期移出</th><th scope="col">增减（不计移出）</th><th scope="col">待办总增减</th><th scope="col">重要材料当日完成</th></tr></thead>
+            <tbody id="queue-days"></tbody></table>
+          </div>
+          <p class="section-note">同一篇在拆批或重试中可以多次未通过。当前仍待完成的篇数见上方队列。新增和重新入队减去完成量，再扣除到期移出，得到待办总增减。重要材料当日完成只计披露当天。</p>
+          <details class="queue-cost">
+            <summary>未通过与重试的消耗</summary>
+            <div class="scroll" data-list-scroll tabindex="0" aria-label="各日模型失败批次和重试消耗">
+              <table><thead><tr><th scope="col">日期</th><th scope="col">失败回执 / 批次</th><th scope="col">失败 Token</th><th scope="col">重试篇次</th><th scope="col">重试回执 / 批次</th><th scope="col">重试 Token</th><th scope="col">补读原文</th></tr></thead>
+              <tbody id="queue-retries"></tbody></table>
+            </div>
+            <p class="section-note">Token 按收到回执的整批计算。一批可能同时含初次处理和重试，也可能重试后仍未通过。两栏有重合，已计入本站用量。无回执时显示横线。</p>
+          </details>
+        </details>
+        <p class="hint" id="news-stall" role="status" hidden></p>
+        <details class="quota-ranking" id="delivery-health" hidden>
+          <summary id="delivery-title">分时段快讯延迟</summary>
+          <div class="section-head">
+            <label>首次返回时段 <select id="delivery-select"><option value="all">全部时段</option><option value="trading">盘中</option><option value="off_hours">工作日盘外</option><option value="weekend">周末</option></select></label>
+            <p class="section-note" id="delivery-window"></p>
+          </div>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="各来源分时段快讯延迟和发布量">
+            <table><thead><tr><th scope="col">来源与时段</th><th scope="col">采集轮次</th><th scope="col">候选 / 入库</th><th scope="col">发布 / 汇总</th><th scope="col">来源至返回</th><th scope="col">返回至入库</th><th scope="col">入库至发布</th><th scope="col">入库至汇总</th></tr></thead>
+            <tbody id="delivery-days"></tbody></table>
+          </div>
+          <p class="section-note">每格为中位耗时和 P90。来源标注时间至接口首次返回包含供稿和轮询等待。发布指写入网站文件，浏览器显示另计。各阶段独立统计，不能直接相加。</p>
+          <p class="section-note" id="delivery-savings"></p>
+        </details>
+        <details class="quota-ranking" id="coverage-delays" hidden>
+          <summary>今日快讯从发布到收录用了多久</summary>
+          <ul id="news-polls" class="news-polls" aria-label="各频道上次查询"></ul>
+          <p class="section-note" id="news-delay-day"></p>
+          <div id="news-delay-table" class="scroll" data-list-scroll tabindex="0" aria-label="快讯来源与收录时间">
+            <table><thead><tr><th scope="col">来源</th><th scope="col">有效样本</th><th scope="col">最新一条发布</th><th scope="col">同条收录</th><th scope="col">相隔</th><th scope="col">中位</th><th scope="col">P90</th></tr></thead>
+              <tbody id="news-delay-rows"></tbody>
+            </table>
+          </div>
+          <p class="section-note">按北京时间统计。间隔包含来源供稿、轮询与补采，未计入摘要生成和浏览器刷新。只统计两个时间都能核对的快讯。P90 表示九成样本在该时间内收录。</p>
+          <div id="news-stages" hidden>
+            <p class="section-note">以下按阶段列出当日已收录快讯的中位耗时。接口初见为本站首次从接口读到有效稿件，含轮询间隔。写入网页数据后，浏览器还需刷新。</p>
+            <div class="scroll" data-list-scroll tabindex="0" aria-label="快讯采集与摘要的分段耗时">
+              <table><thead><tr><th scope="col">渠道</th><th scope="col">收录</th><th scope="col">发布至接口初见</th><th scope="col">初见至入库</th><th scope="col">入库至网页数据</th><th scope="col">入库至纳入摘要</th></tr></thead>
+              <tbody id="news-stages-rows"></tbody></table>
+            </div>
+          </div>
+        </details>
+        <details class="quota-ranking" id="quota-stages" hidden>
+          <summary>本期各环节用量</summary>
+          <p class="section-note" id="quota-stats"></p>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="本期各环节消耗">
+            <table><thead><tr><th scope="col">环节</th><th scope="col">思考强度</th><th scope="col">通过 / 调用</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">合计 Token</th><th scope="col">未通过 Token</th><th scope="col">耗时中位 / P90</th></tr></thead>
+            <tbody id="quota-usage"></tbody></table>
+          </div>
+        </details>
+        <p class="section-note" id="model-failures"></p>
         <p class="hint" id="rolling-note"></p>
+        <p class="hint" id="relay-latency"></p>
+        <p class="hint" id="capture-state" hidden></p>
+        <details class="quota-ranking" id="quote-cadence" hidden>
+          <summary id="quote-cadence-title">行情实际发布间隔</summary>
+          <div class="section-head"><label>统计时段 <select id="quote-cadence-period"><option value="day">全天</option><option value="opening">09:30–10:00</option><option value="late_morning">10:00–11:30</option><option value="early_afternoon">13:00–14:30</option><option value="closing">14:30 至收盘</option><option value="morning">上午合计</option><option value="afternoon">下午合计</option></select></label></div>
+          <p class="section-note" id="quote-freshness" hidden></p>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="同一标的的发布间隔与行情延迟">
+            <table><thead><tr><th scope="col">范围</th><th scope="col">中位 / P95</th><th scope="col">60 秒内</th><th scope="col">源时间至发布 P90</th><th scope="col">监测时段</th><th scope="col">有效更新</th><th scope="col">相邻样本对</th><th scope="col">源时点重复 / 倒退 / 跨时段沿用</th></tr></thead>
+              <tbody id="quote-cadence-rows"></tbody>
+            </table>
+          </div>
+          <p class="section-note">按后一次报价写入服务器的时间分段。旧记录仅保留全天、开盘半小时与上下午合计。仅计算同一标的报价时间推进的间隔，向上取整，不跨午休和重启。近 60 秒按源时间统计，分母为本半日重启后监测到的标的。全市场包含核心股。</p>
+        </details>
+        <details class="quota-ranking" id="quote-quality" hidden>
+          <summary id="quote-quality-title">最近交易日行情请求</summary>
+          <div class="section-head"><label>统计时段 <select id="quote-quality-period"><option value="day">全天</option><option value="opening">09:30–10:00</option><option value="late_morning">10:00–11:30</option><option value="early_afternoon">13:00–14:30</option><option value="closing">14:30 至收盘</option><option value="morning">上午合计</option><option value="afternoon">下午合计</option></select></label></div>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="行情采集分项统计">
+            <table><thead><tr><th scope="col">行情来源</th><th scope="col">正常 / 总请求</th><th scope="col">超时</th><th scope="col">限流</th><th scope="col">空返回</th><th scope="col">格式异常</th><th scope="col">其他错误</th><th scope="col">中位 / P90</th></tr></thead>
+              <tbody id="quote-quality-rows"></tbody>
+            </table>
+          </div>
+          <p class="section-note">按请求发出时间分段，仅统计盘中已结束的请求。每次重试独立计数。时段与上方发布间隔联动。</p>
+        </details>
+        <details class="quota-ranking" id="benchmark-checks" hidden>
+          <summary id="benchmark-checks-title">美股指数估值披露</summary>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="美股指数估值披露日期">
+            <table><thead><tr><th scope="col">指数与来源</th><th scope="col">核对结果</th><th scope="col">市盈率日期</th><th scope="col">股息率日期</th><th scope="col">日频核对目标</th><th scope="col">最近检查</th></tr></thead>
+              <tbody id="benchmark-checks-rows"></tbody>
+            </table>
+          </div>
+          <p class="section-note">日频按美股当地最近收盘日核对。富达基准按月披露。未发布新值时保留各指标原有日期。</p>
+        </details>
+        <details class="quota-ranking" id="recovery-runs" hidden>
+          <summary id="recovery-runs-title">盘后补采</summary>
+          <div id="recovery-week" hidden>
+            <div class="scroll" data-list-scroll tabindex="0" aria-label="最近五个有记录的交易日，三个盘后时段">
+              <table><thead><tr><th scope="col">交易日</th><th scope="col">19 点</th><th scope="col">20 点</th><th scope="col">21 点</th></tr></thead>
+                <tbody id="recovery-week-rows"></tbody>
+              </table>
+            </div>
+            <p class="section-note">每个时段保留首次任务。旧日志仅能确认进程是否完成，缺口数量见下方核对结果。</p>
+          </div>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="盘后各轮补采结果">
+            <table><thead><tr><th scope="col">核对时刻</th><th scope="col">任务状态</th><th scope="col">新增日线</th><th scope="col">仍缺日线</th><th scope="col">全天停牌</th><th scope="col">逐一复查</th><th scope="col">当时缺少的分钟点</th></tr></thead>
+              <tbody id="recovery-runs-rows"></tbody>
+            </table>
+          </div>
+          <p class="section-note" id="recovery-runs-note"></p>
+          <details id="recovery-method" hidden>
+            <summary>任务时间和统计口径</summary>
+            <ul id="recovery-explanation"></ul>
+          </details>
+          <details id="recovery-boards" hidden>
+            <summary id="recovery-boards-title">同花顺板块缺口</summary>
+            <div class="recovery-tools">
+              <input id="recovery-search" type="search" placeholder="板块名或代码" aria-label="筛选缺少日线的同花顺板块" maxlength="40" autocomplete="off">
+              <select id="recovery-choose" aria-label="按日线情况或估算覆盖筛选">
+                <option value="all">全部情况</option>
+                <option value="no_history">站内无历史</option>
+                <option value="older">超过 30 天</option>
+                <option value="recent">近 30 天有记录</option>
+                <option value="none">无有效分时估算</option>
+              </select>
+              <span id="recovery-shown" role="status"></span>
+            </div>
+            <div class="scroll" data-list-scroll tabindex="0" aria-label="未取得正式日线的同花顺板块">
+              <table><thead><tr><th scope="col">板块</th><th scope="col">代码</th><th scope="col">日线情况</th><th scope="col">待核天数</th><th scope="col">最后正式日线</th><th scope="col">估算分时点</th><th scope="col">本期单查</th></tr></thead>
+                <tbody id="recovery-boards-rows"></tbody>
+              </table>
+            </div>
+            <p class="section-note" id="recovery-boards-note"></p>
+          </details>
+        </details>
       </section>
       <section class="card summary" aria-labelledby="totals-title">
         <h2 id="totals-title">累计用量</h2>
@@ -77,20 +227,26 @@
         <p class="hint" id="historical-note"></p>
       </section>
       <section class="card" aria-labelledby="period-title"><h2 id="period-title">盘中与盘外</h2><p class="section-note" id="coverage"></p>
-        <div class="scroll" tabindex="0" aria-label="分时段请求与 Token 用量"><table><thead><tr><th scope="col">服务 / 时段</th><th scope="col">观测分钟</th><th scope="col">请求</th><th scope="col">每分钟平均</th><th scope="col">成功</th><th scope="col">失败</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">总 Token</th></tr></thead><tbody id="periods"></tbody></table></div>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="分时段请求与 Token 用量"><table><thead><tr><th scope="col">服务 / 时段</th><th scope="col">观测分钟</th><th scope="col">请求</th><th scope="col">每分钟平均</th><th scope="col">成功</th><th scope="col">失败</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">总 Token</th></tr></thead><tbody id="periods"></tbody></table></div>
         <p class="hint" id="window-note"></p>
       </section>
       <section class="card" aria-labelledby="details-title"><h2 id="details-title">接口与任务明细</h2>
+        <details id="collection-panel" hidden><summary>研报与基金持仓进度</summary>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="研报与持仓采集情况"><table><thead>
+            <tr><th scope="col">任务</th><th scope="col">状态</th><th scope="col">采集范围</th><th scope="col">进度</th><th scope="col">检查时间</th><th scope="col">最早可重试</th></tr>
+          </thead><tbody id="collection-rows"></tbody></table></div>
+          <p class="hint">持仓按完成查询的分组计数，部分基金可能没有披露股票持仓。</p>
+        </details>
         <details><summary>主接口各项明细</summary>
-          <div class="scroll" tabindex="0" aria-label="主接口累计请求及盘中盘外均值"><table><thead><tr><th scope="col">接口</th><th scope="col">累计请求</th><th scope="col">已观测 HTTP 429</th><th scope="col">已观测业务限流</th><th scope="col">已观测传输错误</th><th scope="col">盘中请求</th><th scope="col">盘中每分钟</th><th scope="col">盘外请求</th><th scope="col">盘外每分钟</th></tr></thead><tbody id="relay-apis"></tbody></table></div>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="主接口累计请求及盘中盘外均值"><table><thead><tr><th scope="col">接口</th><th scope="col">累计请求</th><th scope="col">已观测 HTTP 429</th><th scope="col">已观测业务限流</th><th scope="col">已观测传输错误</th><th scope="col">盘中请求</th><th scope="col">盘中每分钟</th><th scope="col">盘外请求</th><th scope="col">盘外每分钟</th></tr></thead><tbody id="relay-apis"></tbody></table></div>
         </details>
         <details><summary>专属模型 任务与 Token</summary>
           <p id="model-since" class="section-note"></p>
-          <div class="scroll" tabindex="0" aria-label="专属模型 各任务累计用量"><table><thead><tr><th scope="col">任务</th><th scope="col">累计调用</th><th scope="col">成功</th><th scope="col">失败</th><th scope="col">用量回执</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">总 Token</th><th scope="col">盘中每分钟</th><th scope="col">盘外每分钟</th></tr></thead><tbody id="model-scopes"></tbody></table></div>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="专属模型 各任务累计用量"><table><thead><tr><th scope="col">任务</th><th scope="col">累计调用</th><th scope="col">成功</th><th scope="col">失败</th><th scope="col">用量回执</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">总 Token</th><th scope="col">盘中每分钟</th><th scope="col">盘外每分钟</th></tr></thead><tbody id="model-scopes"></tbody></table></div>
         </details>
       </section>
       <section class="card" aria-labelledby="source-title"><h2 id="source-title">数据源与额度</h2><p class="section-note">连接状态以服务端记录的实际结果为准，时间均为北京时间。</p>
-        <div class="scroll" tabindex="0" aria-label="数据源连接状态及到期时间"><table class="sources"><thead><tr><th scope="col">数据源</th><th scope="col">连接状态</th><th scope="col">最近成功</th><th scope="col">额度到期</th></tr></thead><tbody id="sources"></tbody></table></div>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="数据源连接状态"><table class="sources"><thead><tr><th scope="col">数据源</th><th scope="col">连接状态</th><th scope="col">最近成功</th></tr></thead><tbody id="sources"></tbody></table></div>
       </section>
     </div>
     <section id="prompt-section" class="card policy" aria-labelledby="prompt-title" hidden>
@@ -112,6 +268,113 @@
       </form>
       <p class="hint" id="prompt-state" role="status" aria-live="polite"></p>
     </section>
+    <section class="card" id="visitor-section" hidden aria-labelledby="visitor-title">
+      <div class="section-head"><h2 id="visitor-title">访客访问统计</h2><span class="section-note" id="visitor-as-of">正在读取…</span></div>
+      <p class="section-note">统计公网 HTTPS 访问，数据每分钟更新，仅管理员可见；最多保留最近 30 天，同一秒内相同请求只计一次。</p>
+      <dl class="totals" id="visitor-totals">
+        <div><dt>近 24 小时请求</dt><dd id="v-req-24h">—</dd><small>次</small></div>
+        <div><dt>近 24 小时独立访客</dt><dd id="v-ip-24h">—</dd><small>个 IP</small></div>
+        <div><dt>近 7 天请求</dt><dd id="v-req-7d">—</dd><small>次</small></div>
+        <div><dt>近 7 天独立访客</dt><dd id="v-ip-7d">—</dd><small>个 IP</small></div>
+      </dl>
+      <details><summary>首页加载体验 · 最近 24 小时</summary>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="首页访问速度分布"><table>
+          <thead><tr><th scope="col">屏幕和入口</th><th scope="col">样本</th><th scope="col">首字节</th><th scope="col">首批指数</th><th scope="col">总览中位</th><th scope="col">总览 P90</th><th scope="col">重试</th><th scope="col">15 秒未就绪</th><th scope="col">提前离开</th></tr></thead>
+          <tbody id="visitor-timings"></tbody>
+        </table></div>
+        <p class="section-note">按首页文档是否命中缓存分组。总览耗时按成功显示的样本计算，P90 表示其中 90% 在此时间内显示。超时和提前退出单列，浏览器未收到入口脚本时无法计时。</p>
+      </details>
+      <details><summary>新行情与快讯到达时间 · 近 7 日</summary>
+        <p class="section-note">按北京时间和 A 股交易时段分组。各阶段展示中位数和 P95，末列增加 P90。每项至少 5 份样本才显示耗时。</p>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="前台可见更新的分段耗时"><table>
+          <thead><tr><th scope="col">日期与时段</th><th scope="col">样本</th><th scope="col">有源时间</th><th scope="col">源时间至文件</th><th scope="col">文件至轮询</th><th scope="col">请求与解析</th><th scope="col">页面呈现</th><th scope="col">文件至呈现 · P50 / P90 / P95</th></tr></thead>
+          <tbody id="visitor-arrivals"></tbody>
+        </table></div>
+        <p class="section-note">每次打开仅对首个符合条件的可见更新抽样。样本来自总览的 A 股指数价格变化和快讯首页的新标题。源时间取报价或消息标注时间，文件时间取本次响应的修改时间。消息可能在后续版本中再次发布。</p>
+        <p class="section-note">文件时间精确到秒，快讯源耗时按 10 秒分组。呈现耗时以连续两帧可见估算。耗时向下取整，未更新、后台和超时样本不计入。</p>
+      </details>
+      <details><summary>独立访客 IP（近 7 天，按请求数）</summary>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="独立访客 IP 列表"><table>
+          <thead><tr><th scope="col">IP 地址</th><th scope="col">请求</th><th scope="col">页面浏览</th><th scope="col">首次访问</th><th scope="col">最近访问</th><th scope="col">客户端</th></tr></thead>
+          <tbody id="visitor-ips"></tbody>
+        </table></div>
+      </details>
+      <details><summary>热门页面（近 7 天）</summary>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="热门页面"><table>
+          <thead><tr><th scope="col">页面路径</th><th scope="col">请求</th><th scope="col">独立 IP</th></tr></thead>
+          <tbody id="visitor-paths"></tbody>
+        </table></div>
+      </details>
+      <details><summary>近 24 小时逐时流量</summary>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="逐小时访问量"><table>
+          <thead><tr><th scope="col">时段（北京时间）</th><th scope="col">请求</th><th scope="col">独立 IP</th></tr></thead>
+          <tbody id="visitor-hours"></tbody>
+        </table></div>
+      </details>
+      <details><summary>最近访问记录（50 条）</summary>
+        <div class="scroll" data-list-scroll tabindex="0" aria-label="最近访问记录"><table>
+          <thead><tr><th scope="col">时间</th><th scope="col">IP 地址</th><th scope="col">路径</th><th scope="col">状态</th></tr></thead>
+          <tbody id="visitor-recent"></tbody>
+        </table></div>
+      </details>
+      <p class="hint" id="visitor-note"></p>
+    </section>
+    </div>
+    <div id="scheduler" hidden>
+      <header class="page-head"><div><h1>采集调度</h1><p id="schedule-time">正在读取…</p></div>
+        <button class="secondary" type="button" id="schedule-refresh" disabled>刷新</button>
+      </header>
+      <p class="notice" id="schedule-notice" role="status"></p>
+      <div id="schedule-results" hidden>
+        <section class="card" aria-labelledby="schedule-request-title">
+          <div class="section-head"><h2 id="schedule-request-title">主接口请求</h2><a href="#policy-section">调度上限</a></div>
+          <div class="schedule-metrics">
+            <div><span>近 60 秒 / 上限</span><strong id="schedule-rolling">—</strong><meter id="schedule-meter" min="0" max="100" value="0" aria-label="近 60 秒请求数" hidden></meter></div>
+            <div><span>60 秒峰值</span><strong id="schedule-peak">—</strong></div>
+            <div><span>累计延后</span><strong id="schedule-deferred">—</strong></div>
+            <div><span>近 10 分钟实时限流</span><strong id="schedule-429">—</strong></div>
+          </div>
+          <p class="section-note" id="schedule-traffic-note"></p>
+          <details><summary>请求记录与延后原因</summary>
+            <p class="section-note" id="schedule-deferrals"></p>
+            <div class="scroll schedule-log" data-list-scroll tabindex="0" aria-label="主接口请求记录">
+             <table class="schedule-table"><thead><tr><th>时间</th><th>接口</th><th>调用任务</th><th>结果</th><th>耗时</th></tr></thead><tbody id="schedule-requests"></tbody></table>
+            </div>
+          </details>
+        </section>
+        <section class="card" aria-labelledby="schedule-title">
+          <div class="section-head"><h2 id="schedule-title">任务时间线</h2>
+            <label>范围<select id="schedule-window"><option value="10">近 10 分钟</option><option value="30">近 30 分钟</option><option value="60">近 1 小时</option></select></label>
+          </div>
+          <p class="section-note">显示有记录的运行区间。短任务以最小宽度绘制，移到色条上可查看起止时间。</p>
+          <div id="schedule-timeline"></div>
+        </section>
+        <section class="card" aria-labelledby="schedule-list-title">
+          <div class="section-head"><h2 id="schedule-list-title">任务状态</h2>
+            <label>显示<select id="schedule-filter"><option value="all">全部</option><option value="running">运行中</option><option value="failed">失败</option><option value="skipped">跳过</option><option value="paused">已暂停</option><option value="success">成功</option><option value="unknown">待确认</option></select></label>
+          </div>
+          <p class="section-note">状态反映服务执行结果。任务正常结束时，可能没有新增内容或因额度不足推迟处理。</p>
+          <div class="scroll schedule-log" data-list-scroll tabindex="0" aria-label="任务状态">
+            <table class="schedule-table"><thead><tr><th>任务与计划</th><th>结果</th><th>最近触发</th><th>最近启动</th><th>用时</th><th>下次计划</th><th>调度状态</th></tr></thead><tbody id="schedule-rows"></tbody></table>
+          </div>
+          <details><summary>最近运行事件</summary>
+            <div class="scroll schedule-log" data-list-scroll tabindex="0" aria-label="最近运行事件">
+              <table class="schedule-table"><thead><tr><th>时间</th><th>任务</th><th>状态</th><th>说明</th></tr></thead><tbody id="schedule-events"></tbody></table>
+            </div>
+          </details>
+        </section>
+        <section class="card" aria-labelledby="schedule-pause-title">
+          <h2 id="schedule-pause-title">临时暂停后台任务</h2>
+          <p class="section-note">只影响后续启动，当前任务照常结束。到期后自动恢复。</p>
+          <form class="schedule-form" id="schedule-form">
+            <label>任务<select id="schedule-task" disabled></select></label>
+            <label>暂停时长<select id="schedule-minutes" disabled><option value="15">15 分钟</option><option value="60">1 小时</option></select></label>
+            <button type="submit" id="schedule-pause" class="secondary" disabled>暂停</button><button type="button" id="schedule-resume" class="primary" disabled>恢复</button>
+          </form>
+          <p id="schedule-control-current" class="section-note"></p>
+          <p id="schedule-feedback" role="status" class="notice"></p>
+        </section>
+      </div>
     <section id="policy-section" class="card policy" aria-labelledby="policy-title" hidden>
       <h2 id="policy-title">采集调度上限</h2>
       <p class="section-note">所有采集任务共享滚动 60 秒窗口，保存后对后续请求生效。</p>
@@ -121,6 +384,7 @@
       </form>
       <p class="hint" id="policy-state" role="status" aria-live="polite"></p>
     </section>
+    </div>
     <noscript><p>请启用 JavaScript 查看管理统计。</p></noscript>
   </main>
   <footer class="site-beian" style="text-align:center;padding:18px 12px 26px;font-size:11px;color:#8b97a5;"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">苏ICP备2026093550号</a></footer>

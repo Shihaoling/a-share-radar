@@ -1,0 +1,196 @@
+from pathlib import Path
+import hashlib
+import tempfile
+import unittest
+
+from scripts.build_workbench import build, WEB, source_file, opening_script, reader_shell, reader_script, compact_script, compact_style
+
+
+class CompactTests(unittest.TestCase):
+    def test_style_only_discards_standalone_notes(self):
+        css = '/* build note */\n/*! keep */\n/* Copyright 2026 */\n  p {width:calc(100% - 2px)}\n'
+        css += 'q:before {content:"a  /* string */  b"}'
+        small=compact_style(css)
+        self.assertNotIn("build note",small)
+        for part in ("/*! keep */","Copyright","calc(100% - 2px)",'"a  /* string */  b"'):
+            self.assertIn(part,small)
+        continued='q:after{content:"one\\\n   two"}'
+        self.assertEqual(compact_style(continued),continued)
+
+    def test_cycle_reader_is_lazy_and_versioned(self):
+        body=(WEB/"cycle-entry.js").read_text()
+        for name in ("cycle-charts.js","cycle-charts.css"):
+            checksum=hashlib.sha256((WEB/name).read_bytes()).hexdigest()[:16]
+            self.assertIn('/'+name+'?v='+checksum,body)
+            self.assertNotIn(name,(WEB/"index.html").read_text())
+        value=hashlib.sha256((WEB/"cycle-entry.js").read_bytes()).hexdigest()[:16]
+        for rel in ("index.html","asset/index.html","sector/index.html","valuations/index.html"):
+            self.assertIn('/cycle-entry.js?v='+value,(WEB/rel).read_text())
+
+    def test_preserves_templates_continuations_and_licences(self):
+        body = ("  // disposable comment\n  // Copyright (c) 2026\n  const header = `first\n"
+                "   // literal\n    last`;\n  const value='a\\\n   spaces';\n  return\n  1;")
+        out = compact_script(body)
+        self.assertEqual(out.count("\n"), body.count("\n"))
+        self.assertIn("Copyright", out)
+        self.assertNotIn("disposable", out)
+        self.assertIn("   // literal\n    last`", out)
+        self.assertIn("\n   spaces'", out)
+        self.assertIn("return\n1;", out)
+
+
+class WorkbenchBuild(unittest.TestCase):
+    def test_research_delivery_has_no_disk_spool_dependency(self):
+        config = (WEB.parent / "deploy/tencent-preview/nginx.conf").read_text(encoding="utf-8")
+        # Both the loopback preview and public TLS listener inherit this setting.
+        self.assertIn("proxy_max_temp_file_size 0;", config.split("server {", 1)[0])
+        self.assertEqual(config.count("proxy_max_temp_file_size "), 1)
+        self.assertEqual(config.count("proxy_pass http://unix:/run/ashare-asset-research/research.sock;"), 4)
+        self.assertEqual(config.count('location ~ "^/data/asset-research/'),2)
+        self.assertEqual(config.count('location ~ "^/data/(?:valuation-history/stock/'),2)
+        self.assertEqual(config.count('|cycles/(?:stock|index|sector|market|fund)'),2)
+
+    def test_static_servers_exclude_transfer_sidecars_and_staged_files(self):
+        import re
+        config = (WEB.parent / "deploy/tencent-preview/nginx.conf").read_text(encoding="utf-8")
+        rules = re.findall(r"location ~\* (\S*quality-stage\S*) \{ return 404; \}",config)
+        self.assertEqual(len(rules),2)
+        for rule in rules:
+            for path in ("/._index.html","/icons/.DS_Store","/.git/index","/a.js.quality-stage-123",
+                         "/a.html.bak","/assets/x.js.br","/assets/x.js.gz"):
+                self.assertRegex(path,rule)
+            for path in ("/.well-known/acme-challenge/proof","/app.js","/assets/code.25cc74.js"):
+                self.assertNotRegex(path,rule)
+
+    def test_byte_stable_and_public_inputs_only(self):
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            first = build(root)
+            second = build(root, check_js=False)
+            self.assertEqual(first, second)
+            html = (root/"index.html").read_text()
+            self.assertEqual(html.count("<script "),1)
+            self.assertIn("<script data-stream ",html)
+            self.assertIn('data-fund-files="/funds/fund-cache.js?v=', html)
+            opening=html.index('<template id="primary-preloads">')
+            end=html.index('</template>',opening)
+            self.assertLess(end,html.index('<script data-stream '))
+            self.assertEqual(html[opening:end].count('rel="preload"'),3)
+            self.assertIn('id="opening-query"',html)
+            self.assertIn('id="fund-pane-otc"',html)
+            for script in ("otc.js","funds.js","fund-cache.js"):
+                path=WEB/"funds"/script
+                url="/funds/"+script+"?v="+hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+                self.assertIn(url,html)
+                self.assertIn(url,(WEB/"app.js").read_text())
+            self.assertEqual(html.count('rel="preload" as="script"'),2)
+            for bundle in ("main","tools"):
+                self.assertEqual(html.count('data-bundle="'+bundle+'"'),1)
+                self.assertNotIn('src="./'+first["assets"][bundle]["path"],html)
+            self.assertEqual(html.count('link rel="stylesheet"'),1)
+            self.assertIn('id="fund-pane-listed"',html)
+            self.assertEqual(html.count('<!--# include virtual="/internal/market-opening" -->'),1)
+            self.assertIn('id="opening-readings"',html)
+            self.assertEqual(html.count('<!--# include virtual="/internal/market-extra" -->'),1)
+            self.assertLess(html.index('id="market-opening"'),html.index('id="market-extra"'))
+            self.assertLess(html.index('data-bundle="main"'),html.index('id="opening-style"'))
+            self.assertLess(html.index('id="market-extra"'),html.index('id="fund-pane-listed"'))
+            self.assertIn('<style id="opening-style">',html)
+            self.assertLess(html.index('rel="preload" as="style"'),html.index('</head>'))
+            self.assertLess(html.index('id="opening-readings"'),html.index('rel="stylesheet"'))
+            self.assertLess(html.index('rel="stylesheet"'),html.index('</body>'))
+            self.assertEqual(html.count(first["assets"]["style"]["path"]),2)
+            self.assertIn("quick-reads.js",first["assets"]["tools"]["inputs"])
+            early=first["assets"]["early"]
+            self.assertTrue(early["embedded"])
+            self.assertEqual((root/early["path"]).read_text(),
+                             "/* early-market.js */\n"+compact_script((WEB/"early-market.js").read_text().strip())+"\n")
+            self.assertIn((root/early["path"]).read_text(),html)
+            self.assertNotIn(' src="./'+early["path"],html)
+            self.assertIn(early["integrity"],(WEB.parent/"deploy/tencent-preview/nginx.conf").read_text())
+            for row in first["assets"].values():
+                file = root/row["path"]
+                self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),row["sha256"])
+                self.assertIn(row["path"],html)
+                self.assertTrue(all(not src.startswith(("data/","admin/","account/")) for src in row["inputs"]))
+            self.assertIn("market-theme.js", first["assets"]["main"]["inputs"])
+            self.assertIn("research-assistant.js",first["assets"]["tools"]["inputs"])
+            self.assertIn("market-fundamentals.js",first["assets"]["tools"]["inputs"])
+            self.assertCountEqual(first["assets"]["sections"]["inputs"],["section-pages.js","holdings.js","report-library.js"])
+            sections=first["assets"]["sections"]["path"]
+            self.assertEqual(html.count('data-sections="./'+sections+'?'),2)
+            self.assertNotIn(' src="./'+sections,html)
+            self.assertLess(first["assets"]["main"]["gzip"],96_000)
+            late=first["assets"]["insights"]
+            self.assertIn('data-insights="./'+late["path"],html)
+            self.assertNotIn('src="./'+late["path"],html)
+            self.assertCountEqual(late["inputs"],["benchmark-comparison.js","market-compass.js"])
+            self.assertEqual(first["assets"]["style"]["inputs"][-1],"workbench.css")
+
+    def test_precompressed_static_assets_round_trip_and_skip_html(self):
+        import shutil, gzip
+        from scripts.build_workbench import compress_assets
+        if not shutil.which("node"):
+            self.skipTest("Production sidecars require node")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            m = build(root, check_js=False)
+            compress_assets(root, m, shutil.which("node"))
+            for name, row in m["assets"].items():
+                if name=="early":
+                    self.assertNotIn("encoded",row)
+                    continue
+                self.assertEqual(gzip.decompress((root/row["encoded"]["gz"]["path"]).read_bytes()),(root/row["path"]).read_bytes())
+                self.assertEqual(row["encoded"]["gz"]["bytes"],row["gzip"])
+                self.assertLess(row["encoded"]["br"]["bytes"],row["gzip"])
+                self.assertNotIn("html",row["encoded"]["br"]["path"])
+            self.assertFalse((root/"index.html.br").exists())
+
+    def test_reader_embeds_only_escaped_public_json_for_a_bounded_id(self):
+        config = (WEB.parent / "deploy/tencent-preview/nginx.conf").read_text(encoding="utf-8")
+        page = (WEB / "reports/index.html").read_text(encoding="utf-8")
+        self.assertIn('"~^[a-f0-9]{24}$" $arg_id;', config)
+        self.assertEqual(config.count("location = /reports/index.html {"), 2)
+        self.assertEqual(config.count("subrequest_output_buffer_size 64k;"), 2)
+        self.assertEqual(page.count('<!--# if expr="$reader_id" -->'), 2)
+        self.assertNotIn("encoding=\"none\"", page)
+        for collection in ("items", "guides"):
+            self.assertIn(f'virtual="/data/reports/{collection}/$reader_id.json" set="reader_{collection}"', page)
+            self.assertIn(f'echo var="reader_{collection}" encoding="entity" default=""', page)
+
+    def test_reader_only_embeds_local_files_with_a_matching_hash(self):
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            reader = build(root, check_js=False)["reader"]
+            html = (root / reader["path"]).read_text(encoding="utf-8")
+            self.assertTrue(reader["embedded"])
+            self.assertLess(reader["gzip"], 20_000)
+            self.assertEqual(reader["sha256"], hashlib.sha256(html.encode()).hexdigest())
+            self.assertIn('data-assistant-page="report-reader"', html)
+            self.assertNotIn('rel="stylesheet"', html)
+            self.assertNotIn('src="./reader.js', html)
+            self.assertEqual(html.count('<script id="reader-start">'), 1)
+            self.assertIn(reader_script(WEB).decode(), html)
+            hashed = reader["integrity"]
+            self.assertFalse(reader_shell(root, WEB, "/index.html '" + hashed + "'")["embedded"])
+            self.assertIn('src="./reader.js', (root / "reports/index.html").read_text(encoding="utf-8"))
+
+    def test_never_writes_the_source_or_loads_an_external_asset(self):
+        with self.assertRaises(ValueError):
+            build(WEB)
+        for src in ("../README.md","//example.com/app.js","https://example.com/app.js","./missing.css"):
+            with self.assertRaises(ValueError):
+                source_file(WEB,src)
+
+
+    def test_external_fallback_when_policy_has_no_matching_digest(self):
+        urls={"sections":"./other.js","early":"./a.js"}
+        tag,key,inline=opening_script(b"init();",urls,"")
+        self.assertFalse(inline)
+        self.assertIn(' src="./a.js"',tag)
+        policy="'"+key+"'"
+        self.assertTrue(opening_script(b"init();",urls,policy)[2])
+        self.assertFalse(opening_script(b"init(); ",urls,policy)[2])
+        for bad in (b"</SCRIPT>",b"<!--# include",b"<head>",b"./app.js?v=1"):
+            with self.assertRaises(ValueError):
+                opening_script(bad,urls,policy)

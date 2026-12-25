@@ -57,6 +57,23 @@ async function checks() {
   assert.equal(intervals(new Date('2026-11-19T11:45:00+08:00'),null),60000);
   assert.equal(intervals(new Date('2026-11-21T14:00:00+08:00'),null),60000);
   assert.equal(intervals(new Date('2026-10-01T10:00:00+08:00'),{market_session_day:'2026-10-01',is_trading_day:false}),60000);
+  for (const time of ['09:29:48','12:59:48']) {
+    const now=new Date('2026-11-19T'+time+'+08:00');
+    for(const failures of [0,3]) {
+      const delay=intervals(now,null,failures);
+      assert.ok(delay>=12000 && delay<=13500);
+    }
+    assert.equal(intervals(now,{market_session_day:'2026-11-19',is_trading_day:false}),60000);
+  }
+  for(const time of ['11:30:49','11:31:21','15:00:59','15:01:03']) {
+    const now=new Date('2026-11-19T'+time+'+08:00');
+    assert.equal(intervals(now,null),5000);
+    assert.equal(intervals(now,null,0,10000),10000);
+  }
+  assert.equal(intervals(new Date('2026-11-19T11:32:00+08:00'),null),60000);
+  assert.equal(intervals(new Date('2026-11-19T15:02:00+08:00'),null),60000);
+  assert.equal(intervals(new Date('2026-11-19T15:42:00+08:00'),{market:'HK'}),5000);
+  assert.equal(intervals(new Date('2026-11-19T11:45:00+08:00'),{code:'00700.HK'}),5000);
   doc.status=503; await page.tick(); assert.match(n['research-status'].textContent,/最近成功/); assert.match(text(),/日内振幅/);
   doc.status=200;doc.data={...sample(),type:'index'};await page.tick();assert.match(n['research-status'].textContent,/最近成功/);
   doc.data=sample();doc.data.change_at='2026-11-18';doc.data.metrics[1].value=-0.32;await page.tick();

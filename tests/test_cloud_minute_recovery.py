@@ -64,6 +64,45 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(payload["status"], result["status"])
         return payload
 
+    def test_preopen_keeps_previous_close_separate_until_open(self):
+        self.now = self.at("15:05")
+        self.observe("09:30")
+        self.observe("14:57", 12.5)
+        self.response = [self.row("15:00", 12.8)]
+        self.cycle()
+        tomorrow = "2026-11-20"
+        for time in ("00:00", "09:29:59"):
+            archive = recovery.project(self.db, self.output, self.symbols, self.at(time, tomorrow), "waiting")
+            self.assertEqual(archive["trade_date"], tomorrow)
+            self.assertEqual(archive["series"], {})
+            self.assertIsNone(archive["last_sample"])
+            self.assertEqual(archive["coverage"]["recovered_symbol_minutes"], 0)
+            prior = archive["previous_session"]
+            self.assertEqual(prior["trade_date"], self.day)
+            self.assertEqual(prior["series"][self.symbol][-1], [self.at("14:57").isoformat(), 12.5])
+            self.assertEqual(prior["recovered"][self.symbol][-1], [self.at("15:00").isoformat(), 12.8])
+        opening = recovery.project(self.db, self.output, self.symbols, self.at("09:30", tomorrow), "waiting")
+        self.assertNotIn("previous_session", opening)
+        self.assertEqual(opening["series"], {})
+
+    def test_repeated_checks_preserve_publication_until_a_real_change(self):
+        self.observe("09:30")
+        self.cycle()
+        def show(at):
+            return recovery.project(self.db, self.output, self.symbols, self.at(at, "2026-11-20"), "waiting")
+        first = show("00:01")
+        with patch.object(recovery, "publish") as write:
+            self.assertEqual(show("08:45"), first)
+            write.assert_not_called()
+        self.observe("14:58")
+        after = show("09:00")
+        self.assertNotEqual(after["generated_at"], first["generated_at"])
+        self.assertEqual(len(after["previous_session"]["series"][self.symbol]), 2)
+        for content in ("bad", "[]", '{"generated_at":""}', json.dumps(dict(after,generated_at="2028-03-15T00:00:00+08:00"))):
+            self.output.write_text(content)
+            self.assertEqual(show("09:01")["generated_at"], self.at("09:01", "2026-11-20").isoformat())
+            self.assertEqual(json.loads(self.output.read_bytes())["previous_session"], after["previous_session"])
+
     def test_partial_recovery_remains_available_during_late_live_publication(self):
         self.observe("09:31", price=50)
         self.response = [None, {}, self.row("09:31", 8), self.row("09:33", 11),
@@ -176,6 +215,57 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(set(codes[1:3]), {"399001.SZ", "000300.SH"})
         self.assertEqual(codes[3:], ["000032.SH"])
         self.assertTrue(all(api == "idx_mins" for api, params in self.calls))
+
+    def test_real_gap_ledger_does_not_sort_untried_indices_behind_repeat_tasks(self):
+        self.now=self.at("17:15")
+        book=recovery.GapLedger(self.path/"ranking.db")
+        self.symbols={"000032.SH":"000032.SH","399001.SZ":"sz399001",
+                      "000300.SH":"sh000300","000001.SH":"sh000001"}
+        for _ in range(5):
+            recovery.run(self.db,self.output,self.symbols,self.client,lambda:self.now,ledger=book)
+            self.now+=timedelta(minutes=6)
+        codes=[params["ts_code"] for api,params in self.calls]
+        self.assertEqual(codes[0],self.code)
+        self.assertEqual(set(codes[1:3]),{"399001.SZ","000300.SH"})
+        # The headline gets one revisit after 15 min, then yields again.
+        self.assertEqual(codes[3:],[self.code,"000032.SH"])
+
+    def test_opening_only_check_yields_to_other_indices_without_inventing_a_tick(self):
+        self.now=self.at("17:15")
+        window=recovery.elapsed_minutes(self.day,self.now)
+        self.observe("09:30:05")
+        self.response=[self.row(t[11:]) for t in sorted(window.bar_ends)]
+        def check(_):
+            self.fail("no previous close")
+        def cycle():
+            return recovery.run(self.db,self.output,self.symbols,self.client,lambda:self.now,supplement=check)
+        coverage=cycle()["coverage"]
+        self.assertEqual((coverage["missing_bar_end_minutes"],coverage["missing_opening_minutes"]),(0,1))
+        result=self.db.execute("SELECT outcome,complete FROM minute_recovery_tasks").fetchone()
+        self.assertEqual(result,("awaiting_opening",0))
+        self.now+=timedelta(minutes=20)
+        self.symbols["399001.SZ"]="sz399001"
+        self.response=[]
+        cycle()
+        self.assertEqual([q["ts_code"] for _,q in self.calls],[self.code,"399001.SZ"])
+        self.assertNotIn(self.day+"T13:00",recovery.seen_minutes(self.db,self.symbol,self.day))
+
+    def test_legacy_counter_cannot_strand_an_opening_without_a_receipt(self):
+        self.now=self.at("17:15")
+        window=recovery.elapsed_minutes(self.day,self.now)
+        self.response=[self.row(t[11:]) for t in sorted(window.bar_ends)]
+        def cycle():
+            recovery.run(self.db,self.output,self.symbols,self.client,lambda:self.now,supplement=lambda _:None)
+        cycle()
+        with self.db:
+            self.db.execute("DELETE FROM minute_recovery_full_bars")
+            self.db.execute("UPDATE minute_recovery_tasks SET retry_at=0,outcome='partial'")
+        self.now+=timedelta(minutes=20)
+        cycle()
+        self.assertEqual(len(self.calls),2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM minute_recovery_full_bars").fetchone()[0],1)
+        self.assertEqual(self.db.execute("SELECT outcome FROM minute_recovery_tasks").fetchone()[0],
+                         "awaiting_opening")
 
     def test_provider_cooldown_persists_with_empty_jobs_and_true_attempt_counts(self):
         self.symbols["399001.SZ"] = "sz399001"
@@ -316,6 +406,53 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(row, (1, "full_source_bars"))
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(slots.expected-recovery.seen_minutes(self.db, self.symbol, self.day), {self.day+"T13:00"})
+
+    def test_conflicting_source_instant_stays_open_until_a_clean_response(self):
+        self.now = self.at("19:05")
+        slots = recovery.elapsed_minutes(self.day,self.now)
+        rows = [self.row(label[11:],12.345) for label in sorted(slots.expected)]
+        # The same source timestamp in UTC conflicts with the exchange stamp.
+        # A later repeat cannot vote it back in. Two other seconds are distinct.
+        rows.extend([{**self.row("14:59",12.8),"trade_time":self.day+"T06:59:00Z"},
+                     self.row("14:59",12.345),self.row("14:59:05",12.4),
+                     self.row("14:59:47",12.6),self.row("14:59",50,code="399001.SZ")])
+        for sample in (rows,reversed(rows)):
+            points = recovery.minute_points(sample,self.code,self.day,self.now,"1min")
+            self.assertEqual([(p["timestamp"][11:19],p["price"]) for p in points[-2:]],
+                             [("14:59:05",12.4),("14:59:47",12.6)])
+            self.assertEqual(len(points),241)
+        self.observe("14:58:03",12.35)
+        self.response = rows
+        self.cycle()
+        self.assertEqual(slots.expected-recovery.seen_minutes(self.db,self.symbol,self.day),{self.day+"T14:59"})
+        self.assertEqual(self.db.execute("SELECT complete FROM minute_recovery_tasks").fetchone(),(0,))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM minute_recovery WHERE minute LIKE '%14:58'").fetchone(),(0,))
+        self.now = self.at("20:05")
+        self.response = [self.row("14:59",12.5),self.row("14:59",12.500)]
+        self.cycle()
+        self.assertEqual(self.db.execute("SELECT complete,attempts FROM minute_recovery_tasks").fetchone(),(1,2))
+        self.assertEqual(self.db.execute("SELECT price FROM minute_recovery WHERE minute LIKE '%14:59'").fetchone(),(12.5,))
+        self.assertEqual(self.db.execute("SELECT price FROM samples").fetchone(),(12.35,))
+        self.now = self.at("21:05")
+        self.cycle()
+        self.assertEqual(len(self.calls),2)
+
+    def test_conflicting_end_label_never_certifies_all_historical_bars(self):
+        self.now=self.at("21:30")
+        slots=recovery.elapsed_minutes(self.day,self.now)
+        self.response=[self.row(label[11:]) for label in sorted(slots.bar_ends)]+[self.row("15:00",13.6)]
+        self.cycle()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM minute_recovery_full_bars").fetchone(),(0,))
+        self.now=self.at("08:30","2026-11-20")
+        self.response.pop()
+        self.cycle()
+        self.assertEqual(len(self.calls),2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM minute_recovery_full_bars").fetchone(),(1,))
+        self.now += timedelta(hours=1)
+        self.cycle()
+        self.assertEqual(len(self.calls),2)
+        self.assertEqual(self.db.execute("SELECT complete,outcome FROM minute_recovery_tasks WHERE day=?",
+                                         (self.day,)).fetchone(),(1,"full_source_bars"))
 
     def test_legacy_241_unique_labels_are_closed_but_240_ambiguous_labels_retry(self):
         self.now = self.at("21:30")

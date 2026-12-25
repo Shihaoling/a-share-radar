@@ -1,0 +1,2744 @@
+{
+  "bench19-cold": [
+    {
+      "preview": 193,
+      "shell": 551,
+      "quote": 551,
+      "chart": 551,
+      "assistant": 552,
+      "summary": 672,
+      "calendar": 946,
+      "ttfb": 81,
+      "connect": 1,
+      "fcp": 440,
+      "lcp": 680,
+      "cls": 0.0011,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 31,
+      "bytes": 649933,
+      "staticBytes": 169633,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 2440,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 182,
+      "shell": 202,
+      "quote": 202,
+      "chart": 202,
+      "assistant": 207,
+      "summary": 248,
+      "calendar": 248,
+      "ttfb": 81,
+      "connect": 0,
+      "fcp": 196,
+      "lcp": 260,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 31,
+      "bytes": 9352,
+      "staticBytes": 1500,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1695,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 193,
+      "shell": 550,
+      "quote": 550,
+      "chart": 550,
+      "assistant": 552,
+      "summary": 673,
+      "calendar": 941,
+      "ttfb": 81,
+      "connect": 0,
+      "fcp": 440,
+      "lcp": 684,
+      "cls": 0.0011,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 31,
+      "bytes": 649933,
+      "staticBytes": 169633,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 2440,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 180,
+      "shell": 199,
+      "quote": 199,
+      "chart": 199,
+      "assistant": 204,
+      "summary": 243,
+      "calendar": 243,
+      "ttfb": 81,
+      "connect": 0,
+      "fcp": 192,
+      "lcp": 248,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 31,
+      "bytes": 9352,
+      "staticBytes": 1500,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1694,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 193,
+      "shell": 555,
+      "quote": 555,
+      "chart": 555,
+      "assistant": 557,
+      "summary": 676,
+      "calendar": 933,
+      "ttfb": 80,
+      "connect": 0,
+      "fcp": 428,
+      "lcp": 684,
+      "cls": 0.0011,
+      "longestTask": 50,
+      "blocked": 0,
+      "requests": 31,
+      "bytes": 649933,
+      "staticBytes": 169633,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 2443,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "preview": 171,
+      "shell": 188,
+      "quote": 188,
+      "chart": 188,
+      "assistant": 192,
+      "summary": 228,
+      "calendar": 228,
+      "ttfb": 81,
+      "connect": 0,
+      "fcp": 180,
+      "lcp": 232,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 31,
+      "bytes": 9352,
+      "staticBytes": 1500,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1684,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "lab41": [
+    {
+      "preview": 138,
+      "snapshotChart": 138,
+      "shell": 513,
+      "quote": 513,
+      "chart": 513,
+      "summary": 513,
+      "calendar": 513,
+      "assistant": 520,
+      "ttfb": 82,
+      "connect": 0,
+      "html": 134,
+      "htmlBytes": 31747,
+      "stages": {
+        "live-quotes": {
+          "start": 97,
+          "headers": 178,
+          "end": 204,
+          "bytes": 3674,
+          "protocol": "http/1.1"
+        },
+        "style": {
+          "start": 97,
+          "headers": 178,
+          "end": 382,
+          "bytes": 43928,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 97,
+          "headers": 179,
+          "end": 336,
+          "bytes": 30363,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 97,
+          "headers": 178,
+          "end": 456,
+          "bytes": 89552,
+          "protocol": "http/1.1"
+        },
+        "overview-index-intraday": {
+          "start": 513,
+          "headers": 593,
+          "end": 595,
+          "bytes": 402,
+          "protocol": "http/1.1"
+        },
+        "market-reading": {
+          "start": 513,
+          "headers": 625,
+          "end": 646,
+          "bytes": 4941,
+          "protocol": "http/1.1"
+        },
+        "minute-recovery": {
+          "start": 513,
+          "headers": 593,
+          "end": 674,
+          "bytes": 40948,
+          "protocol": "http/1.1"
+        },
+        "weekend-brief": {
+          "start": 646,
+          "headers": 726,
+          "end": 735,
+          "bytes": 2899,
+          "protocol": "http/1.1"
+        },
+        "economic-calendar-current": {
+          "start": 675,
+          "headers": 756,
+          "end": 790,
+          "bytes": 4805,
+          "protocol": "http/1.1"
+        }
+      },
+      "fcp": 512,
+      "lcp": 584,
+      "cls": 0.003,
+      "longestTask": 56,
+      "blocked": 6,
+      "requests": 30,
+      "bytes": 658816,
+      "staticBytes": 195590,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1930,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 92,
+      "snapshotChart": 92,
+      "shell": 188,
+      "quote": 188,
+      "chart": 188,
+      "summary": 188,
+      "calendar": 188,
+      "assistant": 193,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 86,
+      "htmlBytes": 300,
+      "stages": {
+        "style": {
+          "start": 89,
+          "headers": 170,
+          "end": 175,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "main": {
+          "start": 90,
+          "headers": 170,
+          "end": 172,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 90,
+          "headers": 172,
+          "end": 179,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "live-quotes": {
+          "start": 92,
+          "headers": 172,
+          "end": 177,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "overview-index-intraday": {
+          "start": 188,
+          "headers": 268,
+          "end": 271,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "minute-recovery": {
+          "start": 188,
+          "headers": 268,
+          "end": 273,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "market-reading": {
+          "start": 188,
+          "headers": 341,
+          "end": 347,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "weekend-brief": {
+          "start": 274,
+          "headers": 354,
+          "end": 362,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "economic-calendar-current": {
+          "start": 274,
+          "headers": 354,
+          "end": 357,
+          "bytes": 300,
+          "protocol": ""
+        }
+      },
+      "fcp": 100,
+      "lcp": 264,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 30,
+      "bytes": 9052,
+      "staticBytes": 1200,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1682,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 141,
+      "snapshotChart": 141,
+      "shell": 491,
+      "quote": 491,
+      "chart": 491,
+      "summary": 491,
+      "calendar": 491,
+      "assistant": 492,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 138,
+      "htmlBytes": 31747,
+      "stages": {
+        "live-quotes": {
+          "start": 101,
+          "headers": 182,
+          "end": 205,
+          "bytes": 3674,
+          "protocol": "http/1.1"
+        },
+        "style": {
+          "start": 102,
+          "headers": 182,
+          "end": 383,
+          "bytes": 43928,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 102,
+          "headers": 182,
+          "end": 456,
+          "bytes": 89552,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 102,
+          "headers": 183,
+          "end": 337,
+          "bytes": 30363,
+          "protocol": "http/1.1"
+        },
+        "overview-index-intraday": {
+          "start": 490,
+          "headers": 571,
+          "end": 575,
+          "bytes": 402,
+          "protocol": "http/1.1"
+        },
+        "minute-recovery": {
+          "start": 490,
+          "headers": 571,
+          "end": 671,
+          "bytes": 40948,
+          "protocol": "http/1.1"
+        },
+        "market-reading": {
+          "start": 491,
+          "headers": 625,
+          "end": 647,
+          "bytes": 4941,
+          "protocol": "http/1.1"
+        },
+        "weekend-brief": {
+          "start": 647,
+          "headers": 727,
+          "end": 735,
+          "bytes": 2899,
+          "protocol": "http/1.1"
+        },
+        "economic-calendar-current": {
+          "start": 673,
+          "headers": 753,
+          "end": 786,
+          "bytes": 4805,
+          "protocol": "http/1.1"
+        }
+      },
+      "fcp": 136,
+      "lcp": 556,
+      "cls": 0.003,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 30,
+      "bytes": 658816,
+      "staticBytes": 195590,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1906,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 92,
+      "snapshotChart": 92,
+      "shell": 191,
+      "quote": 191,
+      "chart": 191,
+      "summary": 191,
+      "calendar": 191,
+      "assistant": 195,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 87,
+      "htmlBytes": 300,
+      "stages": {
+        "style": {
+          "start": 89,
+          "headers": 169,
+          "end": 176,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "main": {
+          "start": 89,
+          "headers": 170,
+          "end": 178,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 89,
+          "headers": 171,
+          "end": 180,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "live-quotes": {
+          "start": 91,
+          "headers": 171,
+          "end": 182,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "overview-index-intraday": {
+          "start": 191,
+          "headers": 271,
+          "end": 274,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "minute-recovery": {
+          "start": 191,
+          "headers": 272,
+          "end": 276,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "market-reading": {
+          "start": 191,
+          "headers": 344,
+          "end": 348,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "weekend-brief": {
+          "start": 278,
+          "headers": 358,
+          "end": 360,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "economic-calendar-current": {
+          "start": 278,
+          "headers": 359,
+          "end": 365,
+          "bytes": 300,
+          "protocol": ""
+        }
+      },
+      "fcp": 104,
+      "lcp": 240,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 30,
+      "bytes": 9052,
+      "staticBytes": 1200,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1682,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 142,
+      "snapshotChart": 142,
+      "shell": 493,
+      "quote": 493,
+      "chart": 493,
+      "summary": 493,
+      "calendar": 493,
+      "assistant": 494,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 138,
+      "htmlBytes": 31747,
+      "stages": {
+        "live-quotes": {
+          "start": 100,
+          "headers": 181,
+          "end": 205,
+          "bytes": 3674,
+          "protocol": "http/1.1"
+        },
+        "style": {
+          "start": 100,
+          "headers": 181,
+          "end": 383,
+          "bytes": 43928,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 100,
+          "headers": 181,
+          "end": 457,
+          "bytes": 89552,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 101,
+          "headers": 182,
+          "end": 337,
+          "bytes": 30363,
+          "protocol": "http/1.1"
+        },
+        "overview-index-intraday": {
+          "start": 493,
+          "headers": 573,
+          "end": 577,
+          "bytes": 402,
+          "protocol": "http/1.1"
+        },
+        "minute-recovery": {
+          "start": 493,
+          "headers": 573,
+          "end": 671,
+          "bytes": 40948,
+          "protocol": "http/1.1"
+        },
+        "market-reading": {
+          "start": 493,
+          "headers": 626,
+          "end": 647,
+          "bytes": 4941,
+          "protocol": "http/1.1"
+        },
+        "weekend-brief": {
+          "start": 647,
+          "headers": 728,
+          "end": 735,
+          "bytes": 2899,
+          "protocol": "http/1.1"
+        },
+        "economic-calendar-current": {
+          "start": 675,
+          "headers": 756,
+          "end": 789,
+          "bytes": 4805,
+          "protocol": "http/1.1"
+        }
+      },
+      "fcp": 128,
+      "lcp": 564,
+      "cls": 0.003,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 30,
+      "bytes": 658816,
+      "staticBytes": 195590,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1908,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "preview": 92,
+      "snapshotChart": 92,
+      "shell": 191,
+      "quote": 191,
+      "chart": 191,
+      "summary": 191,
+      "calendar": 191,
+      "assistant": 195,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 86,
+      "htmlBytes": 300,
+      "stages": {
+        "style": {
+          "start": 89,
+          "headers": 169,
+          "end": 175,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "main": {
+          "start": 89,
+          "headers": 169,
+          "end": 177,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 89,
+          "headers": 171,
+          "end": 182,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "live-quotes": {
+          "start": 90,
+          "headers": 171,
+          "end": 180,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "overview-index-intraday": {
+          "start": 191,
+          "headers": 272,
+          "end": 273,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "minute-recovery": {
+          "start": 191,
+          "headers": 272,
+          "end": 276,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "market-reading": {
+          "start": 191,
+          "headers": 344,
+          "end": 350,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "weekend-brief": {
+          "start": 277,
+          "headers": 358,
+          "end": 360,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "economic-calendar-current": {
+          "start": 277,
+          "headers": 358,
+          "end": 362,
+          "bytes": 300,
+          "protocol": ""
+        }
+      },
+      "fcp": 104,
+      "lcp": 240,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 30,
+      "bytes": 9052,
+      "staticBytes": 1200,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1683,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "lab47b": [
+    {
+      "preview": 119,
+      "keyData": 119,
+      "snapshotChart": 119,
+      "shell": 508,
+      "quote": 508,
+      "chart": 508,
+      "summary": 508,
+      "calendar": 508,
+      "assistant": 515,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 141,
+      "htmlBytes": 33025,
+      "stages": {
+        "live-quotes": {
+          "start": 103,
+          "headers": 184,
+          "end": 211,
+          "bytes": 3674,
+          "protocol": "http/1.1"
+        },
+        "style": {
+          "start": 103,
+          "headers": 184,
+          "end": 388,
+          "bytes": 43966,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 103,
+          "headers": 184,
+          "end": 462,
+          "bytes": 89802,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 103,
+          "headers": 184,
+          "end": 342,
+          "bytes": 30810,
+          "protocol": "http/1.1"
+        },
+        "overview-index-intraday": {
+          "start": 508,
+          "headers": 588,
+          "end": 592,
+          "bytes": 402,
+          "protocol": "http/1.1"
+        },
+        "minute-recovery": {
+          "start": 508,
+          "headers": 588,
+          "end": 707,
+          "bytes": 40948,
+          "protocol": "http/1.1"
+        }
+      },
+      "fcp": 152,
+      "lcp": 588,
+      "cls": 0.0011,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 27,
+      "bytes": 648184,
+      "staticBytes": 197603,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1919,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 93,
+      "keyData": 93,
+      "snapshotChart": 93,
+      "shell": 194,
+      "quote": 194,
+      "chart": 194,
+      "summary": 194,
+      "calendar": 194,
+      "assistant": 197,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 88,
+      "htmlBytes": 300,
+      "stages": {
+        "style": {
+          "start": 90,
+          "headers": 170,
+          "end": 176,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "main": {
+          "start": 90,
+          "headers": 171,
+          "end": 181,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 90,
+          "headers": 171,
+          "end": 179,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "live-quotes": {
+          "start": 92,
+          "headers": 173,
+          "end": 183,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "overview-index-intraday": {
+          "start": 193,
+          "headers": 274,
+          "end": 277,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "minute-recovery": {
+          "start": 194,
+          "headers": 274,
+          "end": 280,
+          "bytes": 300,
+          "protocol": ""
+        }
+      },
+      "fcp": 168,
+      "lcp": 252,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 27,
+      "bytes": 8152,
+      "staticBytes": 1200,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1611,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 115,
+      "keyData": 115,
+      "snapshotChart": 115,
+      "shell": 494,
+      "quote": 494,
+      "chart": 494,
+      "summary": 494,
+      "calendar": 494,
+      "assistant": 501,
+      "ttfb": 81,
+      "connect": 1,
+      "html": 141,
+      "htmlBytes": 33025,
+      "stages": {
+        "live-quotes": {
+          "start": 102,
+          "headers": 182,
+          "end": 206,
+          "bytes": 3674,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 102,
+          "headers": 182,
+          "end": 338,
+          "bytes": 30810,
+          "protocol": "http/1.1"
+        },
+        "style": {
+          "start": 102,
+          "headers": 182,
+          "end": 383,
+          "bytes": 43966,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 102,
+          "headers": 182,
+          "end": 458,
+          "bytes": 89802,
+          "protocol": "http/1.1"
+        },
+        "overview-index-intraday": {
+          "start": 494,
+          "headers": 575,
+          "end": 578,
+          "bytes": 402,
+          "protocol": "http/1.1"
+        },
+        "minute-recovery": {
+          "start": 494,
+          "headers": 575,
+          "end": 696,
+          "bytes": 40948,
+          "protocol": "http/1.1"
+        }
+      },
+      "fcp": 136,
+      "lcp": 572,
+      "cls": 0.0011,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 27,
+      "bytes": 648184,
+      "staticBytes": 197603,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1904,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 92,
+      "keyData": 92,
+      "snapshotChart": 92,
+      "shell": 197,
+      "quote": 197,
+      "chart": 197,
+      "summary": 197,
+      "calendar": 197,
+      "assistant": 201,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 87,
+      "htmlBytes": 300,
+      "stages": {
+        "style": {
+          "start": 90,
+          "headers": 170,
+          "end": 179,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "tools": {
+          "start": 90,
+          "headers": 170,
+          "end": 175,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 90,
+          "headers": 170,
+          "end": 183,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "live-quotes": {
+          "start": 91,
+          "headers": 171,
+          "end": 180,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "overview-index-intraday": {
+          "start": 197,
+          "headers": 277,
+          "end": 279,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "minute-recovery": {
+          "start": 197,
+          "headers": 277,
+          "end": 281,
+          "bytes": 300,
+          "protocol": ""
+        }
+      },
+      "fcp": 108,
+      "lcp": 244,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 27,
+      "bytes": 8152,
+      "staticBytes": 1200,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1689,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 117,
+      "keyData": 117,
+      "snapshotChart": 117,
+      "shell": 497,
+      "quote": 497,
+      "chart": 497,
+      "summary": 497,
+      "calendar": 497,
+      "assistant": 504,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 140,
+      "htmlBytes": 33025,
+      "stages": {
+        "live-quotes": {
+          "start": 101,
+          "headers": 181,
+          "end": 205,
+          "bytes": 3674,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 101,
+          "headers": 181,
+          "end": 337,
+          "bytes": 30810,
+          "protocol": "http/1.1"
+        },
+        "style": {
+          "start": 101,
+          "headers": 181,
+          "end": 382,
+          "bytes": 43966,
+          "protocol": "http/1.1"
+        },
+        "main": {
+          "start": 101,
+          "headers": 181,
+          "end": 457,
+          "bytes": 89802,
+          "protocol": "http/1.1"
+        },
+        "overview-index-intraday": {
+          "start": 496,
+          "headers": 577,
+          "end": 579,
+          "bytes": 402,
+          "protocol": "http/1.1"
+        },
+        "minute-recovery": {
+          "start": 497,
+          "headers": 577,
+          "end": 695,
+          "bytes": 40948,
+          "protocol": "http/1.1"
+        }
+      },
+      "fcp": 128,
+      "lcp": 580,
+      "cls": 0.0042,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 27,
+      "bytes": 648184,
+      "staticBytes": 197603,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1910,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "preview": 93,
+      "keyData": 93,
+      "snapshotChart": 93,
+      "shell": 200,
+      "quote": 200,
+      "chart": 200,
+      "summary": 200,
+      "calendar": 200,
+      "assistant": 204,
+      "ttfb": 81,
+      "connect": 0,
+      "html": 87,
+      "htmlBytes": 300,
+      "stages": {
+        "style": {
+          "start": 90,
+          "headers": 171,
+          "end": 186,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "main": {
+          "start": 90,
+          "headers": 171,
+          "end": 178,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "tools": {
+          "start": 90,
+          "headers": 171,
+          "end": 181,
+          "bytes": 300,
+          "protocol": "http/1.1"
+        },
+        "live-quotes": {
+          "start": 92,
+          "headers": 172,
+          "end": 183,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "overview-index-intraday": {
+          "start": 199,
+          "headers": 280,
+          "end": 283,
+          "bytes": 300,
+          "protocol": ""
+        },
+        "minute-recovery": {
+          "start": 200,
+          "headers": 280,
+          "end": 286,
+          "bytes": 300,
+          "protocol": ""
+        }
+      },
+      "fcp": 100,
+      "lcp": 248,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 27,
+      "bytes": 8152,
+      "staticBytes": 1200,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1695,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "live29": [
+    {
+      "preview": 2438,
+      "snapshotChart": 2438,
+      "shell": 3737,
+      "quote": 3737,
+      "chart": 3737,
+      "summary": 3737,
+      "calendar": 3738,
+      "assistant": 3955,
+      "ttfb": 1841,
+      "connect": 1442,
+      "html": 2430,
+      "htmlBytes": 30626,
+      "stages": {
+        "style": {
+          "start": 2338,
+          "headers": 3146,
+          "end": 3320,
+          "bytes": 41472,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 2338,
+          "headers": 3633,
+          "end": 3678,
+          "bytes": 84648,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 2338,
+          "headers": 3879,
+          "end": 3952,
+          "bytes": 30033,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 2342,
+          "headers": 3634,
+          "end": 3678,
+          "bytes": 3808,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 2384,
+      "lcp": 3792,
+      "cls": 0.0018,
+      "longestTask": 56,
+      "blocked": 6,
+      "requests": 9,
+      "bytes": 216539,
+      "staticBytes": 186779,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 5712,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 9,
+      "snapshotChart": 9,
+      "shell": 23,
+      "quote": 23,
+      "chart": 23,
+      "summary": 23,
+      "calendar": 23,
+      "assistant": 27,
+      "ttfb": 1,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 44,
+      "lcp": 76,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 6,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1646,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 4829,
+      "snapshotChart": 4829,
+      "shell": 17926,
+      "quote": 17926,
+      "chart": 17926,
+      "summary": 17926,
+      "calendar": 17926,
+      "assistant": 20758,
+      "ttfb": 2518,
+      "connect": 1480,
+      "html": 4813,
+      "htmlBytes": 30626,
+      "stages": {
+        "style": {
+          "start": 4134,
+          "headers": 6061,
+          "end": 10910,
+          "bytes": 41472,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 4134,
+          "headers": 12694,
+          "end": 17858,
+          "bytes": 84648,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 4134,
+          "headers": 17857,
+          "end": 20748,
+          "bytes": 30033,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 4139,
+          "headers": 17856,
+          "end": 17932,
+          "bytes": 300,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 4168,
+      "lcp": 17956,
+      "cls": 0.0018,
+      "longestTask": 64,
+      "blocked": 14,
+      "requests": 8,
+      "bytes": 189587,
+      "staticBytes": 186779,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 22483,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 7,
+      "snapshotChart": 7,
+      "shell": 20,
+      "quote": 20,
+      "chart": 20,
+      "summary": 20,
+      "calendar": 20,
+      "assistant": 24,
+      "ttfb": 1,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 4,
+          "headers": 4,
+          "end": 4,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 4,
+          "headers": 4,
+          "end": 4,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 44,
+      "lcp": 60,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 5,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1653,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 3166,
+      "snapshotChart": 3166,
+      "shell": 4028,
+      "quote": 4028,
+      "chart": 4028,
+      "summary": 4028,
+      "calendar": 4028,
+      "assistant": 4284,
+      "ttfb": 2770,
+      "connect": 813,
+      "html": 3145,
+      "htmlBytes": 30628,
+      "stages": {
+        "style": {
+          "start": 3131,
+          "headers": 3648,
+          "end": 3707,
+          "bytes": 41472,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 3131,
+          "headers": 3931,
+          "end": 3990,
+          "bytes": 84648,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 3131,
+          "headers": 4278,
+          "end": 4278,
+          "bytes": 30033,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 3138,
+          "headers": 3990,
+          "end": 3990,
+          "bytes": 3808,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 4028,
+          "headers": 5384,
+          "end": 5384,
+          "bytes": 402,
+          "protocol": "h2"
+        },
+        "minute-recovery": {
+          "start": 4028,
+          "headers": 5389,
+          "end": 5398,
+          "bytes": 43669,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 3160,
+      "lcp": 4080,
+      "cls": 0.0018,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 17,
+      "bytes": 491984,
+      "staticBytes": 186781,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 6048,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "preview": 8,
+      "snapshotChart": 8,
+      "shell": 20,
+      "quote": 20,
+      "chart": 20,
+      "summary": 20,
+      "calendar": 20,
+      "assistant": 24,
+      "ttfb": 0,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 4,
+          "headers": 4,
+          "end": 4,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 4,
+          "headers": 4,
+          "end": 4,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 4,
+          "headers": 4,
+          "end": 4,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 6,
+          "headers": 790,
+          "end": 791,
+          "bytes": 300,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 20,
+          "headers": 790,
+          "end": 791,
+          "bytes": 300,
+          "protocol": "h2"
+        },
+        "minute-recovery": {
+          "start": 20,
+          "headers": 790,
+          "end": 793,
+          "bytes": 300,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 48,
+      "lcp": 64,
+      "cls": 0.0014,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 17,
+      "bytes": 3677,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1644,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "live41": [
+    {
+      "preview": 15346,
+      "snapshotChart": 15346,
+      "shell": 69902,
+      "quote": 69902,
+      "chart": 69902,
+      "summary": 69902,
+      "calendar": 69902,
+      "assistant": 73028,
+      "ttfb": 5419,
+      "connect": 3292,
+      "html": 15339,
+      "htmlBytes": 32518,
+      "stages": {
+        "style": {
+          "start": 9624,
+          "headers": 20953,
+          "end": 34402,
+          "bytes": 43928,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 9624,
+          "headers": 36688,
+          "end": 69835,
+          "bytes": 89552,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 9624,
+          "headers": 56964,
+          "end": 73023,
+          "bytes": 30363,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 9626,
+          "headers": 0,
+          "end": 54631,
+          "bytes": 0,
+          "protocol": ""
+        }
+      },
+      "fcp": 9660,
+      "lcp": 69960,
+      "cls": 0.0018,
+      "longestTask": 64,
+      "blocked": 14,
+      "requests": 7,
+      "bytes": 198417,
+      "staticBytes": 196361,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 74777,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 10,
+      "snapshotChart": 10,
+      "shell": 25,
+      "quote": 25,
+      "chart": 25,
+      "summary": 25,
+      "calendar": 25,
+      "assistant": 29,
+      "ttfb": 2,
+      "connect": 2,
+      "html": 2,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 6,
+          "headers": 6,
+          "end": 6,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 6,
+          "headers": 6,
+          "end": 6,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 6,
+          "headers": 6,
+          "end": 6,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 52,
+      "lcp": 68,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 5,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1647,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 16842,
+      "snapshotChart": 16842,
+      "ttfb": 12297,
+      "connect": 826,
+      "html": 16824,
+      "htmlBytes": 32523,
+      "stages": {
+        "style": {
+          "start": 12306,
+          "headers": 19103,
+          "end": 28001,
+          "bytes": 43928,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 12314,
+          "headers": 0,
+          "end": 57315,
+          "bytes": 0,
+          "protocol": ""
+        }
+      },
+      "fcp": 12344,
+      "lcp": 16864,
+      "cls": 0.0018,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 3,
+      "bytes": 76451,
+      "staticBytes": 76451,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 113916,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 18,
+      "snapshotChart": 18,
+      "shell": 24652,
+      "quote": 24652,
+      "chart": 24652,
+      "summary": 24652,
+      "calendar": 24652,
+      "assistant": 27687,
+      "ttfb": 1,
+      "connect": 1,
+      "html": 2,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 11,
+          "headers": 11,
+          "end": 11,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 12,
+          "headers": 12651,
+          "end": 24597,
+          "bytes": 89552,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 12,
+          "headers": 26281,
+          "end": 27682,
+          "bytes": 30363,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 16,
+          "headers": 0,
+          "end": 24659,
+          "bytes": 0,
+          "protocol": ""
+        }
+      },
+      "fcp": 40,
+      "lcp": 24684,
+      "cls": 0.0011,
+      "longestTask": 53,
+      "blocked": 3,
+      "requests": 8,
+      "bytes": 122423,
+      "staticBytes": 119915,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 29427,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 17201,
+      "snapshotChart": 17201,
+      "ttfb": 7358,
+      "connect": 2789,
+      "html": 17186,
+      "htmlBytes": 32521,
+      "stages": {
+        "live-quotes": {
+          "start": 7378,
+          "headers": 0,
+          "end": 52379,
+          "bytes": 0,
+          "protocol": ""
+        }
+      },
+      "fcp": 7400,
+      "lcp": 17236,
+      "cls": 0.0018,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 2,
+      "bytes": 32521,
+      "staticBytes": 32521,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 108976,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "shell": 80892,
+      "assistant": 86019,
+      "quote": 86614,
+      "chart": 95841,
+      "summary": 101361,
+      "ttfb": 1,
+      "connect": 1,
+      "html": 2,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 5,
+          "headers": 2438,
+          "end": 25295,
+          "bytes": 43928,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 5,
+          "headers": 47313,
+          "end": 80845,
+          "bytes": 89552,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 5,
+          "headers": 78888,
+          "end": 86011,
+          "bytes": 30363,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 80892,
+          "headers": 86570,
+          "end": 86571,
+          "bytes": 3808,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 80892,
+          "headers": 87068,
+          "end": 87068,
+          "bytes": 402,
+          "protocol": "h2"
+        },
+        "minute-recovery": {
+          "start": 80892,
+          "headers": 87640,
+          "end": 95795,
+          "bytes": 43674,
+          "protocol": "h2"
+        },
+        "market-reading": {
+          "start": 85094,
+          "headers": 101320,
+          "end": 101320,
+          "bytes": 5112,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 24,
+      "lcp": 101376,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 10,
+      "bytes": 216839,
+      "staticBytes": 163843,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 101610,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "live43": [
+    {
+      "preview": 3026,
+      "keyData": 3026,
+      "snapshotChart": 3026,
+      "shell": 5168,
+      "quote": 5168,
+      "chart": 5168,
+      "summary": 5168,
+      "calendar": 5168,
+      "assistant": 5631,
+      "ttfb": 2999,
+      "connect": 2355,
+      "html": 3048,
+      "htmlBytes": 33444,
+      "stages": {
+        "style": {
+          "start": 3007,
+          "headers": 3427,
+          "end": 3467,
+          "bytes": 43966,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 3007,
+          "headers": 3823,
+          "end": 5108,
+          "bytes": 89762,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 3007,
+          "headers": 5425,
+          "end": 5625,
+          "bytes": 30363,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 3014,
+          "headers": 5157,
+          "end": 5157,
+          "bytes": 3808,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 5168,
+          "headers": 6498,
+          "end": 6499,
+          "bytes": 402,
+          "protocol": "h2"
+        },
+        "minute-recovery": {
+          "start": 5168,
+          "headers": 6934,
+          "end": 7284,
+          "bytes": 43671,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 3076,
+      "lcp": 5232,
+      "cls": 0.0011,
+      "longestTask": 56,
+      "blocked": 6,
+      "requests": 11,
+      "bytes": 271368,
+      "staticBytes": 197535,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 7376,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 8,
+      "keyData": 8,
+      "snapshotChart": 8,
+      "shell": 21,
+      "quote": 21,
+      "chart": 21,
+      "summary": 21,
+      "calendar": 21,
+      "assistant": 25,
+      "ttfb": 1,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 40,
+      "lcp": 72,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 6,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1644,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 14087,
+      "keyData": 14087,
+      "snapshotChart": 14087,
+      "shell": 50553,
+      "quote": 50553,
+      "chart": 50553,
+      "summary": 50553,
+      "calendar": 50553,
+      "assistant": 52717,
+      "ttfb": 3561,
+      "connect": 2456,
+      "html": 19884,
+      "htmlBytes": 33444,
+      "stages": {
+        "style": {
+          "start": 14066,
+          "headers": 36133,
+          "end": 41726,
+          "bytes": 43966,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 14066,
+          "headers": 42382,
+          "end": 50490,
+          "bytes": 89762,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 14066,
+          "headers": 45765,
+          "end": 52712,
+          "bytes": 30363,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 14072,
+          "headers": 45765,
+          "end": 50490,
+          "bytes": 3808,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 14116,
+      "lcp": 50620,
+      "cls": 0.0011,
+      "longestTask": 59,
+      "blocked": 9,
+      "requests": 7,
+      "bytes": 203399,
+      "staticBytes": 197535,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 54381,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 8,
+      "keyData": 8,
+      "snapshotChart": 8,
+      "shell": 22,
+      "quote": 22,
+      "chart": 22,
+      "summary": 22,
+      "calendar": 22,
+      "assistant": 26,
+      "ttfb": 1,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 40,
+      "lcp": 76,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 5,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1641,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 3459,
+      "keyData": 3459,
+      "snapshotChart": 3459,
+      "shell": 15284,
+      "quote": 15284,
+      "chart": 15284,
+      "summary": 15284,
+      "calendar": 15284,
+      "assistant": 16727,
+      "ttfb": 2793,
+      "connect": 1056,
+      "html": 3933,
+      "htmlBytes": 33449,
+      "stages": {
+        "style": {
+          "start": 3440,
+          "headers": 5511,
+          "end": 6801,
+          "bytes": 43966,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 3440,
+          "headers": 7955,
+          "end": 15223,
+          "bytes": 89762,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 3440,
+          "headers": 11117,
+          "end": 16722,
+          "bytes": 30363,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 3446,
+          "headers": 11116,
+          "end": 15223,
+          "bytes": 3808,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 3492,
+      "lcp": 15340,
+      "cls": 0.0011,
+      "longestTask": 58,
+      "blocked": 8,
+      "requests": 8,
+      "bytes": 203856,
+      "staticBytes": 197540,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 18414,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "preview": 8,
+      "keyData": 8,
+      "snapshotChart": 8,
+      "shell": 22,
+      "quote": 22,
+      "chart": 22,
+      "summary": 22,
+      "calendar": 22,
+      "assistant": 25,
+      "ttfb": 2,
+      "connect": 2,
+      "html": 2,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 5,
+          "headers": 5,
+          "end": 5,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 44,
+      "lcp": 60,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 5,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1641,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "live45": [
+    {
+      "preview": 2366,
+      "keyData": 2366,
+      "snapshotChart": 2366,
+      "shell": 3499,
+      "quote": 3499,
+      "chart": 3499,
+      "summary": 3499,
+      "calendar": 3499,
+      "assistant": 3507,
+      "ttfb": 2022,
+      "connect": 1027,
+      "html": 2385,
+      "htmlBytes": 33444,
+      "stages": {
+        "style": {
+          "start": 2348,
+          "headers": 2808,
+          "end": 2852,
+          "bytes": 43966,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 2348,
+          "headers": 3121,
+          "end": 3436,
+          "bytes": 89802,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 2348,
+          "headers": 3169,
+          "end": 3474,
+          "bytes": 30810,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 2353,
+          "headers": 3169,
+          "end": 3437,
+          "bytes": 3808,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 3499,
+          "headers": 5090,
+          "end": 5091,
+          "bytes": 402,
+          "protocol": "h2"
+        },
+        "minute-recovery": {
+          "start": 3499,
+          "headers": 5097,
+          "end": 5110,
+          "bytes": 43673,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 2416,
+      "lcp": 3564,
+      "cls": 0.0011,
+      "longestTask": 60,
+      "blocked": 10,
+      "requests": 11,
+      "bytes": 271857,
+      "staticBytes": 198022,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 5127,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 6,
+      "keyData": 6,
+      "snapshotChart": 6,
+      "shell": 21,
+      "quote": 21,
+      "chart": 21,
+      "summary": 21,
+      "calendar": 21,
+      "assistant": 24,
+      "ttfb": 1,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 5,
+          "headers": 505,
+          "end": 508,
+          "bytes": 300,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 20,
+          "headers": 506,
+          "end": 508,
+          "bytes": 300,
+          "protocol": "h2"
+        },
+        "minute-recovery": {
+          "start": 20,
+          "headers": 506,
+          "end": 509,
+          "bytes": 300,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 40,
+      "lcp": 76,
+      "cls": 0.0011,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 15,
+      "bytes": 137232,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1643,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "preview": 3106,
+      "keyData": 3106,
+      "snapshotChart": 3107,
+      "ttfb": 3076,
+      "connect": 2014,
+      "html": 4712,
+      "htmlBytes": 33444,
+      "stages": {
+        "style": {
+          "start": 3087,
+          "headers": 8090,
+          "end": 21676,
+          "bytes": 43966,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 3094,
+          "headers": 0,
+          "end": 48098,
+          "bytes": 0,
+          "protocol": ""
+        }
+      },
+      "fcp": 3136,
+      "lcp": 3136,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 3,
+      "bytes": 77410,
+      "staticBytes": 77410,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 74696,
+      "profile": "cold",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 12,
+      "keyData": 12,
+      "snapshotChart": 12,
+      "shell": 27779,
+      "quote": 27779,
+      "chart": 27779,
+      "summary": 27779,
+      "calendar": 27779,
+      "assistant": 35153,
+      "ttfb": 1,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 6,
+          "headers": 6,
+          "end": 6,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 6,
+          "headers": 14373,
+          "end": 27716,
+          "bytes": 89802,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 6,
+          "headers": 23134,
+          "end": 35144,
+          "bytes": 30810,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 10,
+          "headers": 23134,
+          "end": 35144,
+          "bytes": 3808,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 28,
+      "lcp": 27812,
+      "cls": 0.0011,
+      "longestTask": 60,
+      "blocked": 10,
+      "requests": 7,
+      "bytes": 126476,
+      "staticBytes": 120612,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 36869,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 2,
+      "errors": 0
+    },
+    {
+      "preview": 2539,
+      "keyData": 2539,
+      "snapshotChart": 2539,
+      "shell": 13226,
+      "quote": 13226,
+      "chart": 13226,
+      "summary": 13226,
+      "calendar": 13226,
+      "assistant": 15133,
+      "ttfb": 1925,
+      "connect": 1159,
+      "html": 3098,
+      "htmlBytes": 33447,
+      "stages": {
+        "style": {
+          "start": 2529,
+          "headers": 4207,
+          "end": 5364,
+          "bytes": 43966,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 2529,
+          "headers": 6743,
+          "end": 13165,
+          "bytes": 89802,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 2529,
+          "headers": 9285,
+          "end": 15127,
+          "bytes": 30810,
+          "protocol": "h2"
+        },
+        "live-quotes": {
+          "start": 2532,
+          "headers": 9285,
+          "end": 13165,
+          "bytes": 3808,
+          "protocol": "h2"
+        },
+        "overview-index-intraday": {
+          "start": 13226,
+          "headers": 16669,
+          "end": 16669,
+          "bytes": 402,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 2564,
+      "lcp": 13296,
+      "cls": 0,
+      "longestTask": 58,
+      "blocked": 8,
+      "requests": 10,
+      "bytes": 228187,
+      "staticBytes": 198025,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 16829,
+      "profile": "cold",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    },
+    {
+      "preview": 5,
+      "keyData": 5,
+      "snapshotChart": 5,
+      "shell": 15,
+      "quote": 15,
+      "chart": 15,
+      "summary": 15,
+      "calendar": 15,
+      "assistant": 18,
+      "ttfb": 0,
+      "connect": 0,
+      "html": 1,
+      "htmlBytes": 0,
+      "stages": {
+        "style": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "main": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        },
+        "tools": {
+          "start": 3,
+          "headers": 3,
+          "end": 3,
+          "bytes": 0,
+          "protocol": "h2"
+        }
+      },
+      "fcp": 36,
+      "lcp": 52,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 6,
+      "bytes": 0,
+      "staticBytes": 0,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 1636,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 3,
+      "errors": 0
+    }
+  ],
+  "live47": [
+    {
+      "ttfb": 14499,
+      "connect": 13360,
+      "html": 0,
+      "htmlBytes": 300,
+      "stages": {},
+      "fcp": null,
+      "lcp": null,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 1,
+      "bytes": 300,
+      "staticBytes": 300,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 54118,
+      "profile": "cold",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    },
+    {
+      "ttfb": 15226,
+      "connect": 14357,
+      "html": 0,
+      "htmlBytes": 300,
+      "stages": {},
+      "fcp": null,
+      "lcp": null,
+      "cls": 0,
+      "longestTask": 0,
+      "blocked": 0,
+      "requests": 1,
+      "bytes": 300,
+      "staticBytes": 300,
+      "scroll": 0,
+      "overflow": false,
+      "elapsed": 54841,
+      "profile": "revisit",
+      "width": 1440,
+      "run": 1,
+      "errors": 0
+    }
+  ],
+  "answer45": [
+    {
+      "step": 10,
+      "text": 10,
+      "error": false,
+      "ready": 30,
+      "kind": "etf",
+      "opened": 6552,
+      "errors": 0
+    },
+    {
+      "step": 6,
+      "text": 6,
+      "error": false,
+      "ready": 31,
+      "kind": "bank",
+      "opened": 6552,
+      "errors": 0
+    }
+  ],
+  "reader-metrics": [
+    {
+      "version": "before",
+      "sample": 1,
+      "assistant": 381,
+      "title": 422,
+      "guide": 423,
+      "canvas": 1363,
+      "requests": 18,
+      "bytes": 621635,
+      "fcp": 296
+    },
+    {
+      "version": "after",
+      "sample": 1,
+      "guide": 220,
+      "title": 222,
+      "assistant": 250,
+      "canvas": 1205,
+      "requests": 10,
+      "bytes": 602464,
+      "fcp": 140
+    },
+    {
+      "version": "before",
+      "sample": 2,
+      "assistant": 376,
+      "guide": 415,
+      "title": 417,
+      "canvas": 1388,
+      "requests": 18,
+      "bytes": 621635,
+      "fcp": 304
+    },
+    {
+      "version": "after",
+      "sample": 2,
+      "guide": 222,
+      "title": 226,
+      "assistant": 248,
+      "canvas": 1205,
+      "requests": 10,
+      "bytes": 602464,
+      "fcp": 140
+    },
+    {
+      "version": "before",
+      "sample": 3,
+      "assistant": 377,
+      "guide": 417,
+      "title": 420,
+      "canvas": 1402,
+      "requests": 18,
+      "bytes": 621635,
+      "fcp": 300
+    },
+    {
+      "version": "after",
+      "sample": 3,
+      "guide": 225,
+      "title": 229,
+      "assistant": 253,
+      "canvas": 1188,
+      "requests": 10,
+      "bytes": 602464,
+      "fcp": 140
+    }
+  ],
+  "public-hang47": [
+    "main fully interactive 38.931 [False, True] []",
+    "main late response did not reset app or tab 75.52"
+  ],
+  "stall47b": [
+    "style fully interactive 5.914 [False, True] []",
+    "main fully interactive 5.912 [False, True] []",
+    "tools fully interactive 5.975 [False, True] []",
+    "style late response did not reset app or tab 71.22",
+    "tools late response did not reset app or tab 71.22",
+    "main late response did not reset app or tab 71.22"
+  ],
+  "clean47": [
+    "200 7.31 ",
+    "HTML 200",
+    "200 14.755 workbench-style.581ab80eca68e5cc.css?v=581ab80eca68e5cc",
+    "200 23.39 workbench-style.581ab80eca68e5cc.css?v=581ab80eca68e5cc&retry=1",
+    "200 35.402 workbench-main.5b2c688597f28f06.js?v=5b2c688597f28f06",
+    "chart 35.811",
+    "200 40.963 workbench-tools.46030e70808ae0ea.js?v=46030e70808ae0ea",
+    "assistant 41.118",
+    "click 41.16"
+  ]
+}

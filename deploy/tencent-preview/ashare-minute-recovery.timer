@@ -2,9 +2,16 @@
 Description=Check for missing real A-share minutes
 
 [Timer]
-OnCalendar=*-*-* *:*:55 Asia/Shanghai
-AccuracySec=1s
-RandomizedDelaySec=2s
+# Share :22 with the primary/secondary news rotation on disjoint minutes.
+# Off session, preserve a check every minute, including lunch and weekends.
+OnCalendar=Mon..Fri *-*-* 09:33/10,39/10:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:03/10,09/10:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:03,09,13,19,23,29:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 00..08,12,15..23:*:55 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 09:00..29:55 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:30..59:55 Asia/Shanghai
+OnCalendar=Sat,Sun *-*-* *:*:55 Asia/Shanghai
+AccuracySec=250ms
 Persistent=true
 Unit=ashare-minute-recovery.service
 

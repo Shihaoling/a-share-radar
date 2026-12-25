@@ -1,7 +1,7 @@
 """Atomic local progress snapshots and an explicitly loopback-only monitor.
 
-Only the configured HTML and progress JSON are served. This is not a general
-file server and it has no upload or remote-network capability. ``updated_at``
+The monitor serves its configured HTML, three named display assets and the
+progress JSON over loopback. ``updated_at``
 changes only when the trainer reports an event, never on a server heartbeat.
 """
 from __future__ import annotations
@@ -17,6 +17,11 @@ import time
 from urllib.parse import urlsplit
 
 
+_MONITOR_ASSETS = {
+    "/training-monitor.js": "application/javascript",
+    "/list-scroll.js": "application/javascript",
+    "/list-scroll.css": "text/css",
+}
 _LOCKS = {}
 _LOCKS_GUARD = threading.Lock()
 
@@ -158,6 +163,14 @@ class MonitorServer:
                         self._reply(503, {"error": "Monitor page unavailable"})
                     else:
                         self._reply(200, data, "text/html; charset=utf-8")
+                elif route in _MONITOR_ASSETS:
+                    asset = monitor.html_path.parent / route[1:]
+                    try:
+                        data = asset.read_bytes()
+                    except OSError:
+                        self._reply(404, {"error": "Not found"})
+                    else:
+                        self._reply(200, data, _MONITOR_ASSETS[route] + "; charset=utf-8")
                 elif route == "/progress.json":
                     try:
                         payload = monitor.progress_path.read_text(encoding="utf-8")

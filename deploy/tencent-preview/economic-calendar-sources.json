@@ -63,9 +63,29 @@
       "definition": "衡量美国城市消费者购买的一篮子商品和服务的价格变化，各类别以消费支出为基础加权。核心 CPI 剔除食品和能源，用于观察较持续的价格变化。",
       "formula": "CPI 同比涨幅（通常用未季调指数）＝（本月 CPI ÷ 上年同月 CPI－1）×100%。\nCPI 环比涨幅（通常用季调指数）＝（本月 CPI ÷ 上月 CPI－1）×100%。",
       "method_url": "https://www.bls.gov/opub/hom/cpi/calculation.htm"
+    },
+    "us_fed_rate": {
+      "country": "美国",
+      "name": "美联储利率决议（FOMC）",
+      "short_name": "美联储利率决议",
+      "definition": "美国联邦公开市场委员会在议息会议后公布联邦基金利率的目标区间。联邦基金利率是存款机构之间拆借隔夜准备金的利率。目标区间由委员会设定，政策执行以引导实际市场利率处于区间内为目标。",
+      "formula": "目标区间由委员会设定，无统计计算公式。\n区间中点＝（上限＋下限）÷2。本次调整的基点数＝（本次区间中点－上次区间中点）×100（利率按百分比数值代入）。",
+      "method_url": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"
     }
   },
   "events": [
+    {
+      "indicator": "us_fed_rate",
+      "at": "2026-12-10T03:00:00+08:00",
+      "period": "2026 年 12 月议息会议",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+    },
+    {
+      "indicator": "us_fed_rate",
+      "at": "2027-01-28T03:00:00+08:00",
+      "period": "2027 年 1 月议息会议",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+    },
     {
       "indicator": "us_jobs",
       "at": "2026-01-09T21:30:00+08:00",
@@ -378,6 +398,14 @@
     }
   ],
   "release_observations": {
+    "us_fed_rate:2026-12-10T03:00:00+08:00": {
+      "metrics": [
+        {"label": "目标区间下限", "value": 4, "unit": "%"},
+        {"label": "目标区间上限", "value": 4.25, "unit": "%"},
+        {"label": "本次调整", "value": 25, "unit": "基点"}
+      ],
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm"
+    },
     "us_jobs:2026-11-06T21:30:00+08:00": {
       "source_url": "https://www.bls.gov/news.release/archives/empsit_11062026.pdf",
       "metrics": [

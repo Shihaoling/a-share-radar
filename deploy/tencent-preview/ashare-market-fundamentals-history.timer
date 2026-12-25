@@ -1,0 +1,12 @@
+[Unit]
+Description=Use idle history slots, with extra weekend slots for missing daily cross sections
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 00..08,16..23:*:08,40 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 12:05..49:08,40 Asia/Shanghai
+OnCalendar=Sat,Sun *-*-* *:*:08,18,28,40,50 Asia/Shanghai
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

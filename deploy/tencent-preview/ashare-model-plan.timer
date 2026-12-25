@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh private model allowance for shared task scheduling
+
+[Timer]
+OnBootSec=55s
+OnCalendar=*-*-* *:*:04,34
+AccuracySec=2s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

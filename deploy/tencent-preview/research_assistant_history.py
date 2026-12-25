@@ -119,18 +119,23 @@ class History:
                                                        json.dumps(progress,ensure_ascii=False) if progress else None))
         return {"id": ident, "count": count, "summarized": summarized}
 
-    def context(self, owner, ident):
+    def context(self, owner, ident, *, for_lookup=False):
         if ident is None:
             return {"history": [], "conversation_summary": ""}
         with closing(self.db()) as db:
             thread = self.owned(db, owner, ident)
             count, through = thread["turn_count"], thread["summarized"]
             start = max(0, count-CONTEXT_MAX, min(through, count-RECENT))
+            lower=max(0,count-CONTEXT_MAX) if for_lookup else start
             rows = db.execute("""SELECT question, answer, sources FROM conversation_turns
-                WHERE conversation=? AND seq>? AND seq<=? ORDER BY seq""", (ident, start, count))
+                WHERE conversation=? AND seq>? AND seq<=? ORDER BY seq""", (ident, lower, count))
+            turns=list(map(model_turn,rows))
             history = [{"role": role, "text": row[field]}
-                       for row in map(model_turn,rows) for role, field in (("user", "question"), ("assistant", "answer"))]
-        return {"history": history, "conversation_summary": thread["summary"]}
+                       for row in turns[start-lower:] for role, field in (("user", "question"), ("assistant", "answer"))]
+        packet={"history": history,"conversation_summary":thread["summary"]}
+        if for_lookup and start>lower:
+            packet["lookup_prefix"]=[s if len(s)<=160 else "" for s in (r["question"] for r in turns[:start-lower])]
+        return packet
 
     def batch(self, owner, ident):
         with closing(self.db()) as db:

@@ -11,14 +11,14 @@
     "min_interval_seconds": 6,
     "max_index_calls": 6,
     "news_cache_seconds": 1800,
-    "endpoint": "http://tus.sxdata.top/tu_share/",
+    "endpoint": "http://1.15.232.63:8030/",
     "provider_migration": true,
     "reuse_legacy_capabilities": false,
     "realtime_enabled": false,
     "timeout_seconds": 30,
     "budget_seconds": 180,
     "transport_retry_seconds": 60,
-    "refresh_version": "sxdata-runtime-v2"
+    "refresh_version": "primary-runtime-v3"
   },
   "sentiment": {
     "enabled": true,
@@ -75,7 +75,7 @@
   },
   "minimax": {
     "enabled": true,
-    "model": "MiniMax-M3.1-Flash",
+    "model": "MiniMax-M4",
     "reasoning_effort": "max",
     "max_articles_per_run": 16,
     "budget_seconds": 600,

@@ -149,6 +149,71 @@ class StandaloneBoardHistory(unittest.TestCase):
         self.assertEqual(sample['total_count'],8)
         self.assertEqual(set(json.loads((self.store.out/'board-live-summary.json').read_bytes())['items']),{THS})
 
+    def test_pruning_is_bounded_after_publication_and_never_reaches_new_readings(self):
+        old=(NOW-timedelta(days=1)).date().isoformat()
+        cutoff=(NOW-timedelta(days=10)).date().isoformat()
+        expired=(NOW-timedelta(days=11)).date().isoformat()
+        with closing(self.store.db()) as db, db:
+            db.executemany('INSERT INTO board_stock_minutes VALUES(?,?,?,?,?,?)',
+                           ((old,old+'T10:00',f'{i:06d}.SZ',old+'T10:00:00+08:00',.3,1) for i in range(3000)))
+            for day in (cutoff,expired):
+                db.execute('INSERT INTO constituent_minutes VALUES(?,?,?,?,?,?,?,?,?)',
+                           (THS,day,day+"T09:31",day+"T09:31:00+08:00",day+"T09:31:00+08:00",.1,5,5,1))
+        self.write_source([stock(i,NOW,2) for i in range(5)])
+        seen=[]
+        def publication(path,value):
+            seen.append((value['trade_date'],len(value['items']),self.sql(
+                 f"SELECT count(*) FROM board_stock_minutes WHERE day='{old}'")[0][0]))
+        self.store.boards.publish=publication
+        self.store.capture_members(NOW)
+        self.assertEqual(seen[0],(DAY,2,3000))
+        self.assertEqual(self.sql(f"SELECT count(*) FROM board_stock_minutes WHERE day='{old}'"),[(952,)])
+        with closing(self.store.db()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.store.boards.expire()
+            db.rollback()
+        self.assertTrue(self.store.boards.expiring)
+        self.store.boards.expire()
+        self.assertFalse(self.store.boards.expiring)
+        self.assertEqual(self.sql("SELECT day,count(*) FROM board_stock_minutes GROUP BY day"),[(DAY,5)])
+        self.assertEqual(self.sql("SELECT DISTINCT day FROM constituent_minutes ORDER BY day"),[(cutoff,),(DAY,)])
+
+    def test_session_start_publishes_without_deleting_old_rows_or_reusing_the_previous_session(self):
+        self.write_source([stock(i,NOW,3) for i in range(5)])
+        self.store.capture_members(NOW)
+        tomorrow=(NOW+timedelta(days=1)).replace(hour=9,minute=30,second=4)
+        self.store.capture_members(tomorrow)
+        page=json.loads((self.store.out/'board-live-summary.json').read_text())
+        self.assertEqual(page["trade_date"],tomorrow.date().isoformat())
+        self.assertEqual(page["items"],{})
+        self.assertEqual(self.sql("SELECT count(*) FROM board_stock_minutes"),[(5,)])
+        self.store.capture_members(tomorrow+timedelta(minutes=30))
+        self.assertEqual(self.sql("SELECT count(*) FROM board_stock_minutes"),[(0,)])
+        self.assertEqual(self.sql("SELECT count(*) FROM constituent_minutes"),[(2,)])
+
+    def test_board_retention_stops_at_the_exact_cutoff_and_batch_bound(self):
+        old="2026-11-08"
+        with closing(self.store.db()) as db,db:
+            for day in ("2026-11-09",old):
+                db.executemany("INSERT INTO constituent_minutes VALUES(?,?,?,?,?,?,?,?,?)",
+                    ((THS,day,day+f"T09:{i:02d}",day+f"T09:{i:02d}:00+08:00",day+"T09:30:00+08:00",
+                      .1,5,5,1) for i in range(31,41)))
+            self.store.boards.roll_day(db,DAY)
+        self.store.boards.expire(limit=4)
+        self.assertEqual(self.sql("SELECT day,count(*) FROM constituent_minutes GROUP BY day ORDER BY day"),
+                         [(old,6),("2026-11-09",10)])
+        self.store.boards.expire()
+        self.assertEqual(self.sql("SELECT day,count(*) FROM constituent_minutes GROUP BY day"),[("2026-11-09",10)])
+
+    def test_archive_failure_cannot_hold_back_current_summary(self):
+        from unittest.mock import patch
+        self.write_source([stock(i,NOW,2) for i in range(5)])
+        with patch.object(self.store.boards,"import_batches",side_effect=OSError()):
+            with self.assertRaises(OSError):
+                self.store.capture_members(NOW)
+        packet=json.loads((self.store.out/'board-live-summary.json').read_bytes())
+        self.assertEqual(packet["items"][THS]["quote_at"],NOW.isoformat())
+
     def test_migrate_existing_contribution_rows_without_touching_their_values(self):
         state=self.state/'legacy'
         (state/'asset-research').mkdir(parents=True)

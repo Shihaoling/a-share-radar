@@ -7,6 +7,7 @@ const memberMethods = {ths_member:'同花顺板块成分', index_weight:'指数�
 const pageSize = 30;
 const cnTime = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit',
   day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+const hkPrice = new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:3});
 const displayNumber = new Intl.NumberFormat('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2});
 
 function observationTime(stamp) {
@@ -21,8 +22,8 @@ function findEntry(catalog, code) {
   return Array.isArray(rows) ? rows.find(item => item?.code === code && typeof item.name === 'string' && Object.hasOwn(sectorKinds, item.kind)) : null;
 }
 
-function quoteOrder(a,b,sw) {
-  return (sw ? b.day.localeCompare(a.day) || Number(b.close)-Number(a.close) : 0)
+function quoteOrder(a,b,preferClose) {
+  return (preferClose ? b.day.localeCompare(a.day) || Number(b.close)-Number(a.close) : 0)
     || b.order-a.order || Number(b.close)-Number(a.close);
 }
 function sourceRows(code, feeds) {
@@ -52,8 +53,11 @@ function sourceRows(code, feeds) {
     const sectors = feeds.exchange?.sectors;
     const quote = Array.isArray(sectors) && sectors.find(row => row?.id === code);
     add(quote, quote?.quote_date, quote?.quote_timestamp, '交易所指数');
+    const daily=quote?.daily_quote;
+    if (daily?.timestamp_quality==='daily_close' && daily.quote_date===quote.quote_date)
+      add(daily, daily.quote_date, null, '交易所指数', true);
   }
-  return quotes.sort((a,b) => quoteOrder(a,b,code.endsWith('.SI')));
+  return quotes.sort((a,b) => quoteOrder(a,b,true));
 }
 
 function memberPage(rows, search, number) {
@@ -104,6 +108,7 @@ function renderConstituentLive(live, failed, expected) {
     (range && first.slice(0,10) === last.slice(0,10) ? last.slice(11) : last) : '';
   let message;
   if (failed) message = hasValue ? '更新暂缓，保留上次报价' : '报价暂时无法读取，稍后自动重试';
+  else if (hasValue && last.slice(11,16)==='15:00') message = 'A 股收盘时点 · 成分股等权';
   else if (live?.status === 'stale') message = '最近一批达标报价' + (Number.isInteger(live.current_quoted_count) ?
     '，本轮已取 ' + live.current_quoted_count + ' 只' : '，等待新数据');
   else if (hasValue) message = knownTotal && count === total ? '全部成分已有报价' : '按已覆盖成分计算';
@@ -133,6 +138,7 @@ async function openDetail() {
     id('catalog-status').textContent = '未在行情目录中找到 ' + code + '。';
     return;
   }
+  if(typeof window!=='undefined')window.GuanlanValuations?.mount(id('val-profile'),'sector',code,entry.name);
   document.title = entry.name + ' · 板块详情 · 观澜';
   id('sector-title').textContent = entry.name;
   id('sector-meta').textContent = [sectorKinds[entry.kind], code].join(' · ');
@@ -143,10 +149,11 @@ async function openDetail() {
   id('quote-strip').hidden = false;
   id('members').hidden = false;
   id('research').hidden = false;
+  let mixed=false;
   let quotesByMember = new Map();
   let closesByMember = new Map();
   let closeDate = '';
-  const quoteCells = new Map();
+  const quoteCells = new Map(), hkTurnover = new Map();
   function updateQuoteCells() {
     for (const [code, [price, change, time]] of quoteCells) {
       const live = quotesByMember.get(code);
@@ -156,25 +163,44 @@ async function openDetail() {
       const quote = useClose ? closing : live;
       const at = useClose ? closeDate + ' 收盘' : liveAt;
       const pct = quote?.change_pct;
-      price.textContent = at && Number.isFinite(quote.price) && quote.price > 0 ? displayNumber.format(quote.price) : '—';
+      const hk=code.endsWith('.HK'), currency=hk?' 港元':mixed?' 元':'';
+      const turnover=hkTurnover.get(code);
+      if(turnover){
+        const vol=quote?.volume;
+        const valid=Boolean(at)&&quote?.volume_unit==='share'&&Number.isFinite(vol)&&vol>0;
+        const formatted=valid&&globalThis.GuanlanValuations?.fmt?.(vol,'股');
+        turnover.textContent=valid?'成交 '+(formatted||vol.toLocaleString('zh-CN')+' 股'):'';
+        turnover.title=valid?at+' · '+vol.toLocaleString('zh-CN')+' 股':'';
+      }
+      price.textContent = at && Number.isFinite(quote.price) && quote.price > 0 ? (hk?hkPrice:displayNumber).format(quote.price)+currency : '—';
       change.textContent = at && Number.isFinite(pct) ? (pct > 0 ? '+' : '') + displayNumber.format(pct) + '%' : '—';
       change.className = 'numeric quote-cell' + (at && Number.isFinite(pct) && pct !== 0 ? (pct > 0 ? ' up' : ' down') : '');
       time.textContent = at || '—';
     }
   }
-  if (ths || sw) {
+  function showMemberCoverage() {
     id('constituent-live').hidden = false;
     for (const field of ['price','change','time']) id('member-' + field + '-column').hidden = false;
   }
-  const onData = ths || sw ? (data, failed) => {
+  if(ths||sw)showMemberCoverage();
+  let latestSession;
+  const onData = (data, failed) => {
+    if (data) latestSession=data;
     const live = data?.constituent_live;
-    renderConstituentLive(live, failed, entry.member_count);
+    if (live||ths||sw) {
+      showMemberCoverage();
+      renderConstituentLive(live, failed, entry.member_count);
+    }
     quotesByMember = new Map((Array.isArray(live?.members) ? live.members : []).filter(row => row?.code).map(row => [row.code,row]));
+    for(const row of Array.isArray(data?.constituent_market)?data.constituent_market:[]){
+      if(/^\d{5}\.HK$/.test(row?.code)&&row.currency==='HKD'&&observationTime(row.quote_at))
+        quotesByMember.set(row.code,row);
+    }
     const close = data?.constituent_close;
     closeDate = datePattern.test(close?.trade_date) ? close.trade_date : '';
     closesByMember = new Map((closeDate && Array.isArray(close?.members) ? close.members : []).filter(row => row?.code).map(row => [row.code,row]));
     updateQuoteCells();
-  } : undefined;
+  };
   if (typeof RadarResearch !== 'undefined') RadarResearch.mount('sector', code, false, onData);
   else {
     id('research-status').textContent = '研究指标组件暂时无法读取。';
@@ -185,8 +211,17 @@ async function openDetail() {
     sw ? [['daily','daily-market','sxdata_daily'], ['stocks','stock-quotes','sxdata_relay']] :
       [['exchange','sector-quotes','sxdata_relay']];
   const fields = {};
+  let quoteTimer, readingQuotes=false, resumeQuotes=false;
+  document.addEventListener?.('visibilitychange',()=>{
+    clearTimeout(quoteTimer);
+    if (document.hidden) return;
+    if (readingQuotes) resumeQuotes=true;
+    else void refreshQuotes();
+  });
   async function refreshQuotes() {
-    if (!document.hidden) {
+    if (document.hidden || readingQuotes) return;
+    readingQuotes=true;
+    try {
       const feeds = {};
       await Promise.all(feedFiles.map(async ([key, file, source]) => {
         try {
@@ -198,23 +233,36 @@ async function openDetail() {
       for (const key of ['price','change']) {
         const candidate = candidates.find(row => Number.isFinite(row[key]) && (key !== 'price' || row.price > 0));
         const prior = fields[key];
-        if (candidate && (!prior || quoteOrder(candidate,prior,sw)<=0)) fields[key] = candidate;
+        if (candidate && (!prior || quoteOrder(candidate,prior,true)<=0)) fields[key] = candidate;
         const row = fields[key], node = id('quote-' + key);
         if (row) {
+          if (!sw&&!ths) id('quote-' + key + '-label').textContent = row.close ?
+            (key==='price'?'收盘点位':'收盘涨跌幅') : (key==='price'?'指数点位':'涨跌幅');
           if (ths) id('quote-' + key + '-label').textContent = (row.close ? '收盘' : '热榜') + (key === 'price' ? '点位' : '涨跌幅');
           node.textContent = (key === 'change' && row.change > 0 ? '+' : '') + displayNumber.format(row[key]) + (key === 'change' ? '%' : '');
           node.className = key === 'change' ? (row.change > 0 ? 'up' : row.change < 0 ? 'down' : '') : '';
         }
         id('quote-' + key + '-time').textContent = row ? row.caption : '等待来源更新';
       }
+    } finally {
+      readingQuotes=false;
+      const period=ths ? 60000 : 10000;
+      const wait=typeof RadarResearch!=='undefined' && RadarResearch.refreshInterval ?
+        RadarResearch.refreshInterval(new Date(),latestSession,0,period) : period;
+      if (!document.hidden) quoteTimer=setTimeout(refreshQuotes,resumeQuotes?0:wait);
+      resumeQuotes=false;
     }
-    setTimeout(refreshQuotes, ths ? 60000 : 10000);
   }
 
+  const search = id('member-search');
+  let memberQuery = search.value, composing = false;
   let data = null, page = 1, notice = '', retry = 15000;
   function renderMembers() {
     const all = data?.members || [];
-    const result = memberPage(all, id('member-search').value, page);
+    mixed=all.some(row=>row.code?.endsWith('.HK'));
+    const displayQuotes=ths||sw||data?.status==='ready'||!!latestSession?.constituent_live;
+    for(const field of ['price','change','time']) id('member-'+field+'-column').hidden=!displayQuotes;
+    const result = memberPage(all, memberQuery, page);
     page = result.current;
     const expected = data?.expected_count ?? entry.member_count;
     id('coverage').textContent = data?.status === 'ready' ? '共 ' + all.length + ' 只成分股' :
@@ -223,7 +271,7 @@ async function openDetail() {
     const message = all.length && !result.count ? '没有匹配的成分股。' : '';
     id('member-status').textContent = [notice, message].filter(Boolean).join(' ');
     const contents = document.createDocumentFragment();
-    quoteCells.clear();
+    quoteCells.clear();hkTurnover.clear();
     for (const row of result.rows) {
       const tr = document.createElement('tr');
       for (const [index, value] of [row.name || '—', row.code, Number.isFinite(row.weight_pct) ? String(row.weight_pct) + '%' : '—'].entries()) {
@@ -236,10 +284,15 @@ async function openDetail() {
           link.textContent = row.name || row.code;
           link.setAttribute('aria-label', '查看' + link.textContent + '的研究指标');
           cell.append(link);
+          const mark=globalThis.GuanlanFavorites?.button('stock',row.code,row.name,{compact:true});if(mark)cell.append(mark);
+          if(row.code.endsWith('.HK')){
+            const volume=document.createElement('small');
+            volume.className='val-inline-flow';hkTurnover.set(row.code,volume);cell.append(volume);
+          }else if(typeof window!=='undefined' && window.GuanlanValuations)cell.append(window.GuanlanValuations.flowLine('stock',row.code));
         } else cell.textContent = value;
         tr.append(cell);
       }
-      if (ths || sw) {
+      if (displayQuotes) {
         const cells = ['numeric quote-cell','numeric quote-cell','quote-cell'].map(className => {
           const cell = document.createElement('td');
           cell.className = className;
@@ -283,7 +336,17 @@ async function openDetail() {
     setTimeout(refreshMembers, retry);
     retry = Math.min(60000, retry * 2);
   }
-  id('member-search').addEventListener('input', () => { page = 1; renderMembers(); });
+  function filterMembers() {
+    if (memberQuery === search.value) return;
+    memberQuery = search.value;
+    if (memberQuery) document.body.style.minHeight = 'calc(100dvh + ' + Math.ceil(window.scrollY) + 'px)';
+    page = 1;
+    renderMembers();
+    if (!memberQuery) document.body.style.minHeight = '';
+  }
+  search.addEventListener('compositionstart', () => { composing = true; });
+  search.addEventListener('compositionend', () => { composing = false; filterMembers(); });
+  search.addEventListener('input', e => { if (!composing && !e.isComposing) filterMembers(); });
   id('prev').addEventListener('click', () => { page--; renderMembers(); });
   id('next').addEventListener('click', () => { page++; renderMembers(); });
   void refreshMembers();

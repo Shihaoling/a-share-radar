@@ -1,0 +1,42 @@
+/* A consistent, thumb-sized back target; surrounding titles may shrink first. */
+:is(.masthead,.mast,.reader-topbar,header) a[data-go-back],#app a[data-go-back],[data-dialog-back] {
+  flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:64px;
+  padding:0 12px;border:1px solid color-mix(in srgb,currentColor 21%,transparent);border-radius:11px;
+  color:var(--market-link,var(--ink,#264d70));background:color-mix(in srgb,currentColor 5%,transparent);text-decoration:none;
+  font:550 13px/1.4 system-ui,sans-serif;letter-spacing:0;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+:is(.masthead,.mast,.reader-topbar,header) a[data-go-back]::before,#app a[data-go-back]::before,[data-dialog-back]::before {
+  content:"";width:7px;height:7px;border:solid currentColor;border-width:0 0 1.6px 1.6px;transform:rotate(45deg)}
+:is(.masthead,.mast,.reader-topbar,header) a[data-go-back]:hover,#app a[data-go-back]:hover,[data-dialog-back]:hover {
+  background:color-mix(in srgb,currentColor 10%,transparent);text-decoration:none}
+.masthead>div>a[data-go-back]~a:last-child:not(:nth-child(2)) {margin-left:auto;font-size:13px;letter-spacing:0}
+:root:not([data-market-theme]) :is(.masthead,.mast)>div>a[data-go-back]:first-child {color:#edf7ff}
+@media(max-width:760px){
+  #app .breadcrumb:has([data-go-back]) .mast-wordmark {display:none}
+  #app .breadcrumb:has([data-go-back]) {gap:9px}
+  #app a[data-go-back],[data-dialog-back] {min-width:55px;min-height:34px;padding-inline:9px}
+  #app .topbar:has([data-go-back]) .mast-session {display:none}
+}
+@media(max-width:460px){
+  .masthead>div:has([data-go-back]) {gap:10px}
+  .masthead>div:has([data-go-back])>span {display:none}
+}
+@media(max-width:385px){
+  #app .breadcrumb:has([data-go-back]) strong {font-size:14px}
+  #app .topbar:has([data-go-back]) .top-actions {gap:4px}
+}
+
+button.cycle-launch {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:33px;
+  padding:5px 11px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:11px;
+  background:color-mix(in srgb,currentColor 5%,transparent);color:var(--market-link,#2d6fab);
+  white-space:nowrap;cursor:pointer;font:550 13px/1.25 system-ui,sans-serif
+}
+button.cycle-launch::before {content:"";width:13px;height:11px;border:1.4px solid;border-radius:3px;
+  background:linear-gradient(currentColor,currentColor) 0 26%/100% 1px no-repeat;
+  opacity:.83;box-sizing:border-box}
+button.cycle-launch:hover,button.cycle-launch:focus-visible {background:color-mix(in srgb,currentColor 10%,transparent)}
+button.cycle-launch[aria-busy]{cursor:progress}
+@media(max-width:560px){button.cycle-launch{min-height:35px;font-size:12px;padding:6px 9px}}
+.cy-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;max-width:100%}
+.fund-detail-body>.cycle-launch{margin:0 0 12px}
+.val-series~.cycle-launch,select+.cycle-launch{margin:6px 8px}

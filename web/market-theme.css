@@ -59,9 +59,24 @@
 :root[data-market-theme="dusk"] {
   --market-nav:linear-gradient(162deg,#2a2b44,#171e33 77%);
 }
+/* Isolate the sky from WebKit scroll repaints. */
+:root[data-market-theme] {background-color:var(--market-sky-bottom)}
 [data-market-theme] body {
-  background:var(--market-backdrop) fixed;
+  background:none;
   color:var(--market-ink);
+}
+[data-market-theme] body::before {
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  contain:strict;
+  transform:translateZ(0);
+  background:var(--market-backdrop);
+}
+@media print {
+  [data-market-theme] body::before {display:none}
 }
 [data-market-theme] :is(.topbar,.masthead,.mast) {
   background:var(--market-bar);

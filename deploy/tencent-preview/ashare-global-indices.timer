@@ -4,8 +4,14 @@ Description=Refresh global indices after the Hong Kong and New York closes
 [Timer]
 OnCalendar=Mon..Fri *-*-* 16:25:00 Asia/Hong_Kong
 OnCalendar=Mon..Fri *-*-* 18:15:00 Asia/Hong_Kong
+OnCalendar=Mon..Fri *-*-* 23:25:00 Asia/Hong_Kong
 OnCalendar=Mon..Fri *-*-* 16:25:00 America/New_York
 OnCalendar=Mon..Fri *-*-* 18:15:00 America/New_York
+# The U.S. Friday close may arrive after the Saturday morning checks.
+# Gap-only local checks are staggered away from active polling and evening repairs.
+OnCalendar=*-*-* 12:18:43 Asia/Shanghai
+OnCalendar=Sat,Sun *-*-* 09,15,19,23:21:43 Asia/Shanghai
+AccuracySec=2s
 Persistent=true
 
 [Install]

@@ -9,7 +9,8 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from global_indices import INDICES, SESSIONS, finite
+from equity_board import tick
+from global_indices import INDICES, SESSIONS, finite, session, with_previous_close
 from market_daily import OUTPUT, read_daily
 from pipeline.calendar import shanghai_now
 from relay_quotes import publish
@@ -21,35 +22,6 @@ SINA = {
     "HK": "https://quotes.sina.cn/hk/api/openapi.php/HK_MinlineService.getMinline",
     "US": "https://quotes.sina.cn/us/api/openapi.php/US_MinlineNService.getMinline",
 }
-
-# HKEX securities schedule CT/075/25 and NYSE's published holiday calendar.
-# On an uncovered weekday the quote date still has to be confirmed by the source.
-HOLIDAYS = {
-    "HK": frozenset(("2026-01-01", "2026-02-17", "2026-02-18", "2026-02-19", "2026-04-03",
-                     "2026-04-06", "2026-04-07", "2026-05-01", "2026-05-25", "2026-06-19",
-                     "2026-07-01", "2026-10-01", "2026-10-19", "2026-12-25")),
-    "US": frozenset(("2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
-                     "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
-                     "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
-                     "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24")),
-}
-SHORT_DAYS = {
-    "HK": frozenset(("2026-02-16", "2026-12-24", "2026-12-31", "2027-02-05",
-                     "2027-12-24", "2027-12-31")),
-    "US": frozenset(("2026-11-27", "2026-12-24", "2027-11-26")),
-}
-
-
-def session(market, day):
-    if day.weekday() >= 5 or day.isoformat() in HOLIDAYS[market]:
-        return ()
-    short = day.isoformat() in SHORT_DAYS[market]
-    if market == "US":
-        return ((time(9, 30), time(13 if short else 16)),)
-    if short:
-        return ((time(9, 30), time(12, 10)),)
-    return ((time(9, 30), time(12)), (time(13), time(16, 10)))
-
 
 def due(market, now):
     local = now.astimezone(SESSIONS[market])
@@ -71,7 +43,7 @@ def series(market, provider, day_value, rows, now):
     windows = session(market, day)
     if not windows or day > local.date() or day < local.date() - timedelta(days=14):
         return None
-    points = {}
+    points, conflicts = {}, set()
     for stamp, price in rows:
         if not isinstance(stamp, str):
             continue
@@ -86,7 +58,11 @@ def series(market, provider, day_value, rows, now):
             continue
         observed = datetime.combine(day, clock, tzinfo=local.tzinfo)
         if observed <= local:
-            points[observed.isoformat()] = price
+            stamp = observed.isoformat()
+            if points.setdefault(stamp, price) != price:
+                conflicts.add(stamp)
+    for stamp in conflicts:
+        del points[stamp]
     if not points or (len(points) < 2 and day != local.date()):
         return None
     return {
@@ -104,25 +80,53 @@ def tencent_series(payload, symbol, now):
     for line in entry.get("data", []):
         if isinstance(line, str) and (match := re.match(r"^(\d{2})(\d{2}) (\S+)", line)):
             rows.append((f"{match[1]}:{match[2]}", match[3]))
-    return series("HK", "tencent", entry.get("date"), rows, now)
+    packet = series("HK", "tencent", entry.get("date"), rows, now)
+    quote = ((payload.get("data") or {}).get(symbol, {}).get("qt") or {}).get(symbol)
+    if isinstance(quote, list) and (q := tick(quote, symbol[2:], now)):
+        if not packet or q["quote_date"] > packet["date"]:
+            packet = series("HK", "tencent", q["quote_date"],
+                            [(q["quote_timestamp"][11:19], q["price"])], now)
+        if packet and q["quote_date"] == packet["date"]:
+            packet["quote"] = q
+            if q.get("previous_close"):
+                packet["previous_close"] = q["previous_close"]
+    return packet
 
 
 def sina_series(payload, market, now):
     result = payload.get("result") or {}
     if (result.get("status") or {}).get("code") != 0:
         return None
-    entries = []
+    groups = {}
     for rows in result.get("data") or []:
-        if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        if not isinstance(rows, list):
             continue
-        points = ((row.get("m"), row.get("price")) for row in rows if isinstance(row, dict))
-        if entry := series(market, "sina", rows[0].get("date"), points, now):
-            try:
-                previous = float(rows[0].get("prevclose"))
-            except (TypeError, ValueError):
-                previous = None
-            if finite(previous) and previous > 0:
-                entry["previous_close"] = previous
+        # Only an explicit local date can begin a run of undated points.
+        day = None
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if row.get("date") not in (None, ""):
+                try:
+                    day = date.fromisoformat(str(row["date"])).isoformat()
+                except ValueError:
+                    day = None
+            if not day:
+                continue
+            points, previous = groups.setdefault(day, ([], set()))
+            points.append((row.get("m"), row.get("price")))
+            if row.get("prevclose") is not None:
+                try:
+                    value = float(row["prevclose"])
+                except (TypeError, ValueError):
+                    continue
+                if finite(value) and value > 0:
+                    previous.add(value)
+    entries = []
+    for day, (points, previous) in groups.items():
+        if entry := series(market, "sina", day, points, now):
+            if len(previous) == 1:
+                entry["previous_close"] = next(iter(previous))
             entries.append(entry)
     return max(entries, key=lambda row: row["date"], default=None)
 
@@ -140,7 +144,9 @@ def fetch(url, key, symbol, referer):
 
 def read_series(code, now):
     if symbol := TENCENT_SYMBOLS.get(code):
-        return tencent_series(fetch(TENCENT, "code", symbol, "https://finance.qq.com/"), symbol, now)
+        data = fetch(TENCENT, "code", symbol, "https://finance.qq.com/")
+        received = shanghai_now()
+        return tencent_series(data, symbol, received if 0 < (received - now).total_seconds() < 45 else now)
     symbol = SINA_SYMBOLS[code]
     market = INDICES[code][1]
     return sina_series(fetch(SINA[market], "symbol", symbol, "https://finance.sina.com.cn/"), market, now)
@@ -153,21 +159,10 @@ def merge_series(old, new):
         return old
     points = dict(old["points"])
     points.update(new["points"])
-    return {**old, **new, "points": [[stamp, points[stamp]] for stamp in sorted(points)]}
-
-
-def with_previous_close(entry, market, history):
-    if finite(entry.get("previous_close")) and entry["previous_close"] > 0:
-        return entry
-    previous = date.fromisoformat(entry["date"]) - timedelta(days=1)
-    while not session(market, previous):
-        previous -= timedelta(days=1)
-    stamp = previous.isoformat()
-    for bar in reversed(history):
-        close = bar.get("close")
-        if bar.get("date") == stamp and bar.get("complete") is not False and finite(close) and close > 0:
-            return {**entry, "previous_close": close}
-    return entry
+    result = {**old, **new, "points": [[stamp, points[stamp]] for stamp in sorted(points)]}
+    if old.get("quote", {}).get("quote_timestamp", "") > new.get("quote", {}).get("quote_timestamp", ""):
+        result["quote"] = old["quote"]
+    return result
 
 
 def run(now, seed=False):

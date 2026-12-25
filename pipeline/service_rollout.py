@@ -2,13 +2,14 @@
 import json,os
 from pathlib import Path
 from datetime import timedelta
+from .data_service import primary_token
 from .calendar import shanghai_now,previous_trading_day
 from .data_service import REGULAR_APIS
 from .stock_api import _Client,_Failure,FIELDS,ENDPOINT,credential_matches
 from .run import load,atomic_json
 from .probe_stock_api import specifications,_matches
 
-VERSION='sxdata-primary-v1'
+VERSION='primary-data-v1'
 
 def plan(now):
     day=previous_trading_day(now.date()).isoformat()
@@ -32,7 +33,7 @@ def run(root=None,now=None,client=None):
     root=Path(root) if root else Path(__file__).resolve().parents[1];now=shanghai_now(now)
     path=root/'web/data/data-service-capabilities.json';report=load(path,{})
     if report.get('request_id')!=VERSION:report={'request_id':VERSION,'service':ENDPOINT,'results':[],'cursor':0}
-    token=os.environ.get('STOCK_API_TOKEN','')
+    token=primary_token()
     if client is None and (not token or not credential_matches(token)):
         report.update(status='needs_token_update',checked_at=now.isoformat(),credential_match=False)
         atomic_json(path,report);print(json.dumps({'service':ENDPOINT,'status':'needs_token_update'}));return report

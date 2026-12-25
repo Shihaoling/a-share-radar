@@ -1,0 +1,11 @@
+[Unit]
+Description=Open the SH/SZ quote streams once per trading session
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:30:02 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 13:00:02 Asia/Shanghai
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -25,4 +25,4 @@ class RequestPolicyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     request_policy.set_limit(invalid)
             self.assertEqual(request_policy.read_policy()["limit_60s"], 1)
-            self.assertEqual(request_policy.read_policy()["expires_at"], "2026-12-20T22:06:00+08:00")
+            self.assertIsNone(request_policy.read_policy()["expires_at"])

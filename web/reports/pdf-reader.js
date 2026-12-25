@@ -1,4 +1,6 @@
-import {AnnotationMode, GlobalWorkerOptions, getDocument} from './pdfjs-6.5.438/pdf.min.js';
+const retry=new URL(import.meta.url).searchParams.get('retry');
+const library='./pdfjs-6.5.438/pdf.min.js'+(retry&&/^\d+$/.test(retry)?'?retry='+retry:'');
+const {AnnotationMode,GlobalWorkerOptions,PDFWorker,getDocument}=await import(library);
 
 const assets=new URL('./pdfjs-6.5.438/',import.meta.url);
 GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',assets).href;
@@ -59,7 +61,7 @@ function bindPinch(container,currentScale,changeZoom){
  },{passive:false});
 }
 
-export async function mountPdf(url){
+export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}){
  const container=document.getElementById('report-pages');
  const controls=document.getElementById('report-pager');
  const status=document.getElementById('pdf-status');
@@ -70,13 +72,31 @@ export async function mountPdf(url){
  const zoomOut=document.getElementById('pdf-zoom-out');
  const zoomReset=document.getElementById('pdf-zoom-reset');
  const zoomIn=document.getElementById('pdf-zoom-in');
- const pdf=await getDocument({
-  url,withCredentials:false,isEvalSupported:false,enableXfa:false,
+ const worker=port?new PDFWorker({port}):undefined;
+ const job=getDocument({
+  worker,url,withCredentials:false,isEvalSupported:false,enableXfa:false,
   cMapUrl:new URL('cmaps/',assets).href,cMapPacked:true,
   standardFontDataUrl:new URL('standard_fonts/',assets).href,
   wasmUrl:new URL('wasm/',assets).href,iccUrl:new URL('iccs/',assets).href,
- }).promise;
- const first=await pdf.getPage(1);
+ });
+ if(onProgress)job.onProgress=onProgress;
+ const cancel=()=>{
+  job.onProgress=null;
+  job.destroy().catch(()=>{});
+  worker?.destroy();
+ };
+ signal?.addEventListener('abort',cancel,{once:true});
+ let pdf,first;
+ try{
+  pdf=await job.promise;
+  first=await pdf.getPage(1);
+  if(signal?.aborted)throw signal.reason;
+ }catch(error){
+  if(!signal?.aborted)cancel();
+  throw error;
+ }finally{
+  signal?.removeEventListener('abort',cancel);
+ }
  const preview=first.getViewport({scale:1});
  const pages=Array.from({length:pdf.numPages},(_,index)=>{
   const element=document.createElement('div');
@@ -94,6 +114,7 @@ export async function mountPdf(url){
  controls.hidden=false;
  zoom.hidden=false;
  status.hidden=true;
+ document.getElementById("pdf-progress").hidden=true;
 
  function pageAt(anchor){
   let low=0,high=pages.length;
@@ -104,11 +125,26 @@ export async function mountPdf(url){
   }
   return low;
  }
- function updatePage(){
+ let reading;
+ function updatePage(explicit=false){
+  const width=container.clientWidth,height=container.clientHeight;
+  if(!width||!height)return;
+  // The browser can deliver a clamped scroll event before ResizeObserver.
+  // Keep the last good page anchor until the new layout has been restored.
+  if(!explicit&&reading&&(reading.width!==width||reading.height!==height))return;
   const anchor=container.scrollTop+container.clientHeight*.38;
   const atBottom=container.scrollTop>0&&container.scrollTop+container.clientHeight>=container.scrollHeight-1;
   activePage=atBottom?pages.length:pageAt(anchor)+1;
-  container.dataset.currentPage=String(activePage);
+  const element=pages[activePage-1].element;
+  if(element.offsetHeight&&element.offsetWidth){
+   reading={width,height,element,atBottom,atTop:container.scrollTop===0,
+    y:(anchor-element.offsetTop)/element.offsetHeight,
+    x:(container.scrollLeft+width/2-element.offsetLeft)/element.offsetWidth};
+  }
+  if(container.dataset.currentPage!==String(activePage)){
+   container.dataset.currentPage=String(activePage);
+   window.dispatchEvent(new Event('guanlan:context-change'));
+  }
   if(document.activeElement!==input)input.value=String(activePage);
   previous.disabled=activePage===1;
   next.disabled=activePage===pdf.numPages;
@@ -120,7 +156,7 @@ export async function mountPdf(url){
  function jump(number){
   const requested=Math.round(Math.max(1,Math.min(Number(number)||activePage,pdf.numPages)));
   container.scrollTop=requested===1?0:pages[requested-1].element.offsetTop;
-  updatePage();
+  updatePage(true);
   input.value=String(activePage);
  }
  function renderNearby(){
@@ -227,12 +263,15 @@ export async function mountPdf(url){
   event.preventDefault();
   jump(input.value);
  });
- let width=container.clientWidth;
  new ResizeObserver(()=>{
-  if(container.clientWidth===width)return;
-  width=container.clientWidth;
+  const width=container.clientWidth,height=container.clientHeight;
+  if(!width||!height||!reading||width===reading.width&&height===reading.height)return;
+  const {element,x,y,atTop,atBottom}=reading;
+  container.scrollTop=atTop?0:atBottom?container.scrollHeight:element.offsetTop+y*element.offsetHeight-height*.38;
+  container.scrollLeft=element.offsetLeft+x*element.offsetWidth-width/2;
+  updatePage(true);
   if(!zoomRenderTimer)renderNearby();
-  schedulePage();
  }).observe(container);
- updatePage();
+ jump(initialPage(pdf.numPages));
+ return {jump,total:pdf.numPages};
 }

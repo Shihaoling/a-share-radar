@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh exchange financing disclosures and A-share closing valuations
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:13:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 17:43:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 21:43:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

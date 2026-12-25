@@ -10,6 +10,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
+from .data_service import primary_token
 from pipeline.calendar import shanghai_now, previous_trading_day
 from pipeline.stock_api import _Client, _Failure, FIELDS
 
@@ -36,7 +37,6 @@ def specifications(now):
         ],
         'live_news': [
             ('rt_idx_k', {'ts_code': '000001.SH,399001.SZ'}, 'ts_code,name,trade_time,close,pre_close,high,open,low,vol,amount'),
-            ('rt_sw_k', {'ts_code': '801780.SI'}, 'ts_code,name,trade_time,close,pre_close,high,open,low,vol,amount'),
             ('news', {'src': 'cls', 'start_date': start, 'end_date': end}, 'datetime'),
             ('index_daily', {'ts_code': '000001.SH', 'trade_date': now.strftime('%Y%m%d')}, 'ts_code,trade_date,close,open,high,low,pre_close,change,pct_chg,vol,amount'),
         ],
@@ -138,9 +138,9 @@ def _save(path, previous, token):
 def probe(group, path=None):
     if group not in GROUPS:
         raise ValueError('Unsupported capability group')
-    token = os.environ.get('STOCK_API_TOKEN')
+    token = primary_token()
     if not token:
-        raise SystemExit('STOCK_API_TOKEN not configured')
+        raise SystemExit('PRIMARY_DATA_TOKEN not configured')
     path = Path(path) if path is not None else Path('web/data/tushare-capabilities.json')
     previous = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if not isinstance(previous, dict):

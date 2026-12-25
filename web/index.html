@@ -4,21 +4,299 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#132235">
-  <meta name="description" content="中国 A 股与申万一级行业研究工作台。Tushare 主源行情、行业估值与关联新闻情绪，来源可查，判断可复盘。">
+  <meta name="description" content="观澜市场研究工作台。跟踪指数、行业、个股和基金，查阅估值、政策、公司公告和研报原文。">
   <title>观澜 · A股研究工作台</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132235'/%3E%3Cpath d='M6 22L12 15L17 18L26 8' fill='none' stroke='%2375b5ff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=funds-20261126">
-  <script defer src="./liquid-glass.js?v=assistant-effort-20261122"></script>
-  <script defer src="./app.js?v=funds-20261126"></script>
-  <link rel="stylesheet" href="./research-assistant.css?v=source-cards-20261124">
-  <script defer src="./research-assistant.js?v=source-cards-20261124"></script>
-  <link rel="stylesheet" href="./market-theme.css?v=source-cards-20261124">
-  <script src="./market-theme.js?v=source-cards-20261124"></script>
-  <script defer src="./analytics.js"></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132235'/%3E%3Cpath d='M5 14Q11 3 17 10T27 14M5 20Q11 9 17 16T27 20M5 26Q11 15 17 22T27 26' fill='none' stroke='%2375b5ff' stroke-width='3'/%3E%3C/svg%3E">
+  <script async fetchpriority="high" src="./early-market.js?v=e330e724e8372081"></script>
+  <link rel="stylesheet" href="./styles.css?v=eeb349502e7af988">
+  <script defer src="./market-theme.js?v=b03bb7359e263e35"></script>
+  <script defer src="/cycle-entry.js?v=ccb69ba53ebe6c6c"></script>
+  <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
+  <script defer src="/funds/names.js?v=0ceff2ae11765592"></script>
+  <script defer src="/navigation.js?v=85c08a3d5bb323b9"></script>
+  <script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
+  <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
+  <script defer src="/valuations/details.js?v=17e32e7cc3614b14"></script>
+  <script defer src="./liquid-glass.js?v=3dfe47b6024eaab5"></script>
+  <script defer src="./report-library.js?v=d27daaec840b7d26"></script>
+  <script defer src="./market-compass.js?v=75e2ec59c958b8f7"></script>
+  <script defer src="./section-pages.js?v=dd724cb7f8a5857d"></script>
+  <script defer src="./market-pulse.js?v=3c6052b5da5dde06"></script>
+  <script defer fetchpriority="high" src="./app.js?v=c03af19efe7e20f0"></script>
+  <script defer src="./delivery-time.js?v=e998f8e297abb629"></script>
+  <script defer fetchpriority="low" src="./benchmark-comparison.js?v=2d00d2147e08cdfa"></script>
+  <script defer src="./market-fundamentals.js?v=bd6b46be324f3ebd"></script>
+  <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
+  <link rel="stylesheet" href="/favorites.css?v=20261201">
+  <link rel="stylesheet" href="/valuations/valuations.css?v=ce4487e5c33d7ce6">
+  <link rel="stylesheet" href="./news-desk.css?v=89b5cd2346006548">
+  <link rel="stylesheet" href="./holdings.css?v=valuation-20261201g">
+  <link rel="stylesheet" href="./market-fundamentals.css?v=12552c85490283c1">
+  <link rel="stylesheet" href="./research-assistant.css?v=9501f62aca151b8f">
+  <link rel="stylesheet" href="./market-theme.css?v=a27b5e3c9614e01d">
+  <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
+  <link rel="stylesheet" href="./daily-flows.css?v=c04be0bcc394372a">
+  <link rel="stylesheet" href="./workbench.css?v=c13790125b37413a">
+  <style id="opening-style">
+    /* Only the shell before the first render. No remote fonts, images or scripts required. */
+    body{margin:0}
+    body:has(.opening-view)>.skip-link:not(:focus){position:absolute;top:-80px}
+    #app>.opening-view{
+      --op-text:#162e4a;--op-soft:#4f657f;--op-tint:#e8f4fc;--op-base:#f8fbff;--op-face:#ffffffc9;
+      position:fixed;inset:0;z-index:40;box-sizing:border-box;overflow:auto;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;justify-content:safe center;gap:24px;
+      padding:36px 16px;text-align:center;font:14px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+      color:var(--op-soft);background:radial-gradient(ellipse at 25% 0,var(--op-tint),transparent 68%),var(--op-base)
+    }
+    @media(prefers-color-scheme:dark){#app>.opening-view:not([data-light]){
+      --op-text:#e4f2ff;--op-soft:#b7cde4;--op-tint:#203958;--op-base:#0f1b2e;--op-face:#1d3145b8}}
+    #app>.opening-view[data-night]{--op-text:#e4f2ff;--op-soft:#b7cde4;--op-tint:#203958;--op-base:#0f1b2e;--op-face:#1d3145b8}
+    .opening-brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:650;color:var(--op-text);letter-spacing:.16em}
+    .opening-brand svg{display:block;box-shadow:0 8px 26px -6px #227cb657;border-radius:13px}
+    .opening-readings{display:flex;align-items:center;box-sizing:border-box;justify-content:center;width:min(100%,550px);
+      min-height:130px;font-variant-numeric:tabular-nums;border:1px solid #96b7cd42;border-radius:19px;
+      background:linear-gradient(154deg,#ffffff1a,transparent),var(--op-face);box-shadow:inset 0 1px 0 #ffffff38,0 18px 65px -28px #1c578633}
+    .opening-readings:empty{visibility:hidden}
+    #opening-readings>#otc-search{font:inherit;font-size:16px;width:92%;min-width:0;box-sizing:border-box;
+      height:44px;border:1px solid #7898b873;color:var(--op-text);background:var(--op-face);padding:0 14px;border-radius:11px}
+    #opening-readings>#otc-search::placeholder{color:var(--op-soft)}
+    .opening-library{display:grid;align-items:stretch;text-align:left;padding:4px 16px}
+    .opening-library a{display:grid;gap:4px;padding:12px 0;color:var(--op-text);text-decoration:none}
+    .opening-library a+a{border-top:1px solid #7d94b43d}
+    .opening-library a:hover span,.opening-library a:focus span{text-decoration:underline;text-underline-offset:4px}
+    .opening-library a span{font-weight:560;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .opening-library a small{color:var(--op-soft)}
+    #opening-facts{min-height:22px;line-height:1.6;color:var(--op-soft);font-size:clamp(12px,3.25vw,14px);margin-top:-10px}
+    .opening-readings>div{display:grid;flex:1;gap:4px;min-width:0}
+    .opening-readings>div+div{border-left:1px solid #7d94b43d}
+    .opening-readings strong{color:var(--op-text);font-size:clamp(14px,4.15vw,24px);line-height:1.25;font-weight:640}
+    .opening-readings small{font-size:12px}
+    .opening-readings b{font-size:14px;font-weight:590}
+    .opening-view .opening-rise{color:#b92741}.opening-view .opening-fall{color:#007556}
+    .opening-view[data-night] .opening-rise{color:#ff98a2}.opening-view[data-night] .opening-fall{color:#59ddbe}
+    #opening-session{width:min(100%,550px);color:var(--op-soft);font-size:13px;font-variant-numeric:tabular-nums}
+    #opening-session:empty{display:none}
+    #opening-session>div{display:flex;justify-content:space-between;white-space:pre;align-items:center;margin-bottom:8px}
+    #opening-session b{font-weight:580;color:var(--op-text)}
+    #opening-session svg{display:block;width:100%;height:clamp(68px,12vh,108px);color:#2468be;touch-action:pan-y}
+    [data-night] #opening-session svg{color:#76b7ff}
+    #opening-session footer{display:grid;grid-template-columns:1fr auto 1fr;line-height:1.3;font-size:12px;margin-top:6px}
+    #opening-session footer span:first-child{text-align:left}
+    #opening-session footer span:last-child{grid-column:3;text-align:right}
+    @media(max-width:365px){#opening-session{font-size:12px}}
+    @media(max-height:510px){#opening-session{display:none}}
+    #opening-key-data{width:min(100%,550px);display:flex;box-sizing:border-box;padding:13px 0 0;border-top:1px solid #96b7cd42;
+      margin:0;gap:6px;font-size:12px;font-variant-numeric:tabular-nums}
+    #opening-key-data:empty{display:none}
+    #opening-key-data>div{flex:1;min-width:0}
+    #opening-key-data dd{margin:2px 0;color:var(--op-text);font-weight:600;font-size:clamp(14px,4vw,18px)}
+    #opening-key-data time{display:block;font:400 12px/1.65 system-ui;color:var(--op-soft)}
+    @media(max-height:740px){#app>.opening-view{gap:15px;padding-block:18px}#opening-key-data{padding-top:8px}}
+    @media(max-width:360px){#opening-key-data{gap:2px;font-size:11px}}
+    .opening-track{width:min(80%,280px);height:3px;border-radius:8px;background:#90a9ca32;overflow:hidden}
+    .opening-track::after{content:'';display:block;width:63%;height:100%;background:linear-gradient(90deg,transparent,#4284dc,transparent);animation:opening-wave 1.45s ease-in-out infinite}
+    @keyframes opening-wave{from{transform:translateX(-100%)}to{transform:translateX(170%)}}
+    @media(prefers-reduced-motion:reduce){.opening-track::after{animation:none;margin:auto}}
+    #asset-retry{position:fixed;z-index:10000;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 18px;
+      border-radius:20px;box-shadow:0 6px 19px #162e4a26;background:#163456;color:white;white-space:nowrap;font:14px system-ui}
+    .opening-load{font-size:13px}
+    .opening-load a{display:block;margin-top:8px;color:inherit;text-underline-offset:4px;visibility:hidden;animation:op-retry 0s 9s forwards}
+    @keyframes op-retry{to{visibility:visible}}
+    @media(max-width:360px){.opening-readings small{font-size:11px}}
+  </style>
 </head>
 <body>
   <a class="skip-link" href="#main">跳转到内容</a>
-  <div id="app"><div class="boot">正在打开研究工作台…</div></div>
+  <div id="app">
+    <div class="boot opening-view" role="status">
+      <div class="opening-brand">
+        <svg width="43" height="43" viewBox="0 0 42 42" aria-hidden="true">
+          <defs><linearGradient id="op-logo" x2=".85" y2="1"><stop stop-color="#418cba"/><stop offset="1" stop-color="#132e50"/></linearGradient></defs>
+          <rect x=".5" y=".5" width="41" height="41" rx="13" fill="url(#op-logo)" stroke="#87bddb"/>
+          <path d="M10 17C14 17 16 12 20 12S27 17 32 17M10 22C14 22 16 17 20 17S27 22 32 22M10 27C14 27 16 22 20 22S27 27 32 27" fill="none" stroke="#ebf8ff" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>观澜
+      </div>
+      <template id="opening-query"><input id="otc-search" type="search" aria-label="搜索场外公募" autocomplete="off" placeholder="场外公募 · 份额代码、基金名称或管理人"></template>
+      <div class="opening-readings" id="opening-readings"></div>
+      <div id="opening-facts"></div>
+      <div id="opening-session"></div>
+      <dl id="opening-key-data"></dl>
+      <div class="opening-track" aria-hidden="true"></div>
+      <span class="opening-load">正在打开研究工作台<a href="" id="opening-reload">重新载入</a></span>
+      <noscript>请启用 JavaScript 查看行情。</noscript>
+    </div>
+  </div>
+  <!-- A small harbour, painted in local light. Paths are decorative only. -->
+  <template id="shore-art">
+    <div class="shore" aria-hidden="true">
+      <svg viewBox="0 0 220 212" focusable="false">
+        <defs>
+          <radialGradient id="tide-sky" cx=".48" cy=".67" r=".65">
+            <stop class="tide-haze" stop-color="#92d6dd"/>
+            <stop offset=".51" stop-color="#287b95" stop-opacity=".48"/>
+            <stop offset="1" stop-color="#195888" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="tide-water" x2="0" y2="1">
+            <stop stop-color="#4692ad"/><stop offset=".48" stop-color="#214a6a"/><stop offset="1" stop-color="#0c263f"/>
+          </linearGradient>
+          <linearGradient id="tide-light" x2="0" y2="1">
+            <stop stop-color="#a6f5ef" stop-opacity=".8"/><stop offset="1" stop-color="#37c2eb" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="tide-beam">
+            <stop stop-color="#ffefae" stop-opacity="0"/><stop offset="1" stop-color="#ffedba" stop-opacity=".86"/>
+          </linearGradient>
+          <radialGradient id="tide-glow"><stop stop-color="#fff6c5"/><stop offset=".28" stop-color="#ffce6e" stop-opacity=".6"/><stop offset="1" stop-color="#ffb23c" stop-opacity="0"/></radialGradient>
+          <path id="tide-gull" d="M0 1.2Q3 .5 5 4Q6 1 10 0Q7.5 1.6 5 5Q2.6 2 0 1.2Z"/>
+          <path id="tide-star" d="M0-5Q.5-.3 4 0Q.5.25 0 5Q-.5.3-4 0Q-.5-.3 0-5Z"/>
+        </defs>
+        <path fill="url(#tide-sky)" d="M0 0h220v131H0z"/>
+        <g class="tide-stars" fill="#e7f6ff">
+          <circle cx="58" cy="35" r=".8"/><circle cx="40" cy="61" r="1"/><circle cx="179" cy="40" r=".65"/>
+          <circle cx="97" cy="58" r=".6"/><circle cx="81" cy="25" r=".5"/><circle cx="198" cy="69" r=".8"/>
+          <circle cx="153" cy="62" r=".85"/><circle cx="146" cy="30" r="1"/><circle cx="38" cy="81" r=".65"/>
+          <circle cx="126" cy="38" r=".8"/><circle cx="122" cy="72" r=".6"/><circle cx="189" cy="56" r=".65"/>
+          <circle cx="110" cy="28" r=".65"/><circle cx="173" cy="75" r=".6"/><circle cx="168" cy="24" r=".5"/>
+          <use href="#tide-star" transform="translate(138 50) scale(.76)"/><use href="#tide-star" transform="translate(67 69) scale(.47)"/>
+        </g>
+        <g class="tide-gulls" fill="#caf7ff">
+          <use href="#tide-gull" transform="translate(66 61) rotate(-13) scale(1.23)"/>
+          <use href="#tide-gull" transform="translate(85 53) rotate(13) scale(.87)"/>
+          <use href="#tide-gull" transform="translate(94 65) scale(.63)"/>
+        </g>
+        <g class="tide-mist">
+          <path d="M34 112Q53 103 68 106L93 97 103 100 141 79 165 95 207 76 220 113Z" fill="#93c7d4" opacity=".18"/>
+          <path d="M0 72 21 79 32 77 48 89 55 89 67 94 95 104 122 100 137 93 171 100 220 71V124H0" fill="#2a5f85" opacity=".78"/>
+          <path d="M0 100 34 91 79 104 99 107 132 103 141 105 173 89 197 81 210 69 220 67V125H0" fill="#307995"/>
+          <path d="M220 81 211 88 199 86 168 99 160 98 144 108 130 111 105 115 87 115 53 104 30 98 0 90V126H220" fill="#275575"/>
+          <path d="M0 90Q17 82 52 109L72 116 84 119H118L135 116 184 94 199 80 220 75V131H0" fill="#174260"/>
+        </g>
+        <path d="M0 128H220V212H0Z" fill="url(#tide-water)"/>
+        <path d="M46 128H176L220 178 200 206H0L84 134Z" fill="url(#tide-light)" opacity=".6"/>
+        <g fill="#a0dfe8" opacity=".5">
+          <path d="m72 131 37-.5 37 .5-32 1zM119 135l22-.6 35 1-35 .5zM57 138h49l-8 1H82zM53 146h24l-11 1zm118-1h29l-12 1zM5 154l21-.4 36 .9zM41 159h45l-14 1zM153 159l21-1 20 1zM119 166h44l-22 1zM16 175l38-1 49 1-46 .6zM152 180l26-1 19 1zM79 190h54l-23 .9z"/>
+          <path d="M4 143h37l-22 1zM89 169l16-.7 15 .7zM37 154l30-.2-11 1zM183 150h35l-27 .8zM143 174l31-.6-13 1.2zM35 195l27-1 33 1zM46 162l15-.4-3 .8z"/>
+        </g>
+        <path d="M0 90 16 97 25 106 32 104 43 111 66 120 77 127 0 135ZM220 102 199 108 189 112 179 111 156 122 151 127 220 131Z" fill="#122e4b"/>
+        <path d="M0 127H74L21 134 0 138ZM166 128H220V138Z" fill="#21506d"/>
+        <path d="m220 117-19 7-20 1-13 5 52 3zm-220-2 26 10 11 1 7 4-44 1zm0 47 23 7 8 6 30 10 14 8 18 19H0zm220-6-15 8-12 10-13 1-23 16-52 21h115z" fill="#0d2843"/>
+        <g>
+          <path d="M181 113 183 95H187L189 113Z" fill="#c7e1e1"/>
+          <path d="M183 98h4l.45 4h-4.9Z" fill="#f1a06e"/>
+          <path d="M181 95h8v1h-8zm1-5 3-3 3 3z" fill="#092c48"/>
+          <rect x="182.6" y="91" width="4.8" height="3.5" rx=".6" fill="#fff1b7"/>
+          <path d="M185 91 38 66V99L185 94Z" fill="url(#tide-beam)" class="tide-beam"/>
+          <circle cx="185" cy="92" r="11" fill="url(#tide-glow)" class="tide-lamp"/>
+        </g>
+        <g class="tide-boat">
+          <path d="M81 151h45l-8 1H86zm2 4h31l-12 1zm13 4h18l-13 1z" fill="#b6eff2" opacity=".6"/>
+          <path d="M92 146 106 149 106 118Z" fill="#fff6da"/>
+          <path d="M92 146 102 137 106 118Z" fill="#ffe2a8"/>
+          <path d="M108 124 119 146 108 146Z" fill="#9de7e4"/>
+          <path d="M106 119v-6l-10 2.5Z" fill="#ff9f66"/>
+          <path d="M107 113v37" fill="none" stroke="#194664" stroke-width=".9"/>
+          <path d="M88 147 104 149 123 147 116 152H94Z" fill="#ffdf95"/>
+          <path d="m94 152 22-.5-4 2H96Z" fill="#16465e"/>
+        </g>
+        <g class="tide-fish" fill="#feae61">
+          <path d="M0 0Q6-6 13-1Q10 3 6 2L3 1-1 4Z"/>
+          <circle cx="10" cy="-1.3" r=".7" fill="#6d3c44"/>
+        </g>
+        <g class="tide-rings" fill="none" stroke="#b6f9ff" stroke-width="1">
+          <ellipse cx="157" cy="157" rx="11" ry="2"/><ellipse cx="157" cy="157" rx="18" ry="3.5"/>
+        </g>
+      </svg>
+    </div>
+  </template>
+  <template id="market-opening"><!--# include virtual="/internal/market-opening" --></template>
+  <template id="market-extra"><!--# include virtual="/internal/market-extra" --></template>
+  <template id="fund-pane-listed">
+    <section class="fund-pane">
+      <div class="quote-strip funds-summary" id="funds-summary">
+        <div><span>最近行情</span><strong id="funds-time">—</strong></div>
+        <div><span>基金数量</span><strong id="funds-count">—</strong></div>
+        <div><span>跟踪基准</span><strong id="funds-index-count">—</strong></div>
+        <div><span>基金类别</span><strong id="funds-sector-count">—</strong></div>
+      </div>
+    <section class="panel fund-controls" aria-label="基金筛选">
+      <label class="field"><span>搜索</span><input id="fund-search" type="search" placeholder="代码、名称、指数或管理人" autocomplete="off"></label>
+      <label class="field"><span>类别</span><select id="fund-kind"><option value="all">全部</option><option value="index">宽基指数</option><option value="sector">行业主题</option></select></label>
+      <label class="field"><span>指数 / 主题</span><select id="fund-group"><option value="all">全部</option></select></label>
+      <label class="field"><span>排序</span><select id="fund-sort"><option value="aum">规模从大到小</option><option value="pct">当日涨幅从高到低</option><option value="turnover">成交额从大到小</option><option value="premium">溢折率从高到低</option><option value="price">价格从高到低</option></select></label>
+      <button id="fund-reset" type="button" class="fund-reset">重置</button>
+    </section>
+
+    <p class="fund-status" id="fund-status" role="status">正在读取基金快照…</p>
+
+    <section id="fund-list" class="panel fund-list-wrap" aria-label="基金列表" hidden>
+      <div class="fund-table-scroll" data-list-scroll>
+        <table class="fund-table">
+          <thead><tr>
+            <th scope="col">基金</th><th scope="col">类别</th><th scope="col">最新价 / 涨跌</th>
+            <th id="listed-unit" scope="col">单位净值</th><th scope="col">规模</th><th id="listed-premium" scope="col">溢折率</th>
+            <th scope="col">关联指数 / 行业</th><th scope="col">管理人</th><th scope="col">行情时点</th>
+          </tr></thead>
+          <tbody id="fund-rows"></tbody>
+        </table>
+      </div>
+      <nav class="fund-pagination" aria-label="基金列表分页">
+        <span id="fund-visible-count" aria-live="polite"></span>
+        <div><button id="fund-previous" type="button">上一页</button><span id="fund-page"></span><button id="fund-next" type="button">下一页</button></div>
+      </nav>
+    </section>
+      <details class="panel fund-notes">
+        <summary>口径与来源</summary>
+      <ul id="fund-notes"></ul>
+      <blockquote class="fund-quote">“投资品种的选择有很多。有高风险的，有低风险的。”<cite>李大霄《李大霄投资战略》第三版，第 3 页</cite></blockquote>
+      </details>
+  <dialog id="fund-detail" class="fund-detail" aria-labelledby="fund-detail-title">
+    <div class="fund-detail-head"><button type="button" data-dialog-back aria-label="返回上一页">返回</button>
+      <strong id="fund-detail-title">基金详情</strong>
+      <button class="assistant-fund-action" type="button" data-ask-fund>问研究助手</button>
+      <button id="fund-detail-close" type="button" class="fund-detail-close" aria-label="关闭详情">×</button>
+    </div>
+    <div class="fund-detail-body" id="fund-detail-body"></div>
+  </dialog>
+    </section>
+  </template>
+  <template id="fund-pane-otc">
+    <section class="fund-pane">
+      <div class="quote-strip funds-summary"><div><span>在册份额</span><strong id="otc-count">—</strong></div>
+        <div><span>已披露净值</span><strong id="otc-nav-count">—</strong></div>
+        <div><span>最新净值日期</span><strong id="otc-asof">—</strong></div>
+        <div><span>管理人</span><strong id="otc-managers">—</strong></div></div>
+    <section class="panel fund-controls" aria-label="筛选场外基金">
+      <label class="field"><span>搜索</span><input id="otc-search" type="search" autocomplete="off" placeholder="份额代码、基金名称或管理人"></label>
+      <label class="field"><span>类别</span><select id="otc-category"><option value="">全部类别</option></select></label>
+      <label class="field"><span>排序</span><select id="otc-sort"><option value="nav_date">净值日期从近到远</option><option value="found_date">成立日期从近到远</option><option value="code">份额代码从小到大</option></select></label>
+      <button id="otc-reset" class="fund-reset" type="button">重置</button>
+    </section>
+    <p id="otc-status" class="fund-status" role="status">正在读取公募基金名录…</p>
+    <section id="otc-list" class="panel fund-list-wrap" aria-label="场外基金列表" hidden>
+      <div class="fund-table-scroll" data-list-scroll><table class="fund-table otc-table"><thead><tr>
+        <th>基金份额</th><th>类别</th><th id="otc-unit">单位净值</th><th id="otc-accum">累计净值</th><th id="otc-day">净值日期</th><th>管理人</th>
+      </tr></thead><tbody id="otc-rows"></tbody></table></div>
+      <nav class="fund-pagination" aria-label="场外基金分页"><span id="otc-visible" aria-live="polite"></span>
+        <div><button id="otc-prev" type="button">上一页</button><span id="otc-page"></span><button id="otc-next" type="button">下一页</button></div></nav>
+    </section>
+      <details class="panel fund-notes">
+        <summary>口径与来源</summary>
+      <p>单位净值是净资产除以基金份额。累计净值反映历次分红等因素对净值的影响。货币基金按披露的份额单位展示已实现收益，七日年化由最近七日收益折算。浮动净值型货币基金仍显示净值。</p>
+      <p>名录收录存续的场外份额。净值采用各份额的披露币种和日期，跨境基金可晚于境内基金披露。距快照超过 30 天的净值标为“历史披露”。</p>
+      <p><a href="https://tushare.pro/document/2?doc_id=19" target="_blank" rel="noopener noreferrer">公募基金列表</a> · <a href="https://tushare.pro/document/2?doc_id=119" target="_blank" rel="noopener noreferrer">公募基金净值</a></p>
+      </details>
+  <dialog id="otc-detail" class="fund-detail" aria-labelledby="otc-detail-title">
+    <div class="fund-detail-head"><button type="button" data-dialog-back aria-label="返回上一页">返回</button><strong id="otc-detail-title">基金份额详情</strong>
+      <button class="assistant-fund-action" type="button" data-ask-fund>问研究助手</button>
+      <button class="fund-detail-close" type="button" id="otc-close" aria-label="关闭">×</button></div>
+    <div class="fund-detail-body"><div id="otc-detail-body" class="fund-detail-grid"></div></div>
+  </dialog>
+    </section>
+  </template>
+  <script async fetchpriority="low" src="./holdings.js?v=scroll-20261201a"></script>
+  <script defer fetchpriority="low" src="./tide.js?v=4d80885af55b92c8"></script>
+  <script defer fetchpriority="low" src="./quick-reads.js?v=5a28b09e44a9576c"></script>
+  <script defer fetchpriority="low" src="./research-assistant.js?v=99da52afd9ef912d"></script>
+  <script defer fetchpriority="low" src="./analytics.js"></script>
   <noscript>请启用 JavaScript 以使用研究工作台。</noscript>
 </body>
 </html>

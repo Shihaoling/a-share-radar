@@ -1,0 +1,15 @@
+[Unit]
+Description=Refresh stock directory before open and publish current equity quotes
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:38:17 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 09:30..59:13,43 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,11,13,14,15:*:13,43 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 12:00..09:13,43 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16:00..18:13,43 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 17:13:11 Asia/Shanghai
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

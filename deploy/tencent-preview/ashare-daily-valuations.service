@@ -1,0 +1,28 @@
+[Unit]
+Description=Refresh verified benchmark valuations and disclosed holding charts
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0077
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime:/opt/ashare-radar-preview/runtime/announcement-libs
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python -u /opt/ashare-radar-preview/deploy/tencent-preview/daily_valuations.py
+TimeoutStartSec=105min
+MemoryMax=600M
+Nice=17
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/asset-research/issuer-series
+# The daily holdings and benchmark readers use the same live WAL database.
+ReadWritePaths=-/var/lib/ashare-radar-preview/asset-research/cycles
+ReadOnlyPaths=-/var/lib/ashare-radar-preview/asset-research/cycles/cycles.sqlite3 -/var/lib/ashare-radar-preview/asset-research/cycles/collector.lock -/var/lib/ashare-radar-preview/asset-research/cycles/status.json
+InaccessiblePaths=/etc/ashare-radar-preview

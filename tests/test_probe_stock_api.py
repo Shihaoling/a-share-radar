@@ -12,7 +12,7 @@ from pipeline import probe_stock_api as probe
 from pipeline import stock_api
 
 NOW = datetime.fromisoformat('2026-11-16T19:00:00+08:00')
-SECRET = 'fixture-credential-never-persist'
+SECRET = "ac" * 28
 
 
 class Clock:
@@ -83,7 +83,7 @@ class CapabilityProbeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'capabilities.json'
             path.write_text(json.dumps({'core': {'preserved': True}}))
-            with patch.dict('os.environ', {'STOCK_API_TOKEN': SECRET}), \
+            with patch.dict('os.environ', {'PRIMARY_DATA_TOKEN': SECRET}), \
                  patch.object(probe, 'shanghai_now', return_value=NOW), \
                  patch.object(stock_api.urllib.request, 'build_opener', return_value=opener), \
                  patch.object(stock_api.time, 'monotonic', side_effect=clock.monotonic), \
@@ -97,20 +97,21 @@ class CapabilityProbeTests(unittest.TestCase):
         self.assertNotIn(SECRET, output.getvalue())
         return result, saved, requests, output.getvalue()
 
-    def test_audit_twenty_sequential_small_requests_and_preserves_existing(self):
+    def test_audit_permitted_sequential_small_requests_and_preserves_existing(self):
         result, saved, requests, _ = self.exercise()
-        self.assertEqual(len(requests), 20)
-        self.assertEqual(result['requests'], 20)
+        self.assertEqual(len(requests), 19)
+        self.assertEqual(result['requests'], 19)
+        self.assertNotIn('rt_sw_k', [body['api_name'] for _, body in requests])
         self.assertEqual(result['groups_completed'], list(probe.AUDIT_GROUPS))
         self.assertEqual(saved['core'], {'preserved': True})
         self.assertEqual(saved['financials']['requests'], 7)
-        self.assertEqual(saved['audit_15000']['requests'], 20)
+        self.assertEqual(saved['audit_15000']['requests'], 19)
         self.assertTrue(all(row['status'] == 'success' for row in result['results']))
         for earlier, later in zip(requests, requests[1:]):
             self.assertGreaterEqual(later[0] - earlier[0], 3.0 - 1e-9)
         for _, request in requests:
             self.assertEqual(request['params']['limit'], 3)
-            self.assertEqual(request['token'], __import__('pipeline.data_service',fromlist=['token_for_api']).token_for_api(SECRET,request['api_name']))
+            self.assertEqual(request['token'], SECRET)
             if request['api_name'] in probe.NEWS_APIS:
                 self.assertNotIn('content', request['fields'].split(','))
                 self.assertNotIn('title', request['fields'].split(','))
@@ -120,7 +121,7 @@ class CapabilityProbeTests(unittest.TestCase):
             if count == 1:
                 return {'code': -2001, 'msg': '抱歉，您没有访问该接口的权限 ' + SECRET}
         result, _, requests, _ = self.exercise(override=denied)
-        self.assertEqual(len(requests), 20)
+        self.assertEqual(len(requests), 19)
         self.assertEqual(result['results'][0]['provider_code'], -2001)
         self.assertEqual(result['results'][0]['provider_reason'], 'permission_denied')
         self.assertIsNone(result['stopped_reason'])

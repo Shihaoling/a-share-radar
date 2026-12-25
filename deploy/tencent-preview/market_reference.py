@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 
+from pipeline.data_service import primary_token
 from pipeline.calendar import shanghai_now
 from pipeline.stock_api import FIELDS, _Failure
 from relay_common import STATE, relay_client
@@ -36,7 +37,7 @@ def update(limit):
     now = shanghai_now()
     output = STATE / "relay/industry-weights.json"
     existing = json.loads(output.read_text()) if output.exists() else {}
-    token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "sxdata-token").read_text().strip()
+    token = primary_token()
     FIELDS["index_weight"] = "index_code,con_code,trade_date,weight"
     due = due_references(INDUSTRIES, existing, now, 3, "stocks", "checked_at")
     for code in due[:limit]:

@@ -11,3 +11,110 @@ form{display:grid;gap:7px}form label:not(:first-child){margin-top:8px}form label
 .primary,.secondary{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:7px;padding:8px 14px;font:inherit;font-weight:600}
 .primary{background:#214e78;border:1px solid #214e78;color:white}.secondary{background:white;border:1px solid #b8c8d7;color:#284866}form .primary,#retry{margin-top:13px}
 .actions{display:flex;gap:9px;flex-wrap:wrap}.profile{margin:17px 0}.profile>div{display:flex;gap:16px;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--border);padding:9px 0}.profile dt{color:var(--muted)}.profile dd{font-weight:600;overflow-wrap:anywhere}
+
+.account-shell:has(.collection:not([hidden])){width:min(740px,calc(100% - 32px));margin-block:30px}
+.collection{padding:clamp(18px,4vw,30px);margin-top:18px}
+.collection .hint:not(:empty){margin-top:9px}
+.favorite-filters{display:flex;gap:6px;flex-wrap:wrap;margin-block:12px}
+.favorite-filters button,.remove-favorite{border:1px solid var(--border);font:inherit;border-radius:999px;background:transparent;color:inherit;padding:4px 10px}
+.favorite-filters button[aria-pressed=true]{font-weight:700;border-color:currentColor}
+.favorite-list{list-style:none;margin:10px 0;padding:0}
+.favorite-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border)}
+.favorite-list a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
+.favorite-list a:hover{text-decoration:underline}
+.favorite-list small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.remove-favorite{font-size:12px;flex:none}
+.collection details{margin-top:14px}
+.collection summary{cursor:pointer}
+.collection details button,#finish-favorite{margin:8px 0}
+
+
+/* Account settings never share the public research card styles. */
+:root[data-market-theme] {--border:var(--market-border);--muted:var(--market-muted)}
+:root[data-market-theme] .account-shell :is(.card,.collection,.account),:root[data-market-theme] .personal-editor {
+  color:var(--market-ink);background:var(--market-surface);border-color:var(--market-border)
+}
+:root[data-market-theme] .account-shell .hint {color:var(--market-muted)}
+.account-shell:has(.collection:not([hidden])) {width:min(960px,calc(100% - 40px))}
+.collection-head,.collection-filters,.pin-option,#layout-items li,#layout-items label {display:flex;align-items:center;gap:10px}
+.collection-head {justify-content:space-between;flex-wrap:wrap}
+.collection-head h2 {min-width:0;overflow-wrap:anywhere;flex:1;font-size:19px}
+.collection-filters {margin-block:16px 10px}
+.collection-filters :is(input,select),.personal-editor :is(textarea,input:not([type=checkbox])) {
+  box-sizing:border-box;color:inherit;min-width:0;border:1px solid var(--border);border-radius:10px;padding:9px 11px;
+  font:inherit;background:var(--market-surface,#fff);line-height:1.55
+}
+.collection-filters input {flex:1;width:0}
+.collection-filters select {max-width:40%;width:150px}
+.favorite-filters button,.favorite-list button {font:inherit;font-size:13px;min-height:34px;padding:5px 12px;cursor:pointer;border:1px solid var(--border);
+  background:transparent;border-radius:12px;color:var(--muted)}
+.favorite-filters button[aria-pressed=true],.favorite-list button:hover,.favorite-list .edit-star {background:color-mix(in srgb,currentColor 7%,transparent);color:var(--market-ink,#314b63)}
+.collection .favorite-list {display:grid;grid-template-columns:minmax(0,1fr)}
+.collection .favorite-list li {padding-block:15px;gap:8px;align-items:baseline}
+.collection .favorite-list .favorite-copy {flex:1;min-width:0}
+.favorite-copy a {font-size:15px;line-height:1.65}
+.favorite-copy p {font-size:13px;line-height:1.65;font-weight:400;margin-top:6px;color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap}
+.favorite-list .remove-favorite {border-color:transparent}
+.collection .secondary,.personal-editor .secondary {padding:7px 11px;font-size:13px;color:inherit;background:transparent;border-color:var(--border)}
+html:has(.personal-editor[open]) {overflow:hidden}
+.personal-editor {width:min(480px,calc(100% - 24px));max-height:88dvh;overscroll-behavior:contain;
+ padding:clamp(17px,5vw,26px);border:1px solid var(--border);border-radius:19px;box-shadow:0 24px 80px #13294044}
+.personal-editor::backdrop {background:#0c223b66}
+.personal-editor .dismiss,.personal-editor #layout-items button {min-width:35px;min-height:35px;line-height:1;font-size:20px;
+  color:inherit;background:transparent;border:0;border-radius:9px}
+.personal-editor button:hover:not(:disabled) {box-shadow:0 0 0 2px #6e9ccc66}
+.personal-editor :is(small,.editor-message) {font-size:13px;color:var(--muted)}
+.personal-editor textarea {width:100%;resize:vertical}
+.personal-editor form {grid-template-columns:minmax(0,1fr)}
+.personal-editor input[type=checkbox] {width:17px;height:17px;flex:none;margin:0;accent-color:#2e648e}
+.personal-editor input[type=number] {margin:6px 0;height:39px}
+.personal-editor #threshold-fields {margin-top:10px}
+.personal-editor form .primary {margin:3px 0}
+.personal-editor .editor-message:empty {display:none}
+.personal-editor #layout-items {list-style:none;padding:0;margin:5px 0;display:grid;gap:3px}
+.personal-editor #layout-items li {min-height:41px;border-bottom:1px solid var(--border);gap:6px}
+.personal-editor #layout-items label {flex:1;min-width:0;cursor:pointer}
+.personal-editor #layout-items button:disabled {opacity:.3;cursor:default}
+@media(min-width:900px){
+ .account-shell:has(.collection:not([hidden])) {display:grid;grid-template-columns:minmax(234px,31%) minmax(0,1fr);align-items:start;gap:20px}
+ .account-shell:has(.collection:not([hidden])) .collection {margin-top:0}
+ .account-shell:has(.collection:not([hidden])) .account {padding:22px;position:sticky;top:24px}
+}
+@media(max-width:520px){
+ .account-shell:has(.collection:not([hidden])) {width:calc(100% - 24px);margin-block:16px}
+ .collection-head h2 {font-size:17px}
+ .collection {padding:15px}
+ .collection .favorite-list li {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px}
+ .favorite-filters button,.favorite-list button {font-size:12px;padding:5px 8px}
+ .favorite-copy p {font-size:12px}
+ .collection-filters {gap:6px}
+ .collection-filters select {width:36%}
+ .collection-filters :is(input,select) {font-size:13px;padding:9px 6px}
+}
+
+/* Keep the same tide and light as the public pages, with a quiet login form. */
+body {min-height:100vh;min-height:100svh;display:flex;flex-direction:column}
+.account-shell {margin-block:auto;padding-block:clamp(24px,7vh,64px)}
+.account-shell:has(.collection:not([hidden])) {margin-block:0 20px;padding-block:30px}
+.account-shell .account {position:relative;isolation:isolate}
+.account-shell .account::before {content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(ellipse 62% 40% at 100% -12%,color-mix(in srgb,#2bbabf 17%,transparent),transparent),
+   linear-gradient(151deg,color-mix(in srgb,var(--market-raised) 90%,transparent),transparent 49%)}
+:root[data-market-theme] .account-shell .card {border-radius:21px;box-shadow:0 20px 60px -32px #0f417242,0 2px 7px #143a6208}
+.account h1 {font-size:26px;letter-spacing:.02em;display:flex;align-items:center;gap:12px}
+.account h1::before {content:"";width:37px;height:37px;display:block;flex:none;border-radius:12px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 10c4 0 4-5 9-5s5 5 11 5M2 15c4 0 5-6 10-5s5 5 10 5M2 20c4 0 5-6 10-5s5 5 10 5' stroke='%23fff' fill='none' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 24px no-repeat,
+  linear-gradient(145deg,#15b8b4,#115793 78%);box-shadow:inset 0 1px 2px #e0fbffab,0 4px 12px #126b9830}
+.account #intro {margin-top:14px}
+.account .switcher {padding:4px;background:var(--market-recess);border-radius:13px}
+.account .switcher button {border-radius:10px;min-height:36px}
+.account .switcher [aria-pressed=true] {background:var(--market-surface);color:var(--market-link)}
+#credentials input {border-color:var(--market-border);border-radius:10px;font-size:16px;min-height:45px}
+#credentials input:focus-visible {border-color:var(--market-link);outline:3px solid color-mix(in srgb,var(--market-link) 12%,transparent);outline-offset:0}
+#credentials .primary {min-height:45px;border:0;border-radius:11px;background:linear-gradient(116deg,#12697d,#155b9b 76%,#195694);
+  box-shadow:0 5px 14px #155b9b22,inset 0 1px 1px #abf3fb77}
+#credentials .primary:enabled:hover {filter:brightness(1.09)}
+@media(max-width:450px) {
+  .account-shell .account {padding:24px 22px}
+  .account-shell:has(.collection:not([hidden])) {width:calc(100% - 26px)}
+}

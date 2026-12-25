@@ -3,6 +3,7 @@ function runFrontendChecks(source) {
   class TestNode {
     constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.events = {}; }
     append(...children) { this.children.push(...children); }
+    get firstChild() { return this.children[0] ?? null; }
     insertBefore(child, before) { this.children.splice(this.children.indexOf(before), 0, child); }
     setAttribute(key, value) { this.attrs[key] = value; }
     addEventListener(name, fn) { this.events[name] = fn; }
@@ -13,16 +14,22 @@ function runFrontendChecks(source) {
     close() { this.events.close?.(); }
   }
   const root = new TestNode('root');
-  const doc = {body: new TestNode('body'), createElement: tag => new TestNode(tag),
+  const doc = {addEventListener(){}, body: new TestNode('body'), createElement: tag => new TestNode(tag),
     createElementNS: (_, tag) => new TestNode(tag),
     createTextNode: text => { const node = new TestNode('text'); node.textContent = String(text); return node; },
     querySelector: () => root, getElementById: () => null};
   const fakeFetch = () => ({then() { return this; }, catch() { return this; }});
   const bootstrapRemoved = source.replace(/^refresh\(\);$/m, '');
-  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', bootstrapRemoved + '\nreturn {sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,scheduleNewsTableScroll,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
-  const startDisplay = document => loadDisplay(
-    TestNode, document, {getItem() {return null;}, setItem() {}}, {addEventListener() {}, scrollTo() {}, dispatchEvent() {}},
-    {hash: ''}, {replaceState() {}}, () => {}, fakeFetch);
+  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', bootstrapRemoved + '\nreturn {publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
+  function startDisplay(document, getNow = Date.now) {
+    class DisplayDate extends Date {
+      constructor(...args) { super(...(args.length ? args : [getNow()])); }
+      static now() { return getNow(); }
+    }
+    return loadDisplay(
+      TestNode, document, {getItem() {return null;}, setItem() {}}, {addEventListener() {}, scrollTo() {}, dispatchEvent() {}, matchMedia(){return {matches:false};}},
+      {hash: ''}, {replaceState() {}}, () => {}, fakeFetch, DisplayDate);
+  }
   const api = startDisplay(doc);
   let passed = 0;
   const failures = [];
@@ -144,12 +151,12 @@ function runFrontendChecks(source) {
   d.stock_api_state={endpoints:{index_daily:{status:'success',last_success:'2026-11-16T16:00:00+08:00'},rt_idx_k:{status:'cooldown',error_code:'api_denied',cooldown_until:'2026-11-17T16:00:00+08:00'}}};
   api.state.data=d;
   check('all six market indices are rendered',()=>{api.state.page='overview';api.render();ok(text(root).includes('测试指数5'));});
-  check('the platform note and ICP filing appear once on every page',()=>{
+  check('the overview carries the public platform note, every page retains the ICP filing',()=>{
     const note='观澜是公益数据平台，不作任何投资建议。';
     const icp='苏ICP备2026093550号';
     for(const page of ['overview','trend','sectors','news','settings']){
       api.state.page=page;api.render();
-      eq(text(root).split(note).length-1,1);
+      eq(text(root).split(note).length-1,page==='overview'?1:0);
       eq(text(root).split(icp).length-1,1);
     }
     api.state.page='overview';
@@ -345,32 +352,37 @@ function runFrontendChecks(source) {
     ok(result.includes('发布 2026-11-20 19:52 · 披露日期 2026-11-21'));
     ok(!result.includes('关注变化'));
   });
-  check('sector news table waits one second of continuous mouse hover',()=>{
+  check('weekend headlines retain the editorial date and hide obsolete empty states',()=>{
+    const published='2026-11-21T01:00:00+08:00',later='2026-11-21T02:00:00+08:00';
+    const packet={week_start:'2026-11-16',week_end:'2026-11-20',next_trade_day:'2026-11-23',generated_at:published,sections:{
+      market:{text:'市场行情',news:[]},week_news:{text:'工作日快讯',news:[]},
+      weekend_news:{text:'暂无周末资讯。',news:[],announcements:{text:'暂无公告。',items:[],missing_dates:[]}},
+      outlook:{text:'关注变化',news:[]}},activity:{after:published,updated_at:later,news_count:2,latest_at:later,
+        announcement_count:11,disclosed_through:'2026-11-21',news:[{id:'test',source:'示例来源',published_at:later,
+          title:'最新快讯',article_text_url:'./data/cloud-articles/'+'a'.repeat(64)+'.json'}]}};
+    const view=text(api.weekendCommentary(packet));
+    ok(view.includes('新增 2 条快讯'));ok(view.includes('01:00'));ok(view.includes('02:00'));
+    ok(view.includes('最新快讯'));ok(view.includes('11 份公告'));
+    ok(!view.includes('暂无周末资讯'));ok(!view.includes('暂无公告'));
+    const previous=api.state.marketReading;
+    try{
+      packet.market_through='2026-11-20';
+      api.state.marketReading={close_facts:{date:'2026-11-20',text:'本日正式收盘'}};
+      ok(text(api.weekendCommentary(packet)).includes('查看周度依据'));
+      ok(!text(api.weekendCommentary(packet,true)).includes('周度依据'));
+      ok(text(api.weekendCommentary(packet)).includes('查看收盘依据 · 2026-11-20'));
+      ok(!text(api.weekendCommentary(packet,true)).includes('收盘依据'));
+      packet.market_through='2026-11-19';
+      ok(!text(api.weekendCommentary(packet)).includes('收盘依据'));
+      ok(text(api.weekendCommentary(packet)).includes('查看周度依据'));
+    }finally{api.state.marketReading=previous;}
+    packet.activity.news[0].published_at=published;
+    ok(!text(api.weekendCommentary(packet,true)).includes('最新快讯'));
+  });
+  check('sector news table uses the shared list scroll guard',()=>{
     const tree=api.newsSectorPanel({sectors:[{id:'801010.SI',name:'农林牧渔',taxonomy:'SW2021'}],news:[]},'2026-11-19',now);
     const find=(node,id)=>node.attrs.id===id?node:node.children.map(child=>find(child,id)).find(Boolean);
-    const table=find(tree,'news-sector-scroll'),ready=new Set();
-    table.isConnected=true;table.matches=()=>true;
-    table.classList={add:key=>ready.add(key),remove:key=>ready.delete(key)};
-    const previous={setTimeout,clearTimeout,now:Date.now};
-    let callback=null,delay=null,clock=12345;
-    global.setTimeout=(fn,ms)=>{callback=fn;delay=ms;return 1;};
-    global.clearTimeout=()=>{callback=null;};
-    Date.now=()=>clock;
-    const pointer={pointerType:'mouse',currentTarget:table};
-    try{
-      table.events.pointerenter(pointer);
-      eq(delay,1000);ok(!ready.has('is-wheel-ready'));
-      clock+=999;
-      api.scheduleNewsTableScroll(table);
-      eq(delay,1);ok(!ready.has('is-wheel-ready'));
-      clock++;
-      callback();ok(ready.has('is-wheel-ready'));
-      table.events.pointerleave(pointer);ok(!ready.has('is-wheel-ready'));
-      table.events.pointerenter(pointer);eq(delay,1000);
-      table.events.pointerleave(pointer);eq(callback,null);
-    }finally{
-      global.setTimeout=previous.setTimeout;global.clearTimeout=previous.clearTimeout;Date.now=previous.now;
-    }
+    eq(find(tree,'news-sector-scroll').attrs['data-list-scroll'],'sector-news');
   });
   check('news chronology uses release instants before pagination and filters',()=>{
     const rows=[
@@ -401,6 +413,18 @@ function runFrontendChecks(source) {
     api.state.newsFilter='官方信息';eq(ids(list()).join(),'invalid');api.state.newsFilter='全部';
     api.newsPageView.quickPage=1;
   });
+  check('news loading and initial failure do not pretend a search was empty',()=>{
+    const {cloud}=overviewFixture();
+    cloud.state.page='news';
+    const page=()=>text(cloud.newsPage(cloud.baseData()));
+    ok(page().includes('正在读取快讯与摘要'));
+    ok(!page().includes('暂无匹配资讯')&&!page().includes('已收录 0 条'));
+    cloud.publications.set('cloudNews',{failures:1});
+    ok(page().includes('快讯暂未载入')&&!page().includes('暂无匹配资讯'));
+    cloud.state.cloudNews={articles:[]};
+    ok(page().includes('暂无匹配资讯'));
+    ok(!page().includes('快讯暂未载入'));
+  });
   check('quick news shows a single latest available digest with its update time',()=>{
     const previous={date:'2026-11-21',generated_at:'2026-11-22T08:10:00+08:00',summary:'上一版可用摘要'};
     const older={date:'2026-11-20',summary:'旧版补全文摘要'};
@@ -425,6 +449,11 @@ function runFrontendChecks(source) {
     api.newsPageView.announcementQuery='６０３００６．ＳＨ';
     const view=text(api.announcementPanel(packet));
     ok(view.includes('本周匹配 1 条'));ok(view.includes(earlier.title));ok(view.includes(older));ok(!view.includes(latest.title));
+    ok(view.includes('15:24'));
+    const dateOnly={...earlier,published_at:older+'T00:00:00+08:00'};
+    api.state.announcementWeek.announcements=[dateOnly];
+    const dated=text(api.announcementPanel(packet));
+    ok(dated.includes('披露日期 '+older));ok(!dated.includes('00:00'));
     ok(view.includes('最近披露日观点'));ok(view.includes('更新于 2026-11-22 09:13'));
     api.state.announcementWeek=null;api.newsPageView.announcementQuery='';
   });
@@ -432,9 +461,11 @@ function runFrontendChecks(source) {
     const n={id:'etf',title:'ETF收盘',published_at:'2026-11-19T15:07:00+08:00',analysis_queue:'tencent_news'};
     for(const [state,label] of [['pending','待分析'],['waiting_body','正文待补'],
       ['retry','分析待重试'],['provider_cooldown','分析暂缓']]){
-      const card=text(api.newsItem({...n,llm_status:state,analysis_retry_at:'2026-11-19T16:35:00+08:00'},d));
+      const card=text(api.newsItem({...n,llm_status:state,analysis_retry_at:'2099-11-19T16:35:00+08:00'},d));
       ok(card.includes(label));eq(card.includes('16:35 后可重试'),['retry','provider_cooldown'].includes(state));
     }
+    const past=text(api.newsItem({...n,llm_status:'provider_cooldown',analysis_retry_at:'2020-11-19T16:35:00+08:00'},d));
+    ok(past.includes('分析暂缓'));ok(!past.includes('后可重试'));ok(!past.includes('影响待判断'));
     ok(!text(api.newsItem({...n,analysis_queue:undefined,llm_status:'pending'},d)).includes('待分析'));
     ok(!text(api.newsItem({...n,llm_status:'pending',llm_analysis:{status:'ready',summary:'已完成的分析'}},d)).includes('待分析'));
   });
@@ -454,27 +485,56 @@ function runFrontendChecks(source) {
     const latest={quote_date:day,quote_timestamp:stamp('13:42:50'),timestamp_quality:'source_reported',price:106};
     const ticks=api.relayIntraday(state,latest,item,day);
     eq(ticks.length,6);eq(ticks.at(-1).price,106);
+    const early={...state,recovered:{idx:[[stamp('13:02:00'),99],[stamp('13:01:00'),999],['2026-11-17T13:04:00+08:00',111]]}};
+    const bundled=api.relayIntraday(early,latest,item,day);
+    eq(bundled.length,7);
+    eq(bundled[3].price,103);eq(bundled[3].timestamp_quality,'source_reported');
+    eq(bundled[4].price,99);eq(bundled[4].timestamp_quality,'minute_backfill');
+    const revised=api.relayIntraday(early,latest,item,day,{trade_date:day,series:{idx:[[stamp('13:02:00'),102]]}});
+    eq(revised[4].price,102);
+    eq(api.relayIntraday(early,latest,item,'2026-11-19').length,0);
     eq(api.relayIntraday(state,latest,item,'2026-11-19').length,0);
     const [header,graph]=api.chart(ticks,{today:true,metric:'intraday',range:null,previousClose:104}).children;
     const readout=header.children.at(-1);
-    eq(graph.children.filter(node=>node.attrs.class==='session-line').length,2);
+    eq(graph.children.filter(node=>node.attrs.class==='session-line').length,1);
     eq(graph.children.filter(node=>node.attrs.class==='session-interpolation').length,0);
     eq(graph.children.filter(node=>node.attrs.class==='isolated-sample').length,0);
-    hoverChart(graph,8+212.5/330*556);
+    hoverChart(graph,8+122.5/240*556);
     eq(readout.attrs['data-missing'],'true');
     ok(text(readout).includes('13:02 未采集到数据'));
     eq(graph.children.find(n=>n.attrs.class==='chart-crosshair').children[1].attrs.visibility,'hidden');
-    hoverChart(graph,8+213.5/330*556);
+    const update=prices=>api.chart(prices,{today:true,metric:'intraday',range:null,previousClose:104}).children;
+    const fresh=update([...ticks.slice(0,4),{...ticks[4],timestamp:stamp('13:02:15'),minute:212,seconds:12735,price:108},...ticks.slice(4)]);
+    fresh[1].resume(graph.reading,false);
+    ok(text(fresh[0]).includes('13:02:15 108.000'));
+    hoverChart(graph,8+123.5/240*556);
     eq(readout.attrs['data-missing'],'false');
     ok(text(readout).includes('13:03:01 104.000'));
+    const refreshed=update(ticks.map(row=>row.minute===213?{...row,price:109,timestamp:stamp('13:03:33')}:row));
+    let resumed=false;
+    refreshed[1].focus=options=>{resumed=options.preventScroll;};
+    refreshed[1].resume(graph.reading,true);
+    ok(resumed);ok(text(refreshed[0]).includes('13:03:33 109.000'));
+    const tomorrow=update(ticks.map(row=>({...row,timestamp:row.timestamp.replace(day,'2026-11-19')})));
+    tomorrow[1].resume(graph.reading,true);
+    ok(!tomorrow[1].reading);
     const change=readout.children.find(node=>node.className==='chart-change');
     eq(text(change),'0.00%');eq(change.attrs['data-direction'],'neutral');
-    hoverChart(graph,8+210.5/330*556);
+    hoverChart(graph,8+120.5/240*556);
     eq(text(change),'-1.92%');eq(change.attrs['data-direction'],'down');
-    hoverChart(graph,8+212.5/330*556);eq(text(change),'');
-    hoverChart(graph,8+150/330*556);
+    hoverChart(graph,8+122.5/240*556);eq(text(change),'');
+    hoverChart(graph,8+119.9/240*556);
+    ok(text(readout).includes('11:30:03 101.000'));
+    hoverChart(graph,8+120.1/240*556);
+    ok(text(readout).includes('13:00:01 102.000'));
+    eq(graph.children.filter(n=>n.attrs.class==='lunch-break').length,0);
+    ok(text(graph).includes('11:30 / 13:00'));
+    const lines=graph.children.filter(n=>n.attrs.class==='session-line');
+    ok(lines[0].attrs.d.includes('L286.00 '));
+    ok(lines[0].attrs.d.includes('L286.04 '));
+    hoverChart(graph,7);
     eq(readout.attrs['data-active'],'false');
-    ok(text(graph).includes('11:30'));ok(text(graph).includes('13:00'));
+    eq(graph.reading,null);
   });
   check('daily curves bridge only verified missing sessions without creating observations',()=>{
     const rows=[{date:'2026-11-13',close:100},{date:'2026-11-16',close:101},{date:'2026-11-18',close:103}];
@@ -510,11 +570,11 @@ function runFrontendChecks(source) {
     eq(points.map(p=>p.price).join(','),'101,102,103');eq(points[1].timestamp_quality,'minute_backfill');
     eq(api.relayIntraday(live,null,{id:'a'},day,{...recovery,trade_date:'2026-11-18'}).length,2);
   });
-  function overviewFixture() {
-    const page = new TestNode('root');
-    const cloud = startDisplay({...doc, querySelector: selector =>
-      selector === 'meta[name="radar-live-quotes"]' ? {content:'sxdata'} : page});
-    const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date());
+  function overviewFixture(getNow = Date.now) {
+    const page = new TestNode('root'), events = {};
+    const cloud = startDisplay({...doc, addEventListener(name,fn){events[name]=fn;}, querySelector: selector =>
+      selector === 'meta[name="radar-live-quotes"]' ? {content:'sxdata'} : page},getNow);
+    const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(getNow());
     const indices = ['上证指数','深证成指','创业板指','沪深300','科创50','中证500'];
     const ids = ['sh000001','sz399001','sz399006','sh000300','sh000688','sh000905'];
     const market = indices.map((name,i)=>({id:ids[i],name,provider:'stock_api'}));
@@ -544,7 +604,7 @@ function runFrontendChecks(source) {
     }
     const named = name => n => text(n).includes(name);
     const chartTitle = id => text(nodes(byId(id),n=>/^h[1-6]$/.test(n.tag))[0]);
-    return {cloud,page,market,sectors,feed,sw,nodes,byId,buttons,select,named,chartTitle};
+    return {cloud,page,events,market,sectors,feed,sw,nodes,byId,buttons,select,named,chartTitle};
   }
 
   check('news search commits Chinese only after composition ends',()=>{
@@ -552,13 +612,23 @@ function runFrontendChecks(source) {
     f.cloud.state.page='news';
     f.cloud.render();
     const input=f.byId('news-search');
+    let prevented=0;
+    const down=tag=>f.events.mousedown({target:{closest:q=>q===tag},preventDefault(){prevented++;}});
+    down('nav');
+    eq(prevented,0);
     input.events.compositionstart();
+    down('main');
+    eq(prevented,0);
+    down('nav');
+    eq(prevented,1);
     input.value='ying';
     input.events.input({target:input,isComposing:true});
     eq(f.cloud.state.newsSearch,'');
     eq(f.byId('news-search'),input);
     input.value='英伟达';
     input.events.compositionend({target:input});
+    down('nav');
+    eq(prevented,1);
     eq(f.cloud.state.newsSearch,'英伟达');
     eq(f.byId('news-search').value,'英伟达');
   });
@@ -581,6 +651,83 @@ function runFrontendChecks(source) {
     f.cloud.render();ok(!text(f.page).includes('周度简报'));
   });
 
+  check('preopen shows dated market facts until the prior-close reading is available',()=>{
+    const date='2026-12-10',prior='2026-12-09';
+    const f=overviewFixture(()=>Date.parse(date+'T08:30:00+08:00'));
+    const packet={trade_date:date,status:'pending',close_facts:{date:prior,text:'主要指数1涨、5跌。'},
+      signals:[{id:'yield_spread',title:'股债比较',date:prior,text:'同日股债差1.00个百分点。',
+        source:'中债与A股样本',href:'/#overview'}]};
+    f.cloud.state.marketReading=packet;
+    f.cloud.render();
+    ok(text(f.page).includes('最新收盘观察'));
+    ok(text(f.page).includes(prior+' 收盘'));
+    const evidence=f.nodes(f.page,n=>n.attrs['data-reader-key']==='market-signals')[0];
+    ok(text(evidence).includes('股债比较'));
+    eq(evidence.attrs.open,undefined);
+    packet.recent_close={trade_date:prior,summary:'成交量回落，行业分化。',news:[],as_of:prior+'T15:00:00+08:00'};
+    f.cloud.render();
+    ok(text(f.page).includes('市场简评'));
+    ok(text(f.page).includes('成交量回落，行业分化。'));
+    ok(!text(f.page).includes('最新收盘观察'));
+    packet.recent_close.as_of=prior+'T14:57:03+08:00';
+    packet.recent_close.summary='14:57 申万估算14涨17跌。';
+    packet.close_facts={date:prior,sector_count:31,text:'正式收盘9涨、22跌。'};
+    f.cloud.render();
+    ok(text(f.page).includes('最新收盘观察'));
+    ok(text(f.page).includes('正式收盘9涨、22跌'));
+    const older=f.nodes(f.page,n=>n.attrs['data-reader-key']==='pre-close-reading-'+prior)[0];
+    ok(text(older).includes('14:57 早前简评'));
+    ok(text(older).includes('14涨17跌'));
+    eq(older.attrs.open,undefined);
+    packet.recent_close.as_of=prior+'T15:00:06+08:00';
+    f.cloud.render();
+    ok(text(f.page).includes('正式收盘9涨、22跌'));
+    packet.status='ready';
+    packet.summary='今日指数涨跌互现。';
+    packet.as_of=date+'T09:32:04+08:00';
+    packet.news=[];
+    f.cloud.render();
+    ok(text(f.page).includes('今日指数涨跌互现。'));
+    ok(!text(f.page).includes('14涨17跌'));
+  });
+
+  check('carousel keeps its requested destination until a manual gesture or scroll end',()=>{
+    const rail=new TestNode('div');
+    rail.clientWidth=200;rail.scrollWidth=700;rail.scrollLeft=0;
+    rail.children=Array.from({length:7},(_,i)=>({offsetLeft:i*100}));
+    rail.querySelector=()=>true;
+    const moves=[];
+    rail.scrollTo=opts=>moves.push(opts.left);
+    let pager;
+    const cloud=startDisplay({...doc,getElementById:id=>id==='index-rail'?rail:id==='index-pages'?pager:null});
+    pager=cloud.indexPages();cloud.observeIndexRail(rail);
+    const [prev,,next]=pager.children;
+    next.events.click();
+    eq(rail.requestedLeft,200);
+    next.events.click();
+    eq(rail.requestedLeft,400);
+    next.events.click();
+    eq(rail.requestedLeft,500);
+    prev.events.click();
+    eq(rail.requestedLeft,400);
+    rail.events.scrollend();
+    eq(rail.requestedLeft,null);
+    rail.scrollLeft=300;next.events.click();
+    rail.events.wheel();
+    eq(rail.requestedLeft,null);
+    prev.events.click();
+    eq(moves.join(','),'200,400,500,400,400,200');
+    rail.events.pointerdown();
+    eq(rail.requestedLeft,null);
+    eq(moves[moves.length-1],300);
+    rail.events.touchstart({touches:[{}]});
+    const hold=rail.deferUntil;
+    rail.events.touchend({touches:[]});
+    ok(rail.deferUntil<hold);
+    rail.events.touchstart({touches:[{}]});
+    rail.events.touchcancel({touches:[]});
+    ok(rail.deferUntil<hold);
+  });
   check('closed overview uses the archived session for the selected index',()=>{
     const f=overviewFixture(),state=f.cloud.state,day=f.feed.trade_date;
     const friday=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
@@ -591,10 +738,35 @@ function runFrontendChecks(source) {
     state.minuteRecovery={trade_date:day,series:{},previous_session:{trade_date:friday,
       series:{[index.id]:points(friday,301),[other.id]:points(friday,420)},recovered:{}}};
     f.cloud.render();
+    eq(f.byId('index-rail').attrs['data-list-scroll'],'overview-indices');
     const chart=()=>text(f.byId('overview-trend'));
     ok(chart().includes('最近交易日分时 · '+friday));ok(chart().includes('302.00'));ok(!chart().includes('1,000.00'));
     f.select('overview-indices',n=>n.attrs.id==='market-select-'+other.id);
     ok(chart().includes('421.00'));ok(chart().includes(friday));
+  });
+
+  check('overview swaps prior-day data for a loading state at opening',()=>{
+    const day='2026-12-09',prior='2026-12-08';
+    let now=Date.parse(day+'T09:29:00+08:00');
+    const f=overviewFixture(()=>now),state=f.cloud.state,index=f.market[0];
+    const point=(date,price)=>[[date+'T09:30:10+08:00',price],[date+'T09:31:10+08:00',price+1]];
+    const quote=(date,price)=>({...index,provider:'stock_api',price,change_pct:1,quote_date:date,
+      quote_timestamp:date+'T09:31:00+08:00',timestamp_quality:'source_reported'});
+    state.liveQuotes={...f.feed,trade_date:prior,collector:{session:'post_close'},market:[quote(prior,501)]};
+    state.relayIntraday={trade_date:prior,series:{[index.id]:point(prior,501)}};
+    f.cloud.render();
+    const graph=()=>text(f.byId('overview-trend')),card=()=>text(f.byId('market-select-'+index.id));
+    ok(graph().includes('最近交易日分时 · '+prior));ok(graph().includes('502.00'));
+    ok(card().includes('501.00'));
+    now=Date.parse(day+'T09:32:00+08:00');
+    f.cloud.render();
+    ok(graph().includes('等候今日分时数据'));ok(!graph().includes('502.00'));ok(!graph().includes(prior));
+    ok(card().includes('行情更新中'));ok(!card().includes('501.00'));
+    state.liveQuotes={...f.feed,collector:{session:'morning'},market:[quote(day,511)]};
+    state.relayIntraday={trade_date:day,series:{[index.id]:point(day,511)}};
+    f.cloud.render();
+    ok(graph().includes('今日分时 · '+day));ok(graph().includes('512.00'));
+    ok(card().includes('511.00'));ok(!card().includes('行情更新中'));
   });
 
   check('sector radar opens the THS catalogue with paging, quote dates and real detail links',()=>{
@@ -790,7 +962,7 @@ function runFrontendChecks(source) {
     ok(f.chartTitle('overview-trend').includes('标普500指数'));
   });
   check('global indices use their local minute sessions and can switch to daily bars',()=>{
-    const f=overviewFixture();
+    const f=overviewFixture(()=>Date.parse('2026-10-17T12:00:00+08:00'));
     const history=[{date:'2026-10-12',close:4012,complete:true},{date:'2026-10-13',close:4044,change_pct:.8,complete:true}];
     const day='2026-10-13';
     const points=(times,zone)=>times.map(([clock,value])=>[day+'T'+clock+':00'+zone,value]);
@@ -810,10 +982,32 @@ function runFrontendChecks(source) {
     hk.history=history.slice(0,1);hkEntry.previous_close=4012;
     f.cloud.render();
     ok(text(f.byId('market-select-HSI')).includes('+0.82%'));
+    const clock=()=>text(f.nodes(f.page,n=>n.className==='clock')[0]);
+    ok(clock().includes(day+' 16:08:00 · 香港时间'));
+    f.select('overview-trend',n=>text(n)==='日线');
+    ok(text(f.byId('overview-trend')).includes(day+' 日线待更新'));
+    f.select('overview-trend',n=>text(n)==='分时走势');
     hk.history=history;f.cloud.render();
+    ok(clock().includes('收盘 · '+day+' · 香港时间'));
     const chart=()=>f.byId('overview-trend');
     ok(text(chart()).includes('最近交易日分时 · '+day+' · 香港时间'));
-    eq(f.nodes(chart(),n=>n.attrs.class==='lunch-break').length,1);
+    ok(text(chart()).includes('分时高点 4,045.00'));
+    ok(text(chart()).includes('分时低点 3,990.00'));
+    ok(text(chart()).includes('分时振幅 1.37%'));
+    ok(text(chart()).includes('涨跌点数 +33.00'));
+    ok(!text(f.byId('overview-indices')).includes('沪深两市成交量'));
+    eq(f.nodes(chart(),n=>n.attrs.class==='lunch-break').length,0);
+    ok(text(chart()).includes('12:00 / 13:00'));
+    hkEntry.official_quote={provider:'hsi_report',timestamp_quality:'source_reported',quote_date:day,
+      quote_timestamp:day+'T16:08:26+08:00',price:4046,previous_close:4012,amount:15556000000,high:4050,low:3990};
+    f.cloud.render();
+    ok(text(chart()).includes('16:08:26 · 恒生指数公司'));
+    ok(text(chart()).includes('成分成交额'));
+    ok(text(chart()).includes('4,046.00'));
+    hkEntry.official_quote.previous_close=4000;
+    f.cloud.render();
+    ok(!text(chart()).includes('16:08:26 · 恒生指数公司'));
+    delete hkEntry.official_quote;
     f.select('overview-indices',n=>n.attrs.id==='index-region-foreign');
     ok(text(chart()).includes('最近交易日分时 · '+day+' · 纽约时间'));
     ok(text(chart()).includes('16:00'));ok(text(chart()).includes('4,022.00'));
@@ -832,6 +1026,28 @@ function runFrontendChecks(source) {
     f.cloud.render();
     ok(!text(chart()).includes('分时收盘参考'));
     ok(text(f.byId('market-select-SPX')).includes('4,044.00'));
+  });
+
+  check('foreign market waits for its local trading date rather than Beijing midnight',()=>{
+    const day='2026-12-09',prior='2026-12-08',oldClose=4044;
+    const f=overviewFixture(()=>Date.parse('2026-12-10T01:00:00+08:00')),state=f.cloud.state;
+    const intraday=(date,price)=>({date,provider:'sina',
+      windows:[[date+'T09:30:00-05:00',date+'T16:00:00-05:00']],previous_close:oldClose,
+      points:[[date+'T09:30:00-05:00',price],[date+'T10:00:00-05:00',price+2]]});
+    state.cloudDaily={bars:{},stocks:{},global_indices:{
+      SPX:{id:'SPX',name:'标普500指数',market:'US',history:[
+       {date:'2026-12-07',close:4012,complete:true},{date:prior,close:oldClose,complete:true},
+      ]}},global_intraday:{SPX:intraday(prior,oldClose-2)}};
+    f.cloud.render();
+    f.select('overview-indices',n=>n.attrs.id==='index-region-foreign');
+    const chart=()=>text(f.byId('overview-trend')),card=()=>text(f.byId('market-select-SPX'));
+    ok(chart().includes('当日分时 · '+day+' · 纽约时间'));
+    ok(chart().includes('行情更新中'));ok(!chart().includes('4,044.00'));ok(!card().includes('4,044.00'));
+    f.select('overview-trend',n=>text(n)==='日线');
+    ok(chart().includes(prior+' 收盘'));ok(chart().includes('4,044.00'));
+    state.cloudDaily.global_intraday.SPX=intraday(day,4070);
+    f.select('overview-trend',n=>text(n)==='分时走势');
+    ok(chart().includes('4,072.00'));ok(card().includes('4,072.00'));ok(!chart().includes('行情更新中'));
   });
 
   check('changing industry taxonomy keeps the index and isolates the two charts’ periods',()=>{
@@ -888,6 +1104,10 @@ function runFrontendChecks(source) {
     f.cloud.render();
     ok(text(tiles()[0]).includes('+1.07%')&&text(tiles()[0]).includes('覆盖 49/52 只'));
     ok(text(f.byId('overview-sector-trend')).includes('成分股等权涨跌'));
+    state.sectorReference.quotes[concept.code].quote_date=day;f.cloud.render();
+    ok(text(tiles()[0]).includes('-0.50%')&&text(tiles()[0]).includes('404.42')&&text(tiles()[0]).includes(day+' 收盘'));
+    ok(!text(tiles()[0]).includes('覆盖 49/52 只'));
+    state.sectorReference.quotes[concept.code].quote_date=older;
     state.boardLiveSummary={trade_date:older,items:{[concept.code]:sampled}};f.cloud.render();
     ok(text(tiles()[0]).includes('+2.28%')&&!text(tiles()[0]).includes('+1.07%'));
     const composing=f.byId('directory-search');
@@ -913,13 +1133,16 @@ function runFrontendChecks(source) {
 // Exercise actual poll and refresh entry points against delayed/failed local fixtures.
 async function runRefreshChecks(source) {
   const assert = require('node:assert/strict');
+  const visibilityListeners=[];
   const requests = [], intervals = [], replies = new Map(), doc = {
-    hidden: false,
+    hidden: false, visibilityState:'visible',
+    addEventListener(event,fn){if(event==='visibilitychange')visibilityListeners.push(fn);},
     querySelector: () => ({content:'sxdata'}),
     querySelectorAll: () => [],
     getElementById: () => null,
   };
-  let renders = 0;
+  const viewport={addEventListener(){}};
+  let renders=0, simulateLayout=null;
   const json = (body, status = 200, headers = {}) => ({
     status, ok:status >= 200 && status < 300, headers:new Headers(headers), json:async () => body,
   });
@@ -930,11 +1153,13 @@ async function runRefreshChecks(source) {
   }
   const program = source.replace(/^refresh\(\);$/m, '') + `
     render=()=>onRender();
-    return {refresh,refreshFeed,pollFeed,quietQuoteSession,feeds,publications,state,normalizeDashboard,baseData,responseError};
+    return {refresh,refreshFeed,pollFeed,scheduledFeed,quietQuoteSession,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
   `;
-  const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender', program)(
+  const followups=[];
+  const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout', program)(
     doc,{hash:'#news'},{},{getItem:k=>k==='guanlan.preferences'?'{"autoRefresh":false}':null},
-    {addEventListener(){}},(fn,ms)=>intervals.push({fn,ms}),fetcher,()=>{renders++;});
+    viewport,(fn,ms)=>intervals.push({fn,ms}),fetcher,()=>{renders++;simulateLayout?.();},
+    (fn,ms)=>[12000,25000,30000,60000].includes(ms)?followups.push({fn,ms}):setTimeout(fn,ms));
   const fs=require('node:fs');
   for(const file of ['sector-catalog','ths-sector-catalog']){
     const feed=api.feeds.find(f=>f.file===file);
@@ -947,7 +1172,7 @@ async function runRefreshChecks(source) {
     news_digest:{date:today,status:'pending',current_article_count:0},previous_digest};
   const spec = api.feeds.find(feed=>feed.key==='cloudNews');
   let release;
-  replies.set('view.json',new Promise(resolve=>{release=resolve;}));
+  replies.set('workspace-view.json',new Promise(resolve=>{release=resolve;}));
   replies.set('cloud-news.json',json(news,200,{ETag:'one'}));
   const pollStart = api.refresh();
   const simultaneous = api.refresh();
@@ -955,14 +1180,14 @@ async function runRefreshChecks(source) {
   assert.equal(api.state.loading,true);
   assert.equal(api.state.cloudNews.articles.length,0);
   assert.ok(renders>1);
-  assert.equal(requests.filter(r=>r.file==='view.json').length,1);
+  assert.equal(requests.filter(r=>r.file==='workspace-view.json').length,1);
   assert.equal(requests.filter(r=>r.file==='live-quotes.json').length,1);
-  assert.ok(requests.filter(r=>r.file==='view.json'||r.file==='cloud-news.json').every(r=>r.options.signal instanceof AbortSignal));
+  assert.ok(requests.filter(r=>r.file==='workspace-view.json'||r.file==='cloud-news.json').every(r=>r.options.signal instanceof AbortSignal));
   release(json({...api.baseData(),generated_at:yesterday+'T12:00:00+08:00',market:[{id:'index'}],
     news:[{id:old.id,title:'旧版标题',published_at:old.published_at}]}));
   await Promise.all([pollStart,simultaneous]);
-  assert.ok(api.state.data?.market.length);
-  const page = api.normalizeDashboard(api.state.data);
+  assert.ok(api.state.overviewData?.market.length);
+  const page = api.normalizeDashboard(api.state.overviewData);
   assert.equal(page.news.filter(article=>article.id===old.id).length,1);
   assert.equal(page.news.find(article=>article.id===old.id).analysis_queue,'tencent_news');
   assert.equal(page.news_digest.date,today);
@@ -970,6 +1195,8 @@ async function runRefreshChecks(source) {
   assert.equal(page.previous_news_digest.date,yesterday);
   const countBefore = requests.length;
   for(const timer of intervals)timer.fn();
+  for(const listener of visibilityListeners)listener();
+  assert.ok(!requests.some(r=>r.file==='watch'),'a visible guest tab must not poll private collection data');
   assert.equal(requests.length,countBefore);
 
   // A same-day server-confirmed break reduces only quote polling and automatically
@@ -995,9 +1222,33 @@ async function runRefreshChecks(source) {
   assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:29:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('closed',yesterday),stamp('09:30:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('pre_open'),stamp('09:30:00')),false);
-  assert.equal(api.quietQuoteSession(quoteAt('post_close'),stamp('15:00:00')),true);
+  assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:30:42')),false);
+  assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:32:00')),true);
+  assert.equal(api.quietQuoteSession(quoteAt('post_close'),stamp('15:00:00')),false);
+  assert.equal(api.quietQuoteSession(quoteAt('post_close'),stamp('15:01:19')),false);
+  assert.equal(api.quietQuoteSession(quoteAt('post_close'),stamp('15:02:00')),true);
   assert.equal(api.quietQuoteSession(quoteAt('closed'),stamp('14:00:00')),true);
 
+  // A user arriving at :19 used to wait until the next :19, even when
+  // the server published at :35. Only one network read per scheduled window.
+  const daily=api.feeds.find(f=>f.key==='cloudDaily');
+  const previousTask=api.publications.get(daily.key),previousPage=api.state.page;
+  api.state.page="overview";
+  const retryLater={spec:daily,lastStartedAt:stamp('13:00:19'),pending:false,failures:0,retryAt:0};
+  api.publications.set(daily.key,retryLater);
+  const expected=[];
+  const initialCount=requests.length;
+  for(let second=19;second<=154;second+=5){
+    const time=stamp('13:00:00')+second*1000;
+    retryLater.retryAt=0;
+    const calls=requests.length;
+    await api.scheduledFeed(daily,time);
+    if(requests.length!==calls){retryLater.lastStartedAt=time;expected.push(second);}
+  }
+  assert.deepEqual(expected,[44,104]);
+  assert.equal(requests.length-initialCount,2);
+  if(previousTask)api.publications.set(daily.key,previousTask);else api.publications.delete(daily.key);
+  api.state.page=previousPage;
   const before = api.state.cloudNews;
   replies.set('cloud-news.json',json(null,429,{'Retry-After':'600'}));
   const attemptTime = Date.now();
@@ -1022,7 +1273,7 @@ async function runRefreshChecks(source) {
   replies.set('cloud-news.json',json(recovered,200,{ETag:'two'}));
   await api.refreshFeed(spec);
   assert.equal(task.failures,0);
-  const updated=api.normalizeDashboard(api.state.data);
+  const updated=api.normalizeDashboard(api.state.overviewData);
   assert.equal(updated.news[0].id,current.id);
   assert.equal(updated.previous_news_digest,undefined);
   assert.ok(updated.news.some(article=>article.id===old.id));
@@ -1036,13 +1287,189 @@ async function runRefreshChecks(source) {
   assert.equal(api.state.cloudNews.news_digest.status,'temporarily_unavailable');
   assert.equal(api.state.cloudNews.news_digest.current_article_count,2);
   api.state.cloudNews=news;
-  const sameDayBase=api.normalizeDashboard({...api.state.data,news_digest:{date:today,summary:'当日基线总览',article_count:3}});
+  const sameDayBase=api.normalizeDashboard({...api.state.overviewData,news_digest:{date:today,summary:'当日基线总览',article_count:3}});
   assert.equal(sameDayBase.news_digest.summary,'当日基线总览');
   assert.equal(sameDayBase.news_digest.status,'updating');
   assert.equal(sameDayBase.news_digest.current_article_count,0);
-  replies.set('view.json',json(null,500));
-  const goodDashboard=api.state.data;
+  replies.set('workspace-view.json',json(null,500));
+  const goodDashboard=api.state.overviewData;
   await api.refresh();
-  assert.equal(api.state.data,goodDashboard);
-  assert.ok(api.publications.get('data').failures>0);
+  assert.equal(api.state.overviewData,goodDashboard);
+  assert.ok(api.publications.get('overviewData').failures>0);
+  // The overview and news share a compact, sanitized directory, never the
+  // full historical dashboard. Keep the settings baseline isolated.
+  api.publications.get('overviewData').retryAt=0;
+  api.state.page='overview';
+  assert.ok(!api.publications.has('cloudDaily'),'news does not request daily series');
+  const full=api.state.data;
+  const overview={schema_version:1,generated_at:today+'T17:00:00+08:00',market:[{id:'index'}],sectors:[]};
+  replies.set('workspace-view.json',json(overview,200,{ETag:'overview-v1'}));
+  let requestStart=requests.length;
+  await api.refresh();
+  const overviewFiles=requests.slice(requestStart).map(row=>row.file);
+  assert.ok(overviewFiles.includes('workspace-view.json'));
+  assert.ok(overviewFiles.includes('overview-trends.json'));
+  assert.equal(requests.slice(requestStart).find(row=>row.file==='daily-market.json')?.options.priority,'low');
+  assert.ok(overviewFiles.indexOf('live-quotes.json')<overviewFiles.indexOf('workspace-view.json'));
+  assert.ok(overviewFiles.indexOf('overview-index-intraday.json')<overviewFiles.indexOf('workspace-view.json'));
+  assert.ok(overviewFiles.includes('economic-calendar-current.json'));
+  assert.ok(overviewFiles.indexOf('economic-calendar-current.json')<overviewFiles.indexOf('daily-market.json'));
+  assert.ok(overviewFiles.includes('economic-calendar.json'),'missing compact publication must request the full calendar');
+  for(const key of ['cloudDaily','relayIntraday','minuteRecovery','liveQuotes']){
+    const task=api.publications.get(key);
+    if(task){task.retryAt=0;task.lastStartedAt=0;}
+  }
+  api.indexView.selected.china='HKTECH';
+  const hongKongStart=requests.length;
+  await api.refresh();
+  const hongKongCalls=requests.slice(hongKongStart);
+  assert.equal(hongKongCalls.find(row=>row.file==='daily-market.json')?.options.priority,'high');
+  assert.ok(hongKongCalls.findIndex(row=>row.file==='daily-market.json')<hongKongCalls.findIndex(row=>row.file==='today-intraday.json'));
+  for(const file of ['view.json','trends.json','cloud-news.json','cloud-research.json','company-announcements.json']){
+    assert.ok(!overviewFiles.includes(file),file+' is not an overview resource');
+  }
+  assert.equal(api.state.overviewData.generated_at,overview.generated_at);
+  assert.equal(api.state.data,full);
+  const calendarSpec=api.feeds.find(feed=>feed.key==='economicCalendar');
+  api.publications.get(calendarSpec.key).retryAt=0;
+  const scheduleDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date());
+  const baseCalendar={schema_version:1,source:'official_economic_calendar',events:[],analysis:{},indicators:{},
+    updated_at:scheduleDay+'T08:00:00+08:00',schedule_day:scheduleDay};
+  const smallCalendar={...baseCalendar,month:scheduleDay.slice(0,7)};
+  replies.set('economic-calendar-current.json',json(smallCalendar,200,{ETag:'test'}));
+  const startCalendar=requests.length;
+  await api.refreshFeed(calendarSpec);
+  assert.deepEqual(requests.slice(startCalendar).map(r=>r.file),['economic-calendar-current.json']);
+  assert.equal(api.state.economicCalendar.month,smallCalendar.month);
+  assert.equal(calendarSpec.valid({...smallCalendar,month:'1900-01'}),false);
+  let finishCompact;
+  replies.set('economic-calendar-current.json',new Promise(resolve=>{finishCompact=resolve;}));
+  const stillPending=api.refreshFeed(calendarSpec);
+  api.economicView.month='2025-09';
+  replies.set('economic-calendar.json',json(baseCalendar,200,{ETag:'test'}));
+  finishCompact(json(smallCalendar,200,{ETag:'test'}));
+  await stillPending;
+  assert.equal(requests.at(-1).file,'economic-calendar.json');
+  assert.equal(api.state.economicCalendar.month,undefined,'distinct caches even with the same ETag');
+  api.economicView.month=null;
+  let finishCalendar;
+  replies.set('economic-calendar.json',new Promise(resolve=>{finishCalendar=resolve;}));
+  const pendingCalendar=api.refreshFeed(calendarSpec);
+  const calendarRequest=requests.at(-1);
+  assert.equal(calendarRequest.file,'economic-calendar.json');
+  api.state.page='funds';
+  api.cancelHiddenOverviewReads();
+  assert.equal(calendarRequest.options.signal.aborted,true);
+  const priorFailures=api.publications.get(calendarSpec.key).failures;
+  finishCalendar(json(null,503));
+  await pendingCalendar;
+  assert.equal(api.publications.get(calendarSpec.key).failures,priorFailures);
+  api.state.page='news';
+  api.publications.get('overviewData').retryAt=0;
+  requestStart=requests.length;
+  await api.refresh();
+  assert.ok(requests.slice(requestStart).some(row=>row.file==='workspace-view.json'));
+  for(const file of ['view.json','overview-view.json','cloud-research.json','daily-market.json','stock-quotes.json','company-announcements.json'])
+    assert.ok(!requests.slice(requestStart).some(row=>row.file===file),file+' fetched on the quick news tab');
+  api.state.page='sectors';
+  api.state.taxonomy='sw';
+  requestStart=requests.length;
+  await api.refresh();
+  assert.ok(requests.slice(requestStart).some(row=>row.file==='overview-view.json'));
+  assert.ok(!requests.slice(requestStart).some(row=>['view.json','cloud-research.json'].includes(row.file)));
+  for(const page of ['reports','trend','analytics']){
+    api.state.page=page;
+    api.publications.get('overviewData').retryAt=0;
+    const firstRequest=requests.length;
+    await api.refresh();
+    assert.ok(!requests.slice(firstRequest).some(row=>row.file==='view.json'),page+' requests an unused full snapshot');
+  }
+
+
+  // The directory is on screen when two data packets arrive and a new card appears above it.
+  api.state.page='overview';
+  let directoryY=1600;
+  await new Promise(resolve=>setTimeout(resolve,35));
+  Object.assign(viewport,{scrollY:1500,scrollX:0,innerHeight:800,
+    requestAnimationFrame:()=>1,scrollTo:({top})=>{viewport.scrollY=top;}});
+  const directory={getBoundingClientRect:()=>({top:directoryY-viewport.scrollY,bottom:directoryY-viewport.scrollY+500})};
+  doc.getElementById=id=>id==='overview-industries'?directory:null;
+  simulateLayout=()=>{directoryY+=120;viewport.scrollY=650;};
+  const rendersBeforeOverview=renders;
+  api.renderPublicationChange();
+  api.renderPublicationChange();
+  assert.equal(renders,rendersBeforeOverview);
+  await new Promise(resolve=>setTimeout(resolve,35));
+  assert.equal(renders,rendersBeforeOverview+1);
+  assert.equal(directory.getBoundingClientRect().top,100);
+  // The initial empty loading view is smaller than a viewport. A late chart
+  // must never cause a jump into the directory on an untouched page.
+  viewport.scrollY=0;
+  directoryY=295;
+  simulateLayout=()=>{directoryY=2500;};
+  api.renderPublicationChange();
+  await new Promise(resolve=>setTimeout(resolve,35));
+  assert.equal(viewport.scrollY,0);
+
+  // A slower digest gets a bounded revalidation window. Follow-ups cannot
+  // wake a hidden tab, bypass retries, switch pages or restart themselves.
+  simulateLayout=null;
+  doc.getElementById=()=>null;
+  api.state.page='news';api.state.demo=false;api.newsPageView.section='news';
+  api.state.preferences.autoRefresh=true;
+  api.publications.delete('cloudNews');
+  const day=api.chinaDay(new Date());
+  const packet=(count,done,status='ready')=>({...news,trade_date:day,news_digest:{
+    date:day,status,current_article_count:count,article_count:done,summary:'本日摘要'+done}});
+  api.state.cloudNews=packet(4,4);
+  followups.length=0;
+  const push=async(count,done,version,status)=>{
+    replies.set('cloud-news.json',json(packet(count,done,status),200,{ETag:version}));
+    await api.refreshFeed(spec,true);
+  };
+  await push(5,4,'fresh');
+  assert.deepEqual(followups.map(t=>t.ms),[12000]);
+  replies.set('cloud-news.json',json(packet(5,5),200,{ETag:'complete'}));
+  followups.shift().fn();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(api.state.cloudNews.news_digest.summary,'本日摘要5');
+  assert.equal(followups.length,0);
+  await push(6,5,'slow');
+  for(const ms of [12000,30000,30000]){
+    assert.deepEqual(followups.map(t=>t.ms),[ms]);
+    followups.shift().fn();await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.equal(followups.length,0);
+  await push(7,5,'second');
+  followups.shift().fn();await new Promise(resolve=>setImmediate(resolve));
+  replies.set('cloud-news.json',json(packet(7,7),200,{ETag:'second-ready'}));
+  followups.shift().fn();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(api.state.cloudNews.news_digest.summary,'本日摘要7');
+  assert.equal(followups.length,0);
+  api.state.cloudNews=packet(5,5);
+  await push(5,5,'unchanged');
+  await push(6,5,'paused','temporarily_unavailable');
+  assert.equal(followups.length,0);
+  let serial=6;
+  for(const condition of ['hidden','navigation','disabled','retry','newer']){
+    await push(++serial,5,'test'+serial);
+    assert.equal(followups.length,1);
+    doc.hidden=condition==='hidden';
+    api.newsPageView.section=condition==='navigation'?'news-sectors':'news';
+    api.state.preferences.autoRefresh=condition!=='disabled';
+    if(condition==='retry')api.publications.get(spec.key).retryAt=Date.now()+10000;
+    if(condition==='newer')api.state.cloudNews=packet(serial,serial);
+    const n=requests.length;
+    followups.shift().fn();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests.length,n,condition);
+    api.publications.get(spec.key).retryAt=0;
+    api.state.preferences.autoRefresh=true;
+    doc.hidden=false;api.newsPageView.section='news';
+  }
+  api.newsPageView.section='news-announcements';
+  const feed=api.feeds.find(f=>f.key==='companyAnnouncements');
+  const a={trade_date:day,announcement_count:4,digest:{generated_at:day+'T15:05:00+08:00'}};
+  const b={...a,announcement_count:6};
+  assert.equal(api.digestFollowup(feed,b,a),25000);
+  assert.equal(api.digestFollowup(feed,b,b),undefined);
+  assert.equal(api.digestFollowup(feed,{...b,digest:{generated_at:day+'T15:10:00+08:00'}},a),undefined);
 }

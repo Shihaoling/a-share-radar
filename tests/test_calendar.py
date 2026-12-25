@@ -36,11 +36,33 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(self.session("2026-02-16T12:00:00")["target_date"], "2026-02-24")
 
     def test_unknown_year_and_next_year_fail_closed(self):
-        self.assertIsNone(is_trading_day("2023-12-29"))
-        result = self.session("2027-01-04T10:00:00")
+        self.assertIsNone(is_trading_day("2014-12-31"))
+        result = self.session("2028-01-04T10:00:00")
         self.assertEqual(result["phase"], "unknown")
         self.assertIsNone(result["target_date"])
-        self.assertIsNone(self.session("2026-12-31T16:00:00")["target_date"])
+        self.assertIsNone(self.session("2027-12-31T16:00:00")["target_date"])
+
+    def test_history_sessions_from_2015(self):
+        from datetime import timedelta
+        expected = {2015: 244, 2016: 244, 2017: 244, 2018: 243, 2019: 244, 2020: 243, 2021: 243, 2022: 242}
+        for year, total in expected.items():
+            day = date(year, 1, 1)
+            self.assertEqual(sum(is_trading_day(day + timedelta(i))
+                                 for i in range((date(year + 1, 1, 1) - day).days)), total)
+        self.assertEqual(previous_trading_day("2023-01-03"), date(2022, 12, 30))
+        self.assertEqual(next_trading_day("2020-01-23"), date(2020, 2, 3))
+        self.assertIsNone(previous_trading_day("2015-01-05"))
+
+    def test_2023_published_holidays_and_reopening(self):
+        for closed, reopened in (
+            ("2023-01-02", "2023-01-03"), ("2023-01-21", "2023-01-30"),
+            ("2023-04-05", "2023-04-06"), ("2023-04-29", "2023-05-04"),
+            ("2023-06-22", "2023-06-26"), ("2023-09-29", "2023-10-09"),
+        ):
+            with self.subTest(closed=closed):
+                self.assertFalse(is_trading_day(closed))
+                self.assertEqual(next_trading_day(closed), date.fromisoformat(reopened))
+        self.assertEqual(next_trading_day("2023-12-03"), date(2023, 12, 4))
 
     def test_2024_published_holidays_and_reopening(self):
         cases = (
@@ -86,8 +108,30 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(previous_trading_day("2025-01-02"), date(2024, 12, 31))
         self.assertEqual(next_trading_day("2025-12-31"), date(2026, 1, 5))
         self.assertEqual(previous_trading_day("2026-01-05"), date(2025, 12, 31))
-        self.assertIsNone(previous_trading_day("2024-01-02"))
-        self.assertIsNone(next_trading_day("2026-12-31"))
+        self.assertEqual(previous_trading_day("2024-01-02"), date(2023, 12, 29))
+        self.assertIsNone(previous_trading_day("2015-01-05"))
+        self.assertEqual(next_trading_day("2026-12-31"), date(2027, 1, 4))
+        self.assertEqual(previous_trading_day("2027-01-04"), date(2026, 12, 31))
+        self.assertIsNone(next_trading_day("2027-12-31"))
+
+    def test_complete_calendar_matches_both_2027_exchange_feeds(self):
+        import hashlib
+        import json
+        from datetime import timedelta
+        # SHA-256 of 366 ascending [cal_date,is_open,pretrade_date] records,
+        # starting 2026-12-31. Identical SSE and SZSE trade_cal responses.
+        rows=[]
+        for i in range(366):
+            day=date(2026,12,31)+timedelta(days=i)
+            rows.append((day.strftime("%Y%m%d"),int(is_trading_day(day)),
+                         previous_trading_day(day).strftime("%Y%m%d")))
+        self.assertEqual(sum(item[1] for item in rows[1:]),243)
+        self.assertEqual(hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest(),
+                         "99d8cbf942b86ab7868cce6ee3b4816b693fc1b267521fc45debbaa3da567b9f")
+        for day in ("2027-01-31","2027-02-14","2027-05-08","2027-09-26","2027-10-09"):
+            self.assertFalse(is_trading_day(day))
+        self.assertEqual(next_trading_day("2027-02-04"),date(2027,2,15))
+        self.assertEqual(self.session("2026-12-31T16:00:00")["target_date"],"2027-01-04")
 
     def test_timezone_is_shanghai(self):
         result = market_session(datetime(2026, 11, 16, 4, 0, tzinfo=timezone.utc))

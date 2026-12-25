@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh quarterly shareholder disclosures after market close
+
+[Timer]
+OnCalendar=*-*-* 22:43:17 Asia/Shanghai
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

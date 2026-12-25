@@ -1,0 +1,102 @@
+/* The sub-chart shares the overview price plot's width and exchange clock. */
+#overview-trend index-orders {
+  margin:0 22px 7px;padding:10px 0 5px;border-top:1px solid var(--line);
+  container:index-cash / inline-size;font-variant-numeric:tabular-nums
+}
+#overview-trend index-orders[hidden],index-orders [hidden] {display:none}
+.io-header,.io-title,.io-amounts,.io-amounts>div {display:flex;align-items:center}
+.io-header {justify-content:space-between;gap:5px 10px;flex-wrap:wrap}
+.io-title {gap:7px;min-height:25px;white-space:nowrap;flex-wrap:wrap}
+.io-title strong {color:var(--ink);font-weight:620;font-size:14px}
+.io-title .io-detail {
+  color:var(--muted);background:transparent;border:1px solid var(--muted);border-radius:50%;
+  font:600 11px/14px Georgia,serif;cursor:pointer;width:15px;height:15px;padding:0;margin:0 2px 0 -2px
+}
+.io-detail[aria-expanded=true],.io-detail:hover {color:var(--workspace-accent);border-color:currentColor}
+.io-info {line-height:1.7;padding:7px 0 1px;max-width:72em}
+.io-header .order-tabs {margin-left:auto;padding:2px;border-radius:10px}
+.io-header .order-tabs button {font-size:12px;padding:3px 11px;min-height:26px;border-radius:8px;line-height:1.35}
+.io-header .io-modes {margin-left:3px}
+.io-readings {display:flex;align-items:center;gap:6px 13px;margin:9px 0 8px}
+.io-clock {display:flex;align-items:center;white-space:nowrap;gap:6px;min-height:18px}
+index-orders[data-minute] .io-clock {min-width:166px}
+.io-clock span:first-child {font-size:12px;font-weight:530}
+.io-clock span+span:not(:empty) {font-size:11px}
+.io-amounts {flex:1;justify-content:space-between;column-gap:8px}
+.io-amounts>div {white-space:nowrap;align-items:baseline;gap:7px}
+.io-amounts strong {color:var(--ink);font-size:15px;line-height:1.35;letter-spacing:-.018em;font-weight:620}
+.io-amounts>div:first-child strong,.io-amounts strong.io-up,.io-warn {color:var(--up)}
+.io-amounts>div:nth-child(2) strong,.io-amounts strong.io-down {color:var(--down)}
+.io-amounts>div:nth-child(-n+2) span::before {
+  content:'';display:inline-block;margin-right:5px;width:7px;height:7px;border-radius:50%;
+  background:var(--up);vertical-align:1px
+}
+.io-amounts>div:nth-child(2) span::before {background:var(--down)}
+.io-ratio {height:5px;border-radius:5px;overflow:hidden;display:flex;gap:3px}
+/* Keep the lower plot stationary on days with no recorded gross legs. */
+index-orders .io-ratio[hidden] {display:flex;visibility:hidden}
+.io-ratio i,.io-ratio::after {border-radius:4px;background:var(--up);opacity:.85;transform:skewX(-22deg)}
+.io-ratio::after {content:'';background:var(--down);flex:1}
+.io-ratio i {max-width:calc(100% - 3px)}
+index-orders[data-minute] .io-ratio[hidden] {display:none}
+.io-plot {position:relative;margin:7px auto 0;max-width:100%;touch-action:pinch-zoom;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.io-plot svg {display:block;width:100%;height:clamp(52px,10cqw,80px);overflow:visible}
+.io-plot text {font:11px system-ui,sans-serif;fill:var(--muted)}
+.io-plot svg.io-minute-chart {height:clamp(86px,16cqw,140px)}
+.io-plot .io-bar-buy,.io-plot .io-bar-in {stroke:var(--up)}
+.io-plot .io-bar-sell,.io-plot .io-bar-out {stroke:var(--down)}
+.io-modes button[hidden],.io-legend[hidden] {display:none}
+.io-plot .io-net-fill {opacity:.62}
+.io-legend {text-align:center;color:var(--muted);font-size:11px;line-height:1.6;margin-top:4px}
+index-orders[data-net-only] .io-readings {display:flex;justify-content:space-between}
+index-orders[data-net-only] .io-amounts {flex:0 0 auto}
+index-orders[data-net-only] .io-amounts>div:first-child,
+index-orders[data-net-only] .io-amounts>div:nth-child(2) {display:none}
+index-orders[data-net-only] .io-amounts>div:last-child {display:flex;gap:6px}
+index-orders[data-net-only] .io-clock {min-width:0}
+index-orders[data-net-only] .io-clock span+span {
+  padding:2px 6px;border-radius:5px;font-weight:550;color:var(--workspace-accent);
+  background:color-mix(in srgb,var(--workspace-accent) 8%,transparent)
+}
+.io-plot .io-building {opacity:.55}
+.io-plot .io-rule {stroke:var(--line);stroke-dasharray:3 5;opacity:.78}
+.io-empty {
+  display:flex;justify-content:center;align-items:center;min-height:42px;border-radius:8px;
+  padding:6px 10px;text-align:center;background:color-mix(in srgb,var(--workspace-accent) 5%,transparent)
+}
+.io-plot:has(.io-empty) {cursor:default;touch-action:auto}
+.io-plot svg[data-bars="0"] {display:none}
+.io-buy,.io-sell {stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;stroke:var(--up)}
+.io-sell {stroke:var(--down)}
+.io-plot .io-positive,.io-dot-buy {fill:var(--up)}
+.io-plot .io-negative,.io-dot-sell {fill:var(--down)}
+.io-dot-net {fill:var(--workspace-accent)}
+.io-baseline {stroke:var(--line)}
+.io-guide {stroke:var(--muted);stroke-dasharray:4 3}
+@media(max-width:1130px){#overview-trend index-orders {margin-inline:16px}}
+@media(max-width:640px){#overview-trend index-orders {margin:0 12px 6px}}
+@container index-cash (max-width:630px) {
+  .io-readings {display:grid;gap:4px}
+  .io-clock {justify-content:space-between}
+}
+@container index-cash (max-width:565px) {
+  .io-header .io-sizes {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%}
+  .io-header .order-tabs button {padding:5px 1px;min-height:31px}
+  .io-header .io-modes {margin-left:auto}
+  .io-header .io-modes button {padding-inline:9px}
+  .io-title:has(span) {width:100%}
+  .io-title span:first-of-type {margin-left:auto}
+  .io-amounts>div {display:grid;gap:2px}
+  .io-amounts>div:nth-child(2) {text-align:center}
+  .io-amounts>div:last-child {text-align:right}
+  .io-amounts strong {font-size:clamp(12px,4cqw,15px)}
+  .io-plot text {font-size:10px}
+}
+@container index-cash (max-width:315px){
+  .io-title {font-size:11px;gap:5px}
+  .io-header .io-modes button {padding-inline:6px;font-size:11px}
+  .io-title strong {font-size:12px}
+  index-orders[data-net-only] .io-readings {flex-wrap:wrap}
+  .io-amounts {column-gap:3px}
+  .io-amounts strong {font-size:11px}
+}

@@ -1,0 +1,26 @@
+[Unit]
+Description=Update the private report text index and publish page references
+After=network-online.target
+ConditionPathExists=/var/lib/ashare-radar-preview/research-reports/reports.sqlite3
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=/opt/ashare-radar-preview/runtime
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime:/opt/ashare-radar-preview/runtime/announcement-libs:/usr/lib/python3/dist-packages
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/report_page_index.py
+TimeoutStartSec=160
+Nice=18
+CPUWeight=5
+CPUQuota=45%
+IOWeight=5
+MemoryHigh=300M
+MemoryMax=400M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/research-reports /srv/ashare-radar-preview/public/data/reports/guides

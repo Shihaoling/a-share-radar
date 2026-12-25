@@ -1,0 +1,19 @@
+[Unit]
+Description=Publish dated fund premiums, portfolio multiples and benchmark comparisons
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+UMask=0077
+Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/fund_valuation.py
+TimeoutStartSec=25min
+MemoryMax=950M
+Nice=12
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ashare-radar-preview/quote-output
+ProtectHome=yes
+PrivateTmp=yes

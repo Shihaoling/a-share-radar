@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>估值筛选 · 观澜</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/sector/sector.css"><link rel="stylesheet" href="/market-theme.css?v=a27b5e3c9614e01d"><script src="/market-theme.js?v=b03bb7359e263e35"></script>
+<link rel="stylesheet" href="/favorites.css?v=20261201"><script defer src="/cycle-entry.js?v=ccb69ba53ebe6c6c"></script>
+  <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
+<link rel="stylesheet" href="./valuations.css?v=ce4487e5c33d7ce6"><script defer src="./details.js?v=17e32e7cc3614b14"></script><script defer src="/valuations/screen.js?v=64853ecd138f2e15"></script>
+<link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202"><script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
+<link rel="stylesheet" href="/research-assistant.css?v=9501f62aca151b8f"><script defer src="/research-assistant.js?v=99da52afd9ef912d" data-assistant-page="valuations"></script>  <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
+  <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
+  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
+  <link rel="stylesheet" href="/reading-room.css?v=ba6382656b0f9e8b">
+</head>
+<body><header class="masthead"><div><a href="/#overview" data-go-back aria-label="返回上一页">返回</a><a href="/#overview">观澜</a><span>估值筛选</span><a href="/account/#favorites">我的收藏</a></div></header>
+<main class="vd-root"><header class="vd-title"><h1>估值筛选</h1><div id="vd-tabs" role="group" aria-label="标的类别"></div></header>
+<section id="vd-sectors" class="vd-sectors" aria-label="各板块分类估值中位数" hidden></section>
+<section class="vd-card vd-controls" aria-label="筛选条件"><label>估值指标<select id="vd-metric"></select></label><label>分类<select id="vd-tax"></select></label>
+<label>指标下限<input id="vd-lo" type="number" step="any" placeholder="不限"></label><label>指标上限<input id="vd-hi" type="number" step="any" placeholder="不限"></label>
+<label>历史分位下限（%）<input id="vd-plo" type="number" step="any" min="0" max="100" placeholder="不限"></label><label>历史分位上限（%）<input id="vd-phi" type="number" step="any" min="0" max="100" placeholder="不限"></label>
+<label>名称或代码<input type="search" id="vd-search" autocomplete="off"></label><button type="button" id="vd-reset">重置</button></section>
+<section class="vd-card"><div class="vd-section-title"><h2 id="vd-chart-title">板块估值分布</h2><span id="vd-scope"></span></div><div id="vd-chart" class="vd-bins"></div><p id="vd-chart-note"></p></section>
+<section class="vd-card"><div class="vd-section-title"><h2 id="vd-count" role="status">正在读取…</h2><label>排序 <select id="vd-sort"><option value="low">指标从低到高</option><option value="high">指标从高到低</option><option value="pct">历史分位从低到高</option></select></label></div>
+<div class="vd-table-scroll" data-list-scroll><table><thead><tr><th>标的</th><th>分类</th><th id="vd-value-title">当前值</th><th>历史分位</th><th>数据日期</th><th>收藏</th></tr></thead><tbody id="vd-rows"></tbody></table></div>
+<nav class="vd-pager" aria-label="筛选结果分页"><button id="vd-prev">上一页</button><span id="vd-page"></span><button id="vd-next">下一页</button></nav></section></main></body></html>

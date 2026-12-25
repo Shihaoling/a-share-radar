@@ -12,20 +12,26 @@ from pathlib import Path
 import re
 from socketserver import UnixStreamServer
 import sqlite3
-from collector_db import connect as collector_connect
+from collector_db import connect as collector_connect, locked
 import threading
 import time
 from urllib.parse import urlsplit
 
+from pipeline.data_service import primary_token
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from pipeline.stock_api import _index_code
 from relay_common import STATE
 from relay_quotes import publish
+from index_turnover import unverified
 from research_factors import board_breadth, compute
 from research_valuation import asset_metrics, collect
 from factor_chart import build_daily_chart
 from intraday_chart import IntradayCharts
 import constituent_live
+from cross_market_members import exchange_prices
+import cycle_history
+import etf_minutes
+import equity_page
 from board_history import BoardHistory
 
 PUBLIC = Path("/srv/ashare-radar-preview/public/data")
@@ -46,14 +52,49 @@ CREATE TABLE IF NOT EXISTS last_quotes(kind TEXT,code TEXT,stamp TEXT,body TEXT,
 CREATE TABLE IF NOT EXISTS inputs(path TEXT PRIMARY KEY,version TEXT) WITHOUT ROWID;
 """
 UPSERT = """INSERT INTO bars VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,code,day) DO UPDATE SET
- close=excluded.close,pre_close=COALESCE(excluded.pre_close,bars.pre_close),
- pct_chg=COALESCE(excluded.pct_chg,bars.pct_chg),source=excluded.source"""
+ close=excluded.close,
+ pre_close=COALESCE(excluded.pre_close,CASE WHEN bars.close=excluded.close
+    AND (excluded.pct_chg IS NULL OR bars.pct_chg=excluded.pct_chg) THEN bars.pre_close END),
+ pct_chg=COALESCE(excluded.pct_chg,CASE WHEN bars.close=excluded.close
+    AND (excluded.pre_close IS NULL OR bars.pre_close=excluded.pre_close) THEN bars.pct_chg END),
+ source=excluded.source"""
 ASSETS = """INSERT INTO assets VALUES(?,?,?) ON CONFLICT(kind,code) DO UPDATE SET
  name=COALESCE(NULLIF(excluded.name,''),assets.name)"""
 
 
 def finite(value):
     return type(value) in (float, int) and math.isfinite(value)
+
+
+def intraday_liquidity(quote, now, members=None):
+    result = {}
+    stamp = quote.get("quote_timestamp")
+    def add(field, value, unit, stamp, label):
+        if finite(value) and value >= 0 and stamp:
+            result[field] = dict(value=value, unit=unit, as_of=stamp, label=label)
+    try:
+        observed = datetime.fromisoformat(stamp)
+        trusted_time = observed.tzinfo is not None and observed <= now
+    except (TypeError, ValueError):
+        trusted_time = False
+    if (trusted_time and quote.get("provider") == "stock_api" and quote.get("quote_date") == str(stamp)[:10]
+            and quote.get("basis") not in {"hot", "estimate"} and not unverified(quote)):
+        stamp = quote.get("turnover_at") or stamp
+        prefix = quote["turnover_basis"] + " · " if quote.get("turnover_basis") else "盘中累计"
+        add("amount", quote.get("amount"), "元", stamp, prefix + "成交额")
+        if quote.get("volume_unit") == "share":
+            add("volume", quote.get("volume"), "股", stamp, prefix + "成交量")
+    if not members or not members.get("roster_complete"):
+        return result
+    rows = members.get("members") or []
+    total = members.get("total_count") or 0
+    for field, unit, name in (("volume","股","成交量"), ("amount","元","成交额")):
+        valid = [row for row in rows if finite(row.get(field)) and row[field] >= 0]
+        if field not in result and total and .8 * total <= len(valid) <= total:
+            at = max(r["quote_at"] for r in valid)
+            add(field, sum(r[field] for r in valid), unit, at,
+                f"成分累计{name}（{len(valid)}/{total}只）")
+    return result
 
 
 def normalized_day(day):
@@ -136,6 +177,8 @@ class ResearchStore:
         self.cache = {}
         self.versions = {}
         self.last_view = {}
+        self.pending_views = OrderedDict()
+        self.pending_lock = threading.Lock()
         self.relay_covered = set()
         self.daily_charts = OrderedDict()
         with closing(self.db()) as db, db:
@@ -145,8 +188,8 @@ class ResearchStore:
         self.boards = BoardHistory(self, publish)
         self.sync_catalogs()
 
-    def db(self):
-        db = collector_connect(self.database)
+    def db(self, **options):
+        db = collector_connect(self.database, **options)
         db.row_factory = sqlite3.Row
         return db
 
@@ -280,6 +323,49 @@ class ResearchStore:
                           AND stamp>=? ORDER BY stamp DESC,code LIMIT 8""", (stamp - 150,))
             publish(self.private / "board-watch.json", {"sectors": [list(row) for row in rows]})
 
+    def note_fund_series(self, code, now):
+        # A manual long-chart open supplies only a public identifier. Round
+        # the time, never add a user, URL or search text. No provider request
+        # and no database write occur in the HTTP thread.
+        if not re.fullmatch(r"[0-9]{6}\.(?:OF|SH|SZ)",code):
+            return
+        found,listed=cycle_history.share_boundaries(self.state,code)
+        if not (found or listed) or (found or listed)>now.date().isoformat():
+            return
+        slot=now.replace(minute=(now.minute//5)*5,second=0,microsecond=0)
+        if self.last_view.get(("fund",code),0)>=slot.timestamp():
+            return
+        self.defer_watch("fund",code,slot)
+
+    def defer_watch(self, kind, code, now):
+        # The collector will retry the latest view without holding up a page response.
+        with self.pending_lock:
+            key = kind, code
+            self.pending_views[key] = now
+            self.pending_views.move_to_end(key)
+            if len(self.pending_views) > 128:
+                self.pending_views.popitem(last=False)
+
+    def flush_watches(self):
+        with self.pending_lock:
+            due = list(self.pending_views.items())[:12]
+        if not due:
+            return
+        with closing(self.db(timeout=.1, wal=False)) as db, db:
+            for (kind, code), stamp in due:
+                if kind != "fund":
+                    self.observed(db, kind, code)
+                self.watch(db, kind, code, stamp)
+            if any(key[0]=="fund" for key,_ in due):
+                cutoff=max(t.timestamp() for (k,c),t in due if k=="fund")-86400
+                db.execute("DELETE FROM watched WHERE kind='fund' AND stamp<?",(cutoff,))
+                db.execute("""DELETE FROM watched WHERE kind='fund' AND code NOT IN (
+                    SELECT code FROM watched WHERE kind='fund' ORDER BY stamp DESC,code LIMIT 36)""")
+        with self.pending_lock:
+            for key, stamp in due:
+                if self.pending_views.get(key) == stamp:
+                    del self.pending_views[key]
+
     def roster(self, code):
         path = self.out / "sector-members" / (code + ".json")
         try:
@@ -319,13 +405,13 @@ class ResearchStore:
             return {}
         return next((r for r in self.feed("sector-quotes").get("sectors", []) if r.get("id") == code), {})
 
-    def observed(self, db, kind, code):
+    def observed(self, db, kind, code, *, persist=True):
         quote = self.live(kind, code)
         saved = db.execute("SELECT stamp,body FROM last_quotes WHERE kind=? AND code=?", (kind, code)).fetchone()
         stamp = quote.get("quote_timestamp")
         if saved and (not stamp or saved["stamp"] > stamp):
             return json.loads(saved["body"])
-        if stamp:
+        if stamp and persist:
             body = json.dumps(quote, ensure_ascii=False, separators=(",", ":"))
             if not saved or saved["body"] != body:
                 db.execute("INSERT OR REPLACE INTO last_quotes VALUES(?,?,?,?)", (kind,code,stamp,body))
@@ -337,27 +423,112 @@ class ResearchStore:
                  WHERE kind=? AND code=? AND day<=? ORDER BY day DESC LIMIT 125""", (kind,code,through))
         return list(reversed([dict(r) for r in rows]))
 
-    def instrument(self, kind, code, now):
-        with closing(self.db()) as db, db:
+    def extra_index_bars(self, code, through):
+        """Use only published, unadjusted index closes outside the six live symbols."""
+        path = self.private / "cycles/cycles.sqlite3"
+        if not through or not path.is_file():
+            return []
+        days = {}
+        fields = cycle_history.FIELDS["index_daily"]
+        with closing(cycle_history.sqlite_read(path)) as db:
+            for blob, in db.execute("SELECT body FROM parts WHERE symbol=? AND feed='index_daily' ORDER BY batch DESC", (code,)):
+                for raw in cycle_history.unpack(blob):
+                    day, row = raw[0], dict(zip(fields, raw[1:]))
+                    if day <= through and finite(row.get("close")) and row["close"] > 0:
+                        days.setdefault(day, dict(date=day, close=row["close"], pre_close=row.get("previous_close"),
+                            pct_chg=row.get("change_pct"), source="index_daily"))
+        return [days[d] for d in sorted(days)[-125:]]
+
+    @staticmethod
+    def quote_fields(quote, close):
+        # History is bounded by the last completed session. A 14:57 sample must not replace
+        # the certified daily close even when they share the same calendar day.
+        usable = bool(quote.get("quote_timestamp")) and (quote.get("quote_date") or "") > (close.get("date") or "")
+        live_price = usable and finite(quote.get("price")) and quote["price"] > 0
+        live_change = usable and finite(quote.get("change_pct"))
+        close_at = close.get("date")
+        price = quote["price"] if live_price else close.get("close")
+        change = quote["change_pct"] if live_change else close.get("pct_chg")
+        if not live_change and not finite(change) and finite(price) and finite(close.get("pre_close")) and close["pre_close"] > 0 and not usable:
+            change = 100 * (price / close["pre_close"] - 1)
+        basis = quote["basis"] if quote.get("basis") in {"hot", "estimate"} else "live"
+        return dict(
+                       as_of=quote.get("quote_timestamp") if usable else close_at,
+                       price=price, change_pct=change, quote_at=quote.get("quote_timestamp") if live_price else close_at,
+                       change_at=quote.get("quote_timestamp") if live_change else close_at,
+                       quote_basis=basis if live_price else "close", change_basis=basis if live_change else "close",
+                       daily_source=close.get("source"))
+
+    def instrument(self, kind, code, now, *, read_only=False, quote_only=False):
+        if quote_only:
+            read_only = True
+        if kind == "stock" and code.endswith(".HK"):
+            local = equity_page.detail(self,code,now,read_only=read_only,quote_only=quote_only)
+            if local is not None:
+                return local
+        connection = (sqlite3.connect(self.database.resolve().as_uri()+"?mode=ro", uri=True, timeout=.7)
+                      if read_only else self.db(timeout=.08, wal=False))
+        with closing(connection) as db, db:
+            db.row_factory = sqlite3.Row
+            if read_only:
+                db.execute("PRAGMA query_only=ON")
             asset = db.execute("SELECT name FROM assets WHERE kind=? AND code=?", (kind,code)).fetchone()
+            other_index = asset is None and kind == "index"
+            if other_index:
+                label = next((r[1] for r in self.feed("equities/search").get("index", []) if r[0] == code), None)
+                if label:
+                    asset = {"name": label}
+            if asset is None and kind == "stock":
+                label = next((r[1] for r in self.feed("equities/catalog").get("CN",[]) if r[0]==code),None)
+                if label:
+                    asset = {"name":label}
             if asset is None:
                 return None
-            quote = self.observed(db, kind, code)
-            benchmark = self.observed(db, "index", "000300.SH")
-            self.watch(db, kind, code, now)
+            try:
+                quote = self.observed(db, kind, code, persist=not read_only)
+                benchmark = self.observed(db, "index", "000300.SH", persist=not read_only)
+                if not read_only:
+                    self.watch(db, kind, code, now)
+                    db.commit()
+            except sqlite3.OperationalError as error:
+                if read_only or not locked(error):
+                    raise
+                db.rollback()
+                self.defer_watch(kind, code, now)
+                quote = self.observed(db, kind, code, persist=False)
+                benchmark = self.observed(db, "index", "000300.SH", persist=False)
             finished = previous_trading_day(now.date(), include_today=now.hour >= 16)
             today = now.date().isoformat()
-            bars = self.history(db, kind, code, finished.isoformat()) if finished else []
+            if other_index:
+                bars = self.extra_index_bars(code, finished.isoformat() if finished else None)
+                if quote_only:
+                    return dict(type=kind, code=code, name=asset["name"],
+                                **self.quote_fields(quote,bars[-1] if bars else {}))
+            elif quote_only:
+                row = db.execute("""SELECT day AS date,close,pre_close,pct_chg,source FROM bars
+                                  WHERE kind=? AND code=? AND day<=? ORDER BY day DESC LIMIT 1""",
+                                 (kind,code,finished.isoformat())).fetchone() if finished else None
+                return dict(type=kind, code=code, name=asset["name"] or quote.get("name") or code,
+                            **self.quote_fields(quote,dict(row) if row else {}))
+            else:
+                bars = self.history(db, kind, code, finished.isoformat()) if finished else []
             day = bars[-1]["date"] if bars else finished.isoformat() if finished else today
             bench = self.history(db, "index", "000300.SH", day)
-            intraday = self.intraday.render(db,kind,code,quote,now)
+            intraday = {} if read_only else self.intraday.render(db,kind,code,quote,now)
             breadth = []
             members = self.roster(code) if kind == "sector" else {}
             member_live = None
             member_close = None
-            if kind == "sector" and (code.endswith((".TI", ".SI")) or members.get("status") == "ready"):
+            if not read_only and kind == "sector" and (code.endswith((".TI", ".SI")) or members.get("status") == "ready"):
                 _, observations = self.boards.quotes(now)
-                member_live = constituent_live.summarize(db, code, members, observations, now, normalized=True)
+                try:
+                    member_live = constituent_live.summarize(db, code, members, observations, now, normalized=True)
+                    db.commit()
+                except sqlite3.OperationalError as error:
+                    if not locked(error):
+                        raise
+                    db.rollback()
+                    member_live = constituent_live.summarize(db, code, members, observations, now, normalized=True, persist=False)
                 self.boards.attach_partial(db, code, member_live, now)
                 count = db.execute("SELECT count(*) FROM board_history_recovered WHERE day=? AND code=?",
                                    (member_live["trade_date"],code)).fetchone()[0]
@@ -401,30 +572,24 @@ class ResearchStore:
         values = factors + asset_metrics(kind, code, finished.isoformat() if finished else today,
                                         lambda name: self.feed(name.removesuffix(".json")), members)
         close = bars[-1] if bars else {}
-        usable = bool(quote.get("quote_timestamp")) and (quote.get("quote_date") or "") >= (close.get("date") or "")
-        if (kind == "sector" and code.endswith(".SI") and quote.get("basis") == "estimate"
-                and quote.get("quote_date") == close.get("date") and finite(close.get("pct_chg"))):
-            usable = False
-        live_price = usable and finite(quote.get("price")) and quote["price"] > 0
-        live_change = usable and finite(quote.get("change_pct"))
-        close_at = close.get("date")
-        price = quote["price"] if live_price else close.get("close")
-        change = quote["change_pct"] if live_change else close.get("pct_chg")
-        basis = quote["basis"] if quote.get("basis") in {"hot", "estimate"} else "live"
         payload = dict(schema_version=1, source="sxdata_asset_research", type=kind, code=code,
                        name=asset["name"] or quote.get("name") or code,
                        market_session_day=today,is_trading_day=is_trading_day(now.date()),
-                       as_of=quote.get("quote_timestamp") if usable else close_at,
-                       price=price, change_pct=change, quote_at=quote.get("quote_timestamp") if live_price else close_at,
-                       change_at=quote.get("quote_timestamp") if live_change else close_at,
-                       quote_basis=basis if live_price else "close", change_basis=basis if live_change else "close",
-                       daily_source=close.get("source"),
+                       **self.quote_fields(quote,close),
+                       liquidity=intraday_liquidity(quote, now, member_live),
                        status="ready" if all(v["value"] is not None for v in factors) else "partial",
                        metrics=values, chart={"daily":cached[1],"intraday":intraday})
         if member_live is not None:
             payload["constituent_live"] = member_live
+            hk=[r["code"] for r in members.get("members",[]) if r["code"].endswith(".HK")]
+            if hk:
+                payload["constituent_market"] = exchange_prices(self.feed("equities/hk"),hk,now)
         if member_close is not None:
             payload["constituent_close"] = member_close
+        if read_only:
+            # No watch, historical collection, file publication or account state for assistant calls.
+            payload["chart"] = {"daily": {"rows": cached[1].get("rows", [])}}
+            return payload
         path = self.out / "asset-research" / kind / (code + ".json")
         if path.exists():
             try:
@@ -438,10 +603,57 @@ class ResearchStore:
         return payload
 
 
+class CaptureCycle:
+    """Keep minute observations independent of deferred page-view writes.
+
+    This is a private worker heartbeat, never the quote time. An idle market
+    still has successful cycles. Only exception classes leave the process.
+    """
+    def __init__(self, store):
+        self.store = store
+        self.last_ok, self.failures, self.errors = {}, {}, {}
+        self.published_at = None
+
+    def tick(self, now):
+        stamp = now.timestamp()
+        store = self.store
+        errors = {}
+        tasks = (("intraday", store.intraday.capture, (now,)),
+                 ("boards", store.capture_members, (now,)),
+                 ("cleanup", store.intraday.expire, (now,)),
+                 ("watches", store.flush_watches, ()))
+        for key, task, args in tasks:
+            try:
+                task(*args)
+            except Exception as error:
+                # One corrupt input or a locked DB must not terminate the
+                # sampler thread while the HTTP service stays green.
+                reason = type(error).__name__
+                errors[key] = reason
+                self.failures[key] = self.failures.get(key, 0)+1
+                if self.errors.get(key) != reason:
+                    print("research capture", key, reason, flush=True)
+            else:
+                self.last_ok[key] = stamp
+                if key in self.errors:
+                    print("research capture", key, "recovered", flush=True)
+        changed = errors != self.errors
+        self.errors = errors
+        if changed or self.published_at is None or stamp-self.published_at >= 20:
+            try:
+                publish(store.private / "capture-health.json",
+                        dict(schema_version=1,checked_at=stamp,last_ok=self.last_ok,
+                             errors=self.errors,failures=self.failures))
+            except OSError as error:
+                print("research capture heartbeat", type(error).__name__, flush=True)
+            else:
+                self.published_at = stamp
+
+
 def main():
     from factor_history_jobs import run_one
     store = ResearchStore()
-    token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "sxdata-token").read_text().strip()
+    token = primary_token()
     def ingest_loop():
         while True:
             try:
@@ -451,13 +663,9 @@ def main():
                 print("research cache",type(e).__name__,flush=True)
             time.sleep(100)
     def capture_loop():
+        cycle = CaptureCycle(store)
         while True:
-            try:
-                now = shanghai_now()
-                store.intraday.capture(now)
-                store.capture_members(now)
-            except (OSError, ValueError, sqlite3.Error, KeyError) as e:
-                print("research intraday cache",type(e).__name__,flush=True)
+            cycle.tick(shanghai_now())
             time.sleep(4)
     def daily_loop():
         while True:
@@ -478,12 +686,38 @@ def main():
             time.sleep(delay)
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            match = ROUTE.fullmatch(urlsplit(self.path).path)
-            if not match:
+            try:
+                self.serve_request()
+            except (BrokenPipeError, ConnectionResetError):
+                # A navigating client may have closed its socket before the response.
+                return
+        def serve_request(self):
+            url = urlsplit(self.path)
+            path = url.path
+            read_only = path.startswith("/read-only/")
+            quote_only = path.startswith("/read-only/quote/")
+            prefix = "/read-only/quote" if quote_only else "/read-only"
+            match = ROUTE.fullmatch(path.removeprefix(prefix) if read_only else path)
+            history = cycle_history.ROUTE.fullmatch(path)
+            hk_value=re.fullmatch(r"/data/valuation-history/stock/([0-9]{5}\.HK)\.json",path)
+            if not match and not history and not hk_value:
                 self.send_error(404)
                 return
             try:
-                payload=store.instrument(*match.groups(),shanghai_now())
+                if hk_value:
+                    payload=equity_page.valuation(store,hk_value[1],shanghai_now())
+                elif history and url.query == "view=intraday":
+                    payload=etf_minutes.packet(history[2],shanghai_now(),state=store.state) if history[1]=="fund" else None
+                elif history and url.query=="view=valuation" and history[1] in ("index","sector","fund"):
+                    from benchmark_yields import daily
+                    payload=dict(kind=history[1],code=history[2],
+                                 daily_valuations=daily(store.state,*history.groups()))
+                elif history:
+                    payload=cycle_history.packet(*history.groups(),state=store.state)
+                    if history[1]=="fund" and url.query=="view=series" and payload is not None:
+                        store.note_fund_series(history[2],shanghai_now())
+                else:
+                    payload=store.instrument(*match.groups(),shanghai_now(),read_only=read_only,quote_only=quote_only)
             except (OSError,ValueError,sqlite3.Error,KeyError,TypeError) as e:
                 print("research serve",type(e).__name__,flush=True)
                 self.send_error(503)
@@ -494,7 +728,7 @@ def main():
             body=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode()
             self.send_response(200)
             self.send_header("Content-Type","application/json; charset=utf-8")
-            self.send_header("Cache-Control","no-store")
+            self.send_header("Cache-Control","public, max-age=180" if history and (payload.get("rows") or payload.get("daily_valuations")) else "no-store")
             self.send_header("Content-Length",str(len(body)))
             self.end_headers()
             self.wfile.write(body)

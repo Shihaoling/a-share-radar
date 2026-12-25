@@ -20,7 +20,7 @@ const RadarResearch = (() => {
     return Number.isFinite(dt.valueOf()) ? localTime.format(dt).replaceAll('/','-') : '';
   }
   function payload(data,type,code) {
-    if (data?.schema_version!==1 || data.source!=='sxdata_asset_research' || data.type!==type ||
+    if (data?.schema_version!==1 || !['sxdata_asset_research','market_asset_research'].includes(data.source) || data.type!==type ||
         data.code!==code || !Array.isArray(data.metrics)) return false;
     const keys=new Set();
     return data.metrics.every(row=>{
@@ -131,22 +131,28 @@ const RadarResearch = (() => {
       get('asset-title').textContent=data.name;
       document.title=data.name+' · '+labels[data.type]+'研究 · 观澜';
     }
-    const captions={live:'盘中',close:'收盘',estimate:'估算',hot:'概念热榜'};
+    if (data.market==='HK') {
+      const counter=/^[0-9]{5}\.HK$/.test(data.temporary_counter)?' · 临时柜台 '+data.temporary_counter:'';
+      get('asset-meta').textContent=labels[data.type]+' · '+data.code+counter;
+    }
+    const wait=data.trade_status==='no_trades'?'当日暂无成交':'等待当日行情';
+    const closed=data.market==='HK'?(data.quote_source==='hkex'?'港交所收盘':'腾讯日线收盘'):'收盘';
+    const captions={live:data.market==='HK'?'腾讯行情':'盘中',close:closed,estimate:'估算',hot:'概念热榜'};
     const today=localTime.format(new Date()).replaceAll('/','-').slice(0,10);
     function caption(at,basis) {
       return [captions[basis],displayTime(at,today)].filter(Boolean).join(' · ')||'行情时间待核验';
     }
     get('asset-quote').hidden=false;
-    get('asset-price-label').textContent=data.type==='index'?'指数点位':data.code.endsWith('.HK')?'价格（港元）':'价格（元）';
+    get('asset-price-label').textContent=data.type==='index'?'指数点位':data.code.endsWith('.HK')?'价格（'+({CNY:'人民币元',USD:'美元'}[data.currency]||'港元')+'）':'价格（元）';
     const hasPrice=Number.isFinite(data.price) && data.price>0, hasChange=Number.isFinite(data.change_pct);
     get('asset-price').textContent=hasPrice?price.format(data.price):'—';
     get('asset-change').textContent=hasChange?(data.change_pct>0?'+':'')+summaryValue.format(data.change_pct)+'%':'—';
     get('asset-change').className=hasChange?(data.change_pct>0?'up':data.change_pct<0?'down':''):'';
-    get('asset-price-time').textContent=hasPrice?caption(data.quote_at,data.quote_basis):'点位或价格待更新';
+    get('asset-price-time').textContent=hasPrice?caption(data.quote_at,data.quote_basis):data.market==='HK'?wait:'点位或价格待更新';
     const changeAt=Object.hasOwn(data,'change_at')?data.change_at:data.quote_at;
     const changeBasis=data.change_basis || (changeAt===data.quote_at?data.quote_basis:
       /^\d{4}-\d\d-\d\d$/.test(changeAt)?'close':'live');
-    get('asset-change-time').textContent=hasChange?caption(changeAt,changeBasis):'涨跌幅待更新';
+    get('asset-change-time').textContent=hasChange?caption(changeAt,changeBasis):data.market==='HK'? (data.quote_day||''):'涨跌幅待更新';
     const shared=get('asset-common-time');
     const same=hasPrice && hasChange && data.quote_at && changeAt===data.quote_at && data.quote_basis===changeBasis;
     shared.hidden=!same;shared.textContent=same?caption(data.quote_at,data.quote_basis):'';
@@ -156,6 +162,7 @@ const RadarResearch = (() => {
     const status=document.getElementById('research-status');
     if (!valid(type,code)) {status.textContent='代码或市场类型无效，请从行情目录选择标的。';return;}
     if (standalone) {
+      if(typeof window!=='undefined')window.GuanlanValuations?.mount(document.getElementById('val-profile'),type,code,code);
       document.getElementById('asset-meta').textContent=labels[type]+' · '+code;
       document.getElementById('asset-title').textContent=code;
       const fundLink=document.getElementById('asset-funds');
@@ -170,11 +177,11 @@ const RadarResearch = (() => {
     function renderChart(data) {
       if (!host || typeof window==='undefined' || typeof window.AssetChart?.mount!=='function') return;
       const members=data?.constituent_live;
-      const signature=JSON.stringify([data?.name,data?.chart,members?.trade_date,members?.points]);
+      const signature=JSON.stringify([data?.name,data?.currency,data?.chart,members?.trade_date,members?.points]);
       if (signature===chartKey) return;
       try {
         host.hidden=false;
-        window.AssetChart.mount(host,data?.chart,{key:type+'/'+code,name:data?.name||code,members});
+        window.AssetChart.mount(host,data?.chart,{key:type+'/'+code,name:data?.name||code,currency:data?.currency,members});
         chartKey=signature;
       } catch {host.textContent='行情图暂时无法绘制。';}
     }
@@ -199,10 +206,11 @@ const RadarResearch = (() => {
           const values=JSON.stringify([today,data.metrics]);
           if (values!==lastMetrics) {render(data);lastMetrics=values;}
           researchSummary(data);
+          if(typeof window!=='undefined')window.GuanlanValuations?.mount(document.getElementById('val-profile'),type,code,data.name,data.liquidity);
           renderChart(data);
           if (onData) onData(data,false);
           if (standalone) {
-            const quote=JSON.stringify([today,data.name,data.price,data.change_pct,data.quote_basis,data.change_basis,data.quote_at,data.change_at]);
+            const quote=JSON.stringify([today,data.name,data.temporary_counter,data.trade_status,data.price,data.change_pct,data.quote_source,data.quote_basis,data.change_basis,data.quote_at,data.change_at]);
             if (quote!==lastQuote) {assetHeader(data);lastQuote=quote;}
           }
           last=data;
@@ -219,8 +227,7 @@ const RadarResearch = (() => {
       } finally {
         clearTimeout(timeout);
         active=null;
-        const base=refreshInterval(new Date(),last);
-        schedule(restart?0:Math.min(120000,base*2**failures));
+        schedule(restart?0:refreshInterval(new Date(),last,failures));
         restart=false;
       }
     }
@@ -232,12 +239,23 @@ const RadarResearch = (() => {
     });
     void refresh();
   }
-  function refreshInterval(now,data) {
-    const local=localTime.format(now).replaceAll('/','-'), day=local.slice(0,10);
-    const weekday=new Date(day+'T00:00:00Z').getUTCDay(), hm=local.slice(11,16);
+  function refreshInterval(now,data,failures=0,activeDelay=5000) {
+    // A rejected request just before the bell must not postpone the first
+    // observation until two minutes into the next half. Each clock is Beijing.
+    const local=new Date(now.getTime()+8*3600000), day=local.toISOString().slice(0,10);
+    const weekday=local.getUTCDay(), ms=local.getTime()%86400000;
     const trading=data?.market_session_day===day && typeof data.is_trading_day==='boolean'?
       data.is_trading_day:weekday>0 && weekday<6;
-    return trading && ((hm>='09:30' && hm<='11:30') || (hm>='13:00' && hm<='15:00'))?5000:60000;
+    const minute=ms/60000;
+    // Keep the last settlement pair visible after the half-hour mark.
+    const hk=data?.market==='HK' || data?.code?.endsWith('.HK');
+    const active=trading && ((minute>=570 && minute<(hk?730:692)) || (minute>=780 && minute<(hk?978:902)));
+    const base=Math.min(120000,(active?activeDelay:60000)*2**failures);
+    const opening=minute<570?570:minute<780?780:0;
+    if(!trading || !opening || active)return base;
+    // Stagger across visitors without allowing a long idle backoff to cross the bell.
+    const until=opening*60000-ms;
+    return until<base ? Math.min(base,until+500+now.getMilliseconds()) : base;
   }
   return {valid,stamp,payload,metricCard,mount,refreshInterval};
 })();

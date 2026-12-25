@@ -1,4 +1,4 @@
-"""The operator's SXData budget, shared by all scheduled website jobs."""
+"""The operator's primary data budget, shared by all scheduled website jobs."""
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -7,7 +7,6 @@ import tempfile
 
 MAX_REQUESTS = 100
 BEIJING = timezone(timedelta(hours=8))
-RELAY_EXPIRES_AT = "2026-12-20T22:06:00+08:00"
 
 
 def policy_path():
@@ -26,7 +25,7 @@ def read_policy():
     if type(limit) is not int or not 1 <= limit <= MAX_REQUESTS:
         raise ValueError("limit_60s must be an integer between 1 and 100")
     return {"limit_60s": limit, "maximum": MAX_REQUESTS,
-            "updated_at": data.get("updated_at"), "expires_at": RELAY_EXPIRES_AT}
+            "updated_at": data.get("updated_at"), "expires_at": None}
 
 
 def set_limit(limit):
@@ -44,4 +43,4 @@ def set_limit(limit):
             os.replace(scratch, path)
         finally:
             scratch.unlink(missing_ok=True)
-    return {**policy, "maximum": MAX_REQUESTS, "expires_at": RELAY_EXPIRES_AT}
+    return {**policy, "maximum": MAX_REQUESTS, "expires_at": None}

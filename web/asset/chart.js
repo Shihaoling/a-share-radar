@@ -3,6 +3,7 @@
 window.AssetChart = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const instances = new WeakMap();
+  let paintId=0;
   const studies = {
     momentum20: ['20日动量', '%'], volatility20: ['20日年化波动率', '%'],
     beta60: ['60日沪深300贝塔', '倍'], drawdown60: ['60日最大回撤', '%']
@@ -33,20 +34,22 @@ window.AssetChart = (() => {
     button.addEventListener('click', action);
     return button;
   }
-  function tradingSession(key) {
+  function tradingSession(key,windows) {
     const hk = key.endsWith('.HK');
-    return {start:570, midday:hk?720:690, resume:780, close:hk?960:900, gap:12};
+    const half = hk && windows?.length===1 && windows[0]?.[0]==='09:30' && windows[0]?.[1]==='12:10';
+    return {start:570, midday:hk?720:690, resume:780, close:half?720:hk?960:900, hk, half};
   }
   function sessionX(minute, s) {
-    return minute <= s.midday ? minute-s.start : s.midday-s.start+s.gap+minute-s.resume;
+    return minute <= s.midday ? minute-s.start : s.midday-s.start+minute-s.resume;
   }
   function minuteAt(x, session) {
-    const offset=Math.floor(x);
-    const morningEnd=session.midday-session.start;
-    const afternoonStart=morningEnd+session.gap;
-    if (offset>=0 && offset<morningEnd) return session.start+offset;
-    if (offset>=afternoonStart && offset<sessionX(session.close,session)) return session.resume+offset-afternoonStart;
-    return null;
+    const seam=session.midday-session.start;
+    const edge=sessionX(session.close,session);
+    if(session.auction && x>edge) return x>edge+.5?session.auction:session.close;
+    if(x<0 || x>edge)return null;
+    if(x>sessionX(session.close,session)-.5)return session.close;
+    if(x<=seam)return x>seam-.5?session.midday:session.start+Math.floor(x+1e-8);
+    return session.resume+Math.floor(x-seam+1e-8);
   }
   const clock=minute=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(Math.floor(minute%60)).padStart(2,'0');
   function read(chart, key) {
@@ -58,7 +61,7 @@ window.AssetChart = (() => {
     const dailyRows = [...byDay.values()].sort((a,b) => a.day.localeCompare(b.day)).map((r,i) => ({
       ...r, close:positive(r.close)?r.close:null, ma20:positive(r.ma20)?r.ma20:null, x:i, id:r.day
     }));
-    const session = tradingSession(key), heat = intraday.measure === 'change_pct';
+    const session = tradingSession(key,intraday.windows), heat = intraday.measure === 'change_pct';
     const weighted = intraday.measure === 'weighted_change_pct';
     const percent = heat || weighted || intraday.measure === 'constituent_change_pct';
     const maxGap = positive(intraday.max_gap_minutes) ? intraday.max_gap_minutes : 35;
@@ -74,27 +77,39 @@ window.AssetChart = (() => {
         const local=new Date(ms+8*3600000).toISOString();
         if (local.slice(0,10)!==intraday.day) continue;
         const minute=Number(local.slice(11,13))*60+Number(local.slice(14,16))+Number(local.slice(17,19))/60;
-        const bucket=Math.floor(minute);
+        // HKEX matches the closing auction between 16:08 and 16:10
+        // (12:08–12:10 on half days). Give the print a single final slot,
+        // keeping its real timestamp without inventing intervening trades.
+        const auction=session.hk && minute>=session.close+8 && minute<=session.close+10;
+        if(session.hk&&minute>=session.close+1&&!auction)continue;
+        const bucket=auction?session.close:Math.floor(minute);
         const phase=bucket<session.start?'pre':bucket<=session.midday?'morning':bucket<session.resume?'lunch':
           bucket<=session.close?'afternoon':'post';
         const position=phase==='morning'?Math.min(minute,session.midday):Math.min(minute,session.close);
-        // Heat rankings are published at real wall-clock times, including during the break.
-        if (!heat && phase!=='morning' && phase!=='afternoon') continue;
+        // Keep the original observation on disk. Only exchange sessions belong on the price axis.
+        if (phase!=='morning' && phase!=='afternoon') continue;
         const coverage=intraday.partial && Number.isInteger(pair[2]) && pair[2]>0 &&
           Number.isInteger(pair[3]) && pair[3]>=pair[2] ? [pair[2],pair[3]] : null;
         if(intraday.partial && !coverage)continue;
-        byTime.set(ms,{coverage,id:String(ms),time:local.slice(11,19),x:heat?minute:sessionX(position,session),value,minute,bucket,phase});
+        const x=sessionX(position,session)+(auction?1:0);
+        if(auction&&byTime.get('auction')?.minute>=minute)continue;
+        if(auction)session.auction=Math.floor(minute);
+        byTime.set(auction?'auction':ms,{coverage,id:String(ms),time:local.slice(11,19),x,
+          value,minute,bucket:auction?session.auction:bucket,phase,auction});
       }
       const rows=[...byTime.values()].sort((a,b)=>a.minute-b.minute);
       rows.forEach((r,i)=>{
         const prior=rows[i-1];
-        r.bridge=Boolean(prior && r.phase===prior.phase && (heat?r.minute-prior.minute>maxGap:r.bucket>prior.bucket+1));
-        r.gap=Boolean(prior && r.phase!==prior.phase);
+        r.bridge=Boolean(prior && r.phase===prior.phase && (heat?r.minute-prior.minute>maxGap:(r.auction?session.close:r.bucket)>prior.bucket+1));
+        r.gap=Boolean(prior && r.phase!==prior.phase &&
+          (prior.bucket!==session.midday || r.bucket>session.resume+1));
       });
       return rows;
     }
-    return {daily,intraday,dailyRows,minutes:samples(intraday.points,percent),
-      relative:samples(intraday.relative,true),session,heat,weighted,percent,maxGap};
+    const minutes=samples(intraday.points,percent);
+    const relative=key==='index/000300.SH'?[]:samples(intraday.relative,true);
+    return {daily,intraday,dailyRows,minutes,relative,relativeByTime:new Map(relative.map(r=>[r.id,r])),
+      session,heat,weighted,percent,maxGap};
   }
 
   function range(values) {
@@ -104,7 +119,7 @@ window.AssetChart = (() => {
     const pad = (high-low)*0.10 || Math.max(Math.abs(high)*0.004,0.01);
     return [low-pad,high+pad];
   }
-  function addSeries(graph, rows, field, x, y, cls, joinDaily=false) {
+  function addSeries(graph, rows, field, x, y, cls, joinDaily=false, bottom=null) {
     const runs=[];
     let run=[];
     function flush() { if (run.length) runs.push(run); run=[]; }
@@ -113,8 +128,19 @@ window.AssetChart = (() => {
       if (finite(r[field])) run.push([x(r.x),y(r[field])]);
     }
     flush();
-    const path = runs.filter(p=>p.length>1).map(p=>p.map(([a,b],i)=>
-      (i?'L':'M')+a.toFixed(2)+' '+b.toFixed(2)).join(' ')).join(' ');
+    const lines=runs.filter(p=>p.length>1);
+    const paths=lines.map(p=>p.map(([a,b],i)=>
+      (i?'L':'M')+a.toFixed(2)+' '+b.toFixed(2)).join(' '));
+    const path=paths.join(' ');
+    if(path && bottom!==null){
+      const id='ac-intraday-'+(++paintId);
+      const defs=svg('defs',{}), fill=svg('linearGradient',{id,x1:0,x2:0,y1:0,y2:1});
+      fill.append(svg('stop',{offset:0,'stop-color':'currentColor','stop-opacity':.18}),
+        svg('stop',{offset:1,'stop-color':'currentColor','stop-opacity':.01}));
+      defs.append(fill);
+      const area=lines.map((line,i)=>paths[i]+' L'+line.at(-1)[0]+' '+bottom+' L'+line[0][0]+' '+bottom+' Z').join(' ');
+      graph.append(defs,svg('path',{class:'ac-area',d:area,fill:'url(#'+id+')','pointer-events':'none'}));
+    }
     if (path) graph.append(svg('path',{d:path,class:'ac-line '+cls,fill:'none'}));
     for (const p of runs) if (p.length===1) graph.append(svg('circle',{cx:p[0][0],cy:p[0][1],r:2.6,class:'ac-dot '+cls}));
   }
@@ -140,6 +166,14 @@ window.AssetChart = (() => {
       for (const [id,text] of choices) {
         this.modes[id]=control(text,()=>{this.manualMode=true;this.mode=id;this.draw();},'ac-choice');
         modes.append(this.modes[id]);
+      }
+      if(window.GuanlanCycles&&key.includes('/')){
+        const [kind,code]=key.split('/');
+        modes.append(window.GuanlanCycles.button(()=>({
+          kind,code,currency:this.currency,name:this.name&&this.name!==code?this.name:document.querySelector('#asset-title,#sector-title')?.textContent,metric:'close',
+          metrics:[{key:'close',label:'收盘走势',unit:kind==='stock'?this.money:'点',
+            points:this.chart.dailyRows.map(r=>({date:r.day,value:r.raw_close??(kind==='stock'?null:r.close),pct:r.change_pct}))}]
+        })));
       }
       header.append(el('h2','', '行情走势'),modes);
       this.readout=el('div','ac-readout'); this.time=el('span','ac-time');
@@ -179,27 +213,27 @@ window.AssetChart = (() => {
             const row=this.rows[Math.round(x)];
             if (row && !finite(row.close)) {this.display({stamp:row.day,x:row.x});return;}
           }
-          const minute=this.mode!=='daily' && !data.heat ? minuteAt(x,data.session) : null;
-          if (minute!==null) {
+          const minute=this.mode!=='daily' ? minuteAt(x,data.session) : null;
+          if (minute!==null && (!data.heat||minute===data.session.resume||minute===data.session.midday)) {
             const sampled=this.points.findIndex(point=>point.bucket===minute);
             if (sampled>=0) {this.select(sampled,inspectStudy);return;}
             const now=new Date(Date.now()+8*3600000).toISOString().slice(0,16);
             const stamp=clock(minute);
-            if (data.intraday.day+'T'+stamp<now) {this.display({stamp,x});return;}
+            if (!data.heat && minute!==data.session.midday && minute!==data.session.close && data.intraday.day+'T'+stamp<now) {this.display({stamp,x});return;}
           }
           const index=nearest(this.points,x);
           if (this.mode!=='daily' && data.heat) {
             const next=x>this.points[index].x?index+1:index;
             const before=this.points[next-1], after=this.points[next];
             if (after?.bridge && Math.min(x-before.x,after.x-x)>data.maxGap/2) {
-              this.display({stamp:clock(x),x});return;
+              this.display({stamp:clock(minute),x});return;
             }
           }
           this.select(index,inspectStudy);
         };
         area.addEventListener('pointerdown',probe);
-        area.addEventListener('pointermove',e=>{if(e.pointerType!=='touch'||e.buttons)probe(e);});
-        area.addEventListener('pointerleave',()=>this.display());
+        area.addEventListener('pointermove',e=>{if(e.isPrimary!==false)probe(e);});
+        area.addEventListener('pointerleave',e=>{if(e?.pointerType!=='touch')this.display();});
       }
       this.main.addEventListener('keydown',e=>{
         if (!this.points.length) return;
@@ -209,12 +243,24 @@ window.AssetChart = (() => {
         else this.step(e.key==='ArrowLeft'?-1:1);
       });
       if (typeof ResizeObserver==='function') {
-        this.observer=new ResizeObserver(()=>{if (Math.abs(this.measure()-this.width)>1)this.draw();});
+        // Rebuilding an SVG changes the observed height. Wait for the new
+        // viewport width to settle before writing layout (especially on iOS).
+        let pending=false;
+        this.observer=new ResizeObserver(()=>{
+          if(pending||Math.abs(this.measure()-this.width)<=1)return;
+          pending=true;
+          requestAnimationFrame(()=>{
+            pending=false;
+            if(host.isConnected&&instances.get(host)===this&&Math.abs(this.measure()-this.width)>1)this.draw();
+          });
+        });
         this.observer.observe(host);
       }
     }
     measure() {return Math.max(248,Math.min(1500,Math.round(this.main.getBoundingClientRect().width||this.host.clientWidth||600)));}
-    update(chart,name,members) {
+    update(chart,name,members,currency) {
+      this.currency=currency;
+      this.money=this.key.endsWith('.HK')?({CNY:'人民币元',USD:'美元'}[currency]||'港元'):'元';
       this.chart=read(chart,this.key); this.name=name||'';
       if (this.hasMembers) {
         const complete=Array.isArray(members?.points) && members.points.length>0;
@@ -321,18 +367,10 @@ window.AssetChart = (() => {
       const ohlc=!small && !daily && !data.percent?data.intraday:{};
       const levels=[ohlc.open,ohlc.high,ohlc.low].filter(positive);
       const domain=range([...rows.flatMap(row=>[row[field],...extra.map(k=>row[k])]),base,...levels]);
-      const natural=!daily && data.heat;
-      const minX=natural?Math.min(data.session.start,data.minutes[0]?.minute??data.session.start):0;
-      const maxX=daily?Math.max(1,this.rows.length-1):natural?
-        Math.max(data.session.close,data.minutes.at(-1)?.minute??data.session.close):sessionX(data.session.close,data.session);
-      const x=val=>l+(val-minX)/(maxX-minX)*(r-l);
+      const maxX=daily?Math.max(1,this.rows.length-1):sessionX(data.session.close,data.session)+(data.session.auction?1:0);
+      const x=val=>l+val/maxX*(r-l);
       const y=val=>bottom-(val-domain[0])/(domain[1]-domain[0])*(bottom-top);
       const graph=svg('svg',{viewBox:`0 0 ${width} ${height}`,class:'ac-svg','aria-hidden':'true'});
-      if(!daily) {
-        const start=x(natural?data.session.midday:data.session.midday-data.session.start);
-        const end=x(natural?data.session.resume:sessionX(data.session.resume,data.session));
-        graph.append(svg('rect',{x:start,y:top,width:end-start,height:bottom-top,class:'ac-recess'}));
-      }
       if(drop)graph.append(svg('rect',{x:x(drop[0].x),y:top,width:x(drop[1].x)-x(drop[0].x),height:bottom-top,class:'ac-drawdown'}));
       if(positive(ohlc.high)&&positive(ohlc.low)&&ohlc.high>=ohlc.low){
         const hi=y(ohlc.high),lo=y(ohlc.low);
@@ -349,21 +387,22 @@ window.AssetChart = (() => {
       }
       if(finite(base))graph.append(svg('line',{x1:l,x2:r,y1:y(base),y2:y(base),class:'ac-baseline'}));
       const axis = daily ? [...new Set([0,Math.floor((this.rows.length-1)/2),this.rows.length-1])].map(i=>[x(i),this.rows[i].day.slice(5)]) :
-        natural?[[l,clock(minX)],[x(720),'12:00'],[r,clock(maxX)]]:
-        [[l,'09:30'],[x(data.session.midday-data.session.start+data.session.gap/2),'午休'],[r,data.session.close===960?'16:00':'15:00']];
+        [[l,clock(data.session.start)],data.session.half?[x(90),'11:00']:
+          [x(data.session.midday-data.session.start),clock(data.session.midday)+' / '+clock(data.session.resume)],
+          [r,clock(data.session.auction||data.session.close)]];
       axis.forEach(([px,text],i)=>graph.append(svg('text',{x:px,y:height-4,'text-anchor':i===0?'start':i===axis.length-1?'end':'middle',class:'ac-axis'},text)));
-      addSeries(graph,rows,field,x,y,small?'ac-factor':'ac-price',daily);
+      addSeries(graph,rows,field,x,y,small?'ac-factor':'ac-price',daily,small||daily?null:bottom);
       extra.forEach(k=>addSeries(graph,rows,k,x,y,'ac-average'));
       if(drop)for(const row of drop)graph.append(svg('circle',{cx:x(row.x),cy:y(row.close),r:3,class:'ac-peak'}));
       const guide=svg('line',{y1:top,y2:bottom,class:'ac-guide'});
       const dot=svg('circle',{r:3.6,class:small?'ac-focus ac-factor':'ac-focus ac-price'});
       graph.append(guide,dot); host.replaceChildren(graph);
-      if(!small)this.axes={width,inverse:pixel=>minX+(pixel-l)/(r-l)*(maxX-minX)};
+      if(!small)this.axes={width,inverse:pixel=>(pixel-l)/(r-l)*maxX};
       return {guide,dot,x,y,field,relative:small&&!daily};
     }
     display(missing=null,inspectStudy=false) {
       const data=this.currentChart(), row=missing?null:this.points[this.index], daily=this.mode==='daily';
-      const unit=!daily&&data.percent?'%':this.key.startsWith('stock/')?(this.key.endsWith('.HK')?' 港元':' 元'):' 点';
+      const unit=!daily&&data.percent?'%':this.key.startsWith('stock/')?' '+this.money:' 点';
       this.time.textContent=missing?missing.stamp:row?(daily?row.day:row.time):'';
       this.primary.className=missing?'ac-current ac-missing':'ac-current';
       this.primary.textContent=missing?'未采集到数据':row?label(row[this.field],unit):'—';
@@ -382,15 +421,12 @@ window.AssetChart = (() => {
       }
       if(row?.coverage)context.push(`样本 ${row.coverage[0]}/${row.coverage[1]} 只`);
       this.context.textContent=context.join(' · ');
-      let paired=null;
-      if(!daily && row && data.relative.length){
-        const near=data.relative[nearest(data.relative,row.x)];
-        if(near.phase===row.phase && (inspectStudy?near.bucket===row.bucket:Math.abs(near.minute-row.minute)<=1.5))paired=near;
-      }
-      const studyMissing=inspectStudy&&row&&(daily?!finite(row[this.study]):!paired);
+      // The server keys the spread to the asset observation, not to its benchmark tick.
+      const paired=!daily && row ? data.relativeByTime.get(row.id) : null;
+      const studyMissing=row&&(daily?inspectStudy&&!finite(row[this.study]):data.relative.length&&!paired);
       this.studyValue.className=studyMissing?'ac-study-value ac-missing':'ac-study-value';
       this.studyValue.textContent=studyMissing?'未采集到数据':daily&&row?label(row[this.study],studies[this.study][1]):paired?
-        label(paired.value,' 个百分点')+(paired.time!==row.time?' · '+paired.time:''):'—';
+        label(paired.value,' 个百分点'):'—';
       for(const g of [this.mainGuides,this.subGuides])if(g&&(row||missing)) {
         const actual=g.relative?paired:row;
         const px=g.x(missing?.x??row.x);g.guide.setAttribute('x1',px);g.guide.setAttribute('x2',px);
@@ -403,20 +439,21 @@ window.AssetChart = (() => {
       this.main.setAttribute('aria-valuemin',total?'1':'0');
       this.main.setAttribute('aria-valuemax',String(total));
       this.main.setAttribute('aria-valuenow',String(total?this.index+1:0));
-      const study=studyMissing?this.studyValue.textContent:daily&&row?studies[this.study][0]+' '+this.studyValue.textContent:paired?'相对沪深300 '+this.studyValue.textContent:'';
+      const study=daily&&row?studies[this.study][0]+' '+this.studyValue.textContent:paired||studyMissing?'相对沪深300 '+this.studyValue.textContent:'';
       this.main.setAttribute('aria-valuetext',[this.time.textContent,this.primary.textContent,this.change.textContent&&'涨跌幅 '+this.change.textContent,this.context.textContent,study].filter(Boolean).join('，'));
       this.previous.disabled=this.index<=0;this.next.disabled=this.index<0||this.index>=total-1;
     }
   }
 
-  function mount(host,chart,{key='',name='',members}={}) {
+  function mount(host,chart,{key='',name='',members,currency}={}) {
     if(!host)return;
+    if(window.GuanlanGesture?.hold(host,()=>mount(host,chart,{key,name,members,currency})))return;
     let view=instances.get(host);
     if(!view || view.key!==key){
       if(view?.observer)view.observer.disconnect();
       view=new View(host,key);instances.set(host,view);
     }
-    view.update(chart,name,members);
+    view.update(chart,name,members,currency);
   }
   return {mount};
 })();

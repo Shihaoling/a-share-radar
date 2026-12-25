@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from pipeline.news_content import extract_article, enrich_full_text, text_hash
-from pipeline.minimax_news import validate_analysis, enrich_minimax, PROMPT_VERSION, DEFAULT_MODEL, ModelFailure, system_prompt, infer_article, evidence_segments
+from pipeline.minimax_news import validate_analysis, enrich_minimax, PROMPT_VERSION, DEFAULT_MODEL, PREVIOUS_MODEL, ModelFailure, system_prompt, infer_article, evidence_segments
 from pipeline.news_archive import archive_news
 from pipeline.sentiment import aggregate_entity_sentiment
 from pipeline.publish import publish_view
@@ -156,6 +156,19 @@ class MiniMaxTests(unittest.TestCase):
             self.assertEqual(calls,['财经早餐'])
             self.assertEqual(result['minimax_summary']['ready'],1)
 
+    def test_model_upgrade_retains_grounded_older_analysis_with_its_original_model(self):
+        n={'id':'a','title':'原油影响','full_text':BODY,'full_text_status':'complete'}
+        digest=text_hash(BODY)
+        cache_key=text_hash(json.dumps([digest,n['title'],PREVIOUS_MODEL,PROMPT_VERSION],ensure_ascii=False))
+        old={**analysis(),'status':'ready','model':PREVIOUS_MODEL,'prompt_version':PROMPT_VERSION,
+             'input_hash':digest,'scored_at':NOW.isoformat()}
+        with TemporaryDirectory() as d,patch.dict('os.environ',{'MINIMAX_API_KEY':'fake'}):
+            Path(d,'minimax-cache.json').write_text(json.dumps({'articles':{cache_key:old}}))
+            result=enrich_minimax({'news':[n]},{'network_enabled':True},NOW,d,
+                                  lambda *args:self.fail('unchanged article should reuse validated analysis'))
+            self.assertEqual(result['minimax_summary']['model'],'MiniMax-M4')
+            self.assertEqual(result['news'][0]['llm_analysis']['model'],PREVIOUS_MODEL)
+
     def test_api_error_diagnostics_never_retain_raw_messages_or_credentials(self):
         class Opener:
             def open(self,*args,**kwargs):
@@ -166,6 +179,15 @@ class MiniMaxTests(unittest.TestCase):
         self.assertEqual(error.exception.code,'http_402_provider_1008_insufficient_balance')
         self.assertNotIn('sensitive',str(error.exception))
         self.assertNotIn('fake-key',str(error.exception))
+
+    def test_restricted_content_is_classified_without_exposing_the_provider_reply(self):
+        class Opener:
+            def open(self,*args,**kwargs):
+                raw=b'{"type":"error","error":{"message":"input sensitive fixture"}}'
+                raise urllib.error.HTTPError('https://api.minimax.cn/v1/chat/completions',422,'failure',{},io.BytesIO(raw))
+        with patch('pipeline.minimax_news.urllib.request.build_opener',return_value=Opener()):
+            with self.assertRaisesRegex(ModelFailure, '^content_rejected$'):
+                infer_article({'full_text':BODY},{},'fake-key')
 
     def test_schema_rejects_hallucinated_quotes_and_wrong_industry(self):
         self.assertEqual(len(validate_analysis(analysis(),BODY)['sector_impacts']),2)

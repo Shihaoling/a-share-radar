@@ -1,10 +1,9 @@
-"""Poll permitted SXData batches and save one received observation per symbol/minute."""
+"""Poll permitted primary market batches and save one received observation per symbol/minute."""
 
 import argparse
 from contextlib import closing, nullcontext
 from datetime import datetime, timedelta
 import gzip
-from hashlib import sha256
 import json
 import math
 import os
@@ -15,14 +14,15 @@ from tempfile import NamedTemporaryFile
 import time
 
 from pipeline.calendar import market_session, previous_trading_day, shanghai_now
-from pipeline.data_service import gate_delay, realtime_min_gap
+from pipeline.data_service import gate_delay, gate_state, primary_token, realtime_min_gap
 from pipeline.stock_api import FIELDS as API_FIELDS, _Failure, _index_code, _realtime
 from relay_common import STATE, relay_client
 from collector_db import connect as collector_connect, commit as commit_db
 from board_quote_watch import BoardQuoteWatch
 from board_stock_market import StockUniverse, StockMarketBatches, StockBatchArchive
-from quote_schedule import QuoteSchedule
+from quote_schedule import QuoteSchedule, settlement_minute
 from sector_quotes import IndexBatches, SectorFeed, catalog_codes
+import index_turnover
 
 SOURCE = Path("/srv/ashare-radar-preview/public/data/view.json")
 FIELDS = ("price", "change_pct", "quote_date", "quote_timestamp", "provider",
@@ -78,27 +78,44 @@ def watched_stocks(path, now):
         return {}
 
 
-def collect(token, api, symbols, min_gap_seconds=6, *, selector=None):
+def collect(token, api, symbols, min_gap_seconds=6, *, selector=None, receipt=None):
     if not symbols:
         return []
-    # A full A-share snapshot contains over 5,500 rows. Let its initial
-    # response arrive during a slower market turn without adding a retry.
-    timeout = 9 if api == "rt_k" and selector == StockMarketBatches.full_selector else 5
-    with relay_client(token, timeout=timeout, min_gap_seconds=min_gap_seconds) as client:
-        received = client.request(api, {"ts_code": selector or ",".join(symbols)})
+    # Large exact-code batches also take several seconds just to open.
+    timeout = 5
+    if api == "rt_k":
+        timeout = 9 if selector == StockMarketBatches.full_selector else 8 if len(symbols) >= 300 else 5
+    started = time.monotonic()
+    with relay_client(token, timeout=timeout, min_gap_seconds=min_gap_seconds, quotes=True) as client:
+        acquired = time.monotonic()
+        try:
+            params = {"ts_code": selector or ",".join(symbols)}
+            received = client.request(api, params)
+        finally:
+            if receipt is not None:
+                receipt.update(route=client.route, wait_ms=round(1000 * (acquired - started)),
+                               request_ms=round(1000 * (time.monotonic() - acquired)), timeout_s=timeout)
     now = shanghai_now()
     filtered = {}
+    rejected = {}
+    ignored = 0
     for row in received:
-        code = row["ts_code"]
+        code = row.get("ts_code") if isinstance(row, dict) else None
         if not isinstance(code, str) or code not in symbols:
+            ignored += 1
             continue
         try:
             record = _realtime([row], symbols, now, api, token)[code]
             record["previous_close"] = float(row["pre_close"])
             filtered.setdefault((code, record["quote_timestamp"]), record)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            rejected["invalid_field"] = rejected.get("invalid_field", 0) + 1
         except _Failure as failure:
-            if failure.code not in {"empty_realtime", "invalid_bar", "invalid_number", "invalid_timestamp"}:
+            if failure.code not in {"empty_realtime", "invalid_bar", "invalid_number", "invalid_timestamp", "invalid_code"}:
                 raise
+            rejected[failure.code] = rejected.get(failure.code, 0) + 1
+    if receipt is not None:
+        receipt.update(received=len(received), ignored=ignored, rejected=rejected, accepted=len(filtered))
     if not filtered:
         raise _Failure("empty_realtime", 60)
     return [{"id": symbols[code], "name": record["name"], **{key: record[key] for key in FIELDS},
@@ -228,6 +245,33 @@ def store_quotes(history, batch, fetched, latest, index_ids):
     return sample_changed
 
 
+def store_estimates(history, estimates, saved):
+    """Keep first-minute observations immutable and never leave a writer open."""
+    changed = {}
+    rows = []
+    for estimate in estimates:
+        ident = estimate["id"]
+        stamp = estimate["quote_timestamp"]
+        previous = changed.get(ident, saved.get(ident, {}))
+        rank = (estimate["quote_date"], estimate["estimate_phase"] == "close", stamp)
+        prior = (previous.get("quote_date", ""), previous.get("estimate_phase") == "close",
+                 previous.get("quote_timestamp", ""))
+        if rank < prior or estimate == previous:
+            continue
+        changed[ident] = estimate
+        if "price" in estimate:
+            rows.append((ident, stamp[:16], stamp, estimate["price"], estimate["change_pct"]))
+    inserted = 0
+    if rows:
+        # Even INSERT OR IGNORE with rowcount=0 starts a write transaction.
+        # The next tick can be hours away after the 15:00 close revision.
+        with history:
+            inserted = history.executemany(
+                "INSERT OR IGNORE INTO samples VALUES (?,?,?,?,?)", rows).rowcount
+    saved.update(changed)
+    return bool(changed), inserted > 0
+
+
 def restore_gate_cooldowns(schedule, now):
     for batch in schedule.batches:
         remaining, _ = gate_delay(batch)
@@ -287,7 +331,81 @@ def dated_quote(quote, day):
     return quote
 
 
-def publish_intraday(path, history, day, entity_ids):
+def chart_session(day, baseline, phase):
+    # A calendar reset and a new trading session are different events. The
+    # recovery timer can take ~55 s to publish its archive. Keep the observations
+    # of the last trading day under their OWN date until the next session opens.
+    if baseline and phase in {"closed","pre_open","opening_auction","auction_complete"}:
+        return baseline.isoformat()
+    return day
+
+
+def intraday_payload(series, day):
+    return {"schema_version": 1, "source": "sxdata_relay", "trade_date": day,
+            "last_sample": max((rows[-1][0] for rows in series.values() if rows), default=None),
+            "series": series}
+
+
+def prepare_index_chart(history, baseline):
+    # Never rewrite the first observation used by the models and retry ledger.
+    # The overview needs only today and the previous session, including holidays.
+    history.execute("""CREATE TABLE IF NOT EXISTS index_chart_later (
+        id TEXT, minute TEXT, source_stamp TEXT NOT NULL, price REAL NOT NULL,
+        PRIMARY KEY(id,minute)
+    ) WITHOUT ROWID""")
+    if baseline:
+        history.execute("DELETE FROM index_chart_later WHERE minute<?",(baseline.isoformat(),))
+
+
+def save_index_chart(history, quotes, overview_ids):
+    """Keep a newer exchange tick only alongside an existing minute, never as a repair."""
+    changes = []
+    for quote in quotes:
+        stamp = quote.get("quote_timestamp")
+        price = quote.get("price")
+        if (quote.get("id") not in overview_ids or quote.get("provider") != "stock_api"
+                or quote.get("timestamp_quality") not in ("source_reported", "exchange_timestamp")
+                or not isinstance(stamp, str) or stamp[:10] != quote.get("quote_date")
+                or type(price) not in (int, float) or not math.isfinite(price) or price <= 0):
+            continue
+        changes.append((stamp, price, quote["id"], stamp[:16], stamp))
+    if not changes:
+        return False
+    return history.executemany("""INSERT INTO index_chart_later(id,minute,source_stamp,price)
+        SELECT id,minute,?,? FROM samples WHERE id=? AND minute=? AND source_stamp<?
+        ON CONFLICT(id,minute) DO UPDATE SET source_stamp=excluded.source_stamp,price=excluded.price
+        WHERE excluded.source_stamp>index_chart_later.source_stamp""", changes).rowcount > 0
+
+
+def index_chart_series(history, day, original):
+    """A legacy database, missing tick or earlier timestamp leaves the raw point intact."""
+    if not original or not history.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_chart_later'").fetchone():
+        return original
+    later = {(code, minute): [stamp, price] for code, minute, stamp, price in history.execute(
+        "SELECT id,minute,source_stamp,price FROM index_chart_later WHERE minute BETWEEN ? AND ?",
+        (day+"T09:30", day+"T15:00")) if stamp[:16] == minute}
+    return {code: [new if (new := later.get((code, row[0][:16]))) and new[0] > row[0] else row for row in points]
+            for code, points in original.items()}
+
+
+def index_recovery_snapshot(history, day, overview_ids):
+    """Include completed backfills with the small display feed, separate from live ticks."""
+    if not history.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='minute_recovery'").fetchone():
+        return {}
+    bars = {}
+    for code in sorted(overview_ids):
+        rows = history.execute("""SELECT r.source_stamp,r.price FROM minute_recovery r
+            WHERE r.id=? AND r.minute BETWEEN ? AND ? AND r.price>0
+              AND substr(r.source_stamp,1,16)=r.minute
+              AND NOT EXISTS (SELECT 1 FROM samples s WHERE s.id=r.id AND s.minute=r.minute)
+            ORDER BY r.minute""", (code, day+"T09:30", day+"T15:00")).fetchall()
+        if rows:
+            bars[code] = rows
+    return bars
+
+
+def publish_intraday(path, history, day, entity_ids, *, overview_ids=None):
     series = {}
     for entity_id in sorted(entity_ids):
         rows = history.execute(
@@ -296,19 +414,23 @@ def publish_intraday(path, history, day, entity_ids):
         ).fetchall()
         if rows:
             series[entity_id] = rows
-    publish(path, {"schema_version": 1, "source": "sxdata_relay", "trade_date": day,
-                   "last_sample": max((rows[-1][0] for rows in series.values()), default=None),
-                   "series": series})
+    if overview_ids is not None:
+        overview = {ident: rows for ident, rows in series.items() if ident in overview_ids}
+        overview = index_chart_series(history, day, overview)
+        packet = intraday_payload(overview, day)
+        if recovered := index_recovery_snapshot(history, day, overview_ids):
+            packet["recovered"] = recovered
+        publish(path.with_name("overview-index-intraday.json"), packet)
+    publish(path, intraday_payload(series, day))
 
 
 def start(args):
     from market_daily import merge_daily, read_daily
 
     conf = json.loads(Path(__file__).with_name("relay-active.json").read_text())
-    credential = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "sxdata-token"
-    token = credential.read_text(encoding="utf-8").strip()
-    if not token or sha256(token.encode()).hexdigest() != os.environ["RADAR_EXPECTED_STOCK_KEY_SHA256"]:
-        raise SystemExit("SXData credential verification failed")
+    token = primary_token()
+    if not token:
+        raise SystemExit("Primary market credential unavailable")
     weight_file = STATE / "relay/industry-weights.json"
     weights = json.loads(weight_file.read_text()) if weight_file.exists() else {}
     data = json.loads(SOURCE.read_text(encoding="utf-8"))
@@ -344,6 +466,8 @@ def start(args):
                           "sectors": len({q["id"] for q in fetched if q["id"] in codes})}), flush=True)
         return
     intraday_output = output.with_name("today-intraday.json")
+    from market_pulse import MarketPulse, newest, restore
+    pulse = MarketPulse(output.parent)
     stocks_output = output.with_name("stock-quotes.json")
     saved_estimates = read_board_estimates(stocks_output, sector_ids)
     sector_caps = {}
@@ -377,7 +501,10 @@ def start(args):
     status = {batch: "waiting" for batch in conf["batches"]}
     last_phase = None
     fingerprint = None
-    history_day = None
+    turnover = {}
+    check_turnover = 0
+    history_day = published_day = baseline = None
+    summary = prior_summary = None
     with closing(collector_connect(private / "minute-observations.sqlite3")) as history:
         history.execute("""CREATE TABLE IF NOT EXISTS samples (
             id TEXT, minute TEXT, source_stamp TEXT, price REAL, change_pct REAL,
@@ -401,6 +528,7 @@ def start(args):
             stock_received = False
             if day != history_day:
                 baseline = previous_trading_day(day)
+                summary,prior_summary = restore(stocks_output,now,baseline)
                 if baseline:
                     merge_daily(data, read_daily(), baseline.isoformat())
                     try:
@@ -413,16 +541,30 @@ def start(args):
                     entity_ids = universe["rt_idx_k"].values()
                     core_entity_ids = set(entity_ids)
                     index_batches = IndexBatches(universe["rt_idx_k"], codes, prefer_combined=True)
+                overview_ids = {ident for code, ident in universe["rt_idx_k"].items() if code not in INDUSTRIES}
+                prepare_index_chart(history, baseline)
+                keep = {day, baseline.isoformat() if baseline else None}
+                retained = (row for row in quotes["rt_idx_k"].values() if row["quote_date"] in keep)
+                save_index_chart(history, retained, overview_ids)
                 expire_prior_day_retries(history, day, entity_ids)
                 commit_db(history)
             phase = market_session(now)["phase"]
-            if last_phase != phase:
+            if last_phase != phase or day != history_day:
                 last_phase = phase
+                if phase in {"morning", "afternoon"}:
+                    market_batches.reopen(now.timestamp())
                 if phase in {"morning", "afternoon", "closing_auction"}:
                     for batch in status:
                         status[batch] = "waiting"
 
-            batch = schedule.admit(now) if close_batches is None else next(close_batches, None)
+            settling = close_batches is None and settlement_minute(now,phase)
+            missing_close = (day == history_day and phase == "post_close" and
+                             not (summary and summary.get("settled")))
+            batch = (schedule.admit(now, shared_gate=gate_state, missing_close=missing_close)
+                     if close_batches is None else next(close_batches, None))
+            retry_close = bool(batch == "rt_k" and missing_close and not settling and close_batches is None)
+            if retry_close:
+                settling = True
             if close_batches is not None and batch is None:
                 return
             directory_rows = []
@@ -440,25 +582,32 @@ def start(args):
                     board_plan = board_watch.choose(symbols, now.timestamp(), allowed=extras_allowed)
                     priority_symbols = {**symbols, **board_plan.extra}
                     market_universe.refresh(now.timestamp())
-                    market_plan = (market_batches.choose(market_universe.codes, symbols, board_watch.tracked_codes, now.timestamp())
+                    market_plan = (market_batches.choose(market_universe.codes, symbols, board_watch.tracked_codes,
+                                                         now.timestamp(), settling=settling, listed=market_universe.listed)
                                    if close_batches is None else None)
                     symbols, selector = (market_plan.symbols, market_plan.selector) if market_plan else (priority_symbols, None)
                 rotating = batch == "rt_idx_k" and sector_feed is not None and close_batches is None
                 if rotating:
                     symbols, selector = index_batches.choose(now.timestamp())
                 observed_count = 0
+                evidence_of_size = False
+                receipt = dict(event="quote_batch", api=batch, started_at=now.isoformat(timespec="milliseconds"),
+                               mode=(market_plan.kind if market_plan else "priority") if batch == "rt_k" else "index",
+                               requested=len(symbols),settlement=settling)
                 try:
-                    options = {"selector": selector} if selector else {}
+                    options = {"selector": selector, "receipt": receipt}
                     fetched = collect(token, batch, symbols, conf["min_gap_seconds"], **options)
                     observed_ids = {q["id"] for q in fetched}
                     observed_count = len(observed_ids)
+                    evidence_of_size = True
                     if batch == "rt_k":
                         stock_received = True
                         try:
                             batch_archive.record(fetched, shanghai_now())
                         except (OSError, ValueError) as error:
                             print(json.dumps({"event": "stock_batch_archive_delayed", "error": type(error).__name__}), flush=True)
-                        market_batches.finish(market_plan, observed_ids, universe[batch], now.timestamp())
+                        market_batches.finish(market_plan, observed_ids, universe[batch], now.timestamp(),
+                                              listed=market_universe.listed, watched=requested_stocks)
                         if market_plan is None:
                             board_watch.finish(now.timestamp(), board_plan, universe[batch], observed_ids)
                         if (market_plan is None and not board_plan.extra and requested_stocks and extras_allowed
@@ -470,21 +619,30 @@ def start(args):
                         # keep only their original index universe.
                         fetched = [q for q in fetched if q["id"] in core_entity_ids]
                     sample_changed = store_quotes(history, batch, fetched, quotes[batch], entity_ids)
+                    if batch == "rt_idx_k":
+                        sample_changed |= save_index_chart(history, fetched, overview_ids)
                     commit_db(history)
                     finished_at = shanghai_now()
                     directory_slice = batch == "rt_k" and market_plan is not None and market_plan.kind != "whole"
                     observed_quotes = quotes[batch].values() if batch == "rt_idx_k" or directory_slice else fetched
+                    cutoff = now.replace(second=0, microsecond=0) if settling else finished_at-timedelta(seconds=30)
+                    if retry_close:
+                        cutoff = cutoff.replace(hour=15, minute=0)
+                        receipt["close_retry"] = True
                     fresh_ids = {q["id"] for q in observed_quotes
-                                 if (finished_at - datetime.fromisoformat(q["quote_timestamp"])).total_seconds() <= 30}
+                                 if cutoff <= datetime.fromisoformat(q["quote_timestamp"]) <= finished_at}
                     expected_count = len(universe[batch])
                     if batch == "rt_k":
                         fresh_ids.intersection_update(universe[batch])
                     status[batch] = "stale" if not fresh_ids else "ok" if len(fresh_ids) == expected_count else "partial"
+                    receipt.update(observed=observed_count, core_fresh=len(fresh_ids), core_count=expected_count,
+                                   status=status[batch], collected_at=finished_at.isoformat(timespec="milliseconds"))
                 except _Failure as failure:
                     # Only evidence about this batch's contents changes its size or cursor.
                     # Transport and service failures still take the normal scheduler cooldown.
                     batch_rejected = (failure.code in {"empty_realtime", "response_too_large"}
                                       or failure.code == "api_denied" and failure.provider_reason == "invalid_parameters")
+                    evidence_of_size = batch_rejected
                     if batch == "rt_k" and not failure.deferred:
                         if batch_rejected:
                             market_batches.finish(market_plan, set(), universe[batch], now.timestamp())
@@ -502,12 +660,13 @@ def start(args):
                         delay = failure.retry_seconds or 60
                         host_cooldown = failure.host or failure.code == "rate_limited"
                         queue_retry(history, batch, shanghai_now(), delay, failure.code)
-                    print(json.dumps({"event": "request_deferred" if deferred else "source_failure", "api": batch,
-                                      "code": failure.code, "provider_code": failure.provider_code}), flush=True)
+                    receipt.update(event="request_deferred" if deferred else "source_failure", code=failure.code,
+                                   provider_code=failure.provider_code)
                 finally:
-                    if rotating and not deferred:
+                    if rotating and not deferred and evidence_of_size:
                         index_batches.finish(now.timestamp(), observed_count, len(symbols))
-                    schedule.finish(shanghai_now(), delay, host=host_cooldown, deferred=deferred)
+                    schedule.finish(shanghai_now(), delay, host=host_cooldown, deferred=deferred,
+                                    sent=receipt.get("route") is not None)
                     schedule.gap = max(conf["min_gap_seconds"], realtime_min_gap())
 
             estimates = (board_estimates(data["sectors"], quotes.get("rt_k", {}), day, sector_caps)
@@ -524,29 +683,27 @@ def start(args):
                             last_close_version = version
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
-            estimate_changed = False
-            for estimate in estimates:
-                ident = estimate["id"]
-                stamp = estimate["quote_timestamp"]
-                previous_estimate = saved_estimates.get(ident, {})
-                rank = (estimate["quote_date"], estimate["estimate_phase"] == "close", stamp)
-                prior_rank = (previous_estimate.get("quote_date", ""), previous_estimate.get("estimate_phase") == "close",
-                              previous_estimate.get("quote_timestamp", ""))
-                if rank < prior_rank or estimate == previous_estimate:
-                    continue
-                saved_estimates[ident] = estimate
-                estimate_changed = True
-                if "price" in estimate:
-                    sample_changed |= history.execute("INSERT OR IGNORE INTO samples VALUES (?,?,?,?,?)",
-                        (ident, stamp[:16], stamp, estimate["price"], estimate["change_pct"])).rowcount > 0
-            if sample_changed:
-                commit_db(history)
-            if day != history_day or batch == "rt_k" or estimate_changed:
+            estimate_changed, new_samples = store_estimates(history, estimates, saved_estimates)
+            sample_changed |= new_samples
+            if day != history_day or stock_received or estimate_changed:
                 display_stocks = set(universe.get("rt_k", {})) | set(requested_stocks) | board_watch.tracked_codes
                 if "rt_k" in quotes:
                     all_stock_ids = display_stocks | market_universe.codes.keys()
                     quotes["rt_k"] = {c: q for c, q in quotes["rt_k"].items() if c in all_stock_ids}
+                # Enrich the small public feed without exporting the full board or issuing another request.
+                try:
+                    # A later board-only publication can happen after the valuation base
+                    # has rolled forward. Keep the stock snapshot until a new stock batch.
+                    if day != history_day or stock_received:
+                        fresh = pulse.snapshot(quotes.get("rt_k", {}), market_universe.codes, shanghai_now(), baseline)
+                        summary = newest(summary,fresh,day,shanghai_now())
+                except Exception as error:
+                    # An optional aggregate must never interrupt individual quotes or minute collection.
+                    print(json.dumps({"event": "market_pulse_delayed", "error": type(error).__name__}), flush=True)
                 publish(stocks_output, {"schema_version": 1, "source": "sxdata_relay", "trade_date": day,
+                                        "generated_at":shanghai_now().isoformat(timespec="milliseconds"),
+                                        **({"last_close_pulse":prior_summary,"nontrading":phase=="closed"} if prior_summary else {}),
+                                        **({"market_pulse": summary} if summary else {}),
                                         "core_stock_ids": sorted(universe.get("rt_k", {})),
                                         "stocks": [dated_quote(q, day) for q in quotes.get("rt_k", {}).values()
                                                    if q["id"] in display_stocks],
@@ -556,21 +713,36 @@ def start(args):
                         publish(board_output, {"schema_version": 1, "source": "sxdata_relay", "trade_date": day,
                                                "stocks": [dated_quote(q, day) for q in quotes.get("rt_k", {}).values()]})
                     except (OSError, ValueError) as error:
+                        if batch:
+                            receipt["board_publication_delayed"] = True
                         print(json.dumps({"event": "board_stock_publication_delayed", "error": type(error).__name__}), flush=True)
-            if day != history_day or sample_changed:
-                publish_intraday(intraday_output, history, day, set(entity_ids) | sector_ids)
-                history_day = day
+            chart_day = chart_session(day,baseline,phase)
+            if chart_day != published_day or sample_changed:
+                publish_intraday(intraday_output, history, chart_day, core_entity_ids | sector_ids, overview_ids=overview_ids)
+                published_day = chart_day
+            history_day = day
 
             index_quotes = quotes["rt_idx_k"]
+            if stock_received or batch == "rt_idx_k" or time.monotonic() >= check_turnover:
+                check_turnover = time.monotonic() + (30 if phase == "post_close" else 300)
+                try:
+                    recent = index_turnover.readings(STATE, quotes.get("rt_k", {}), index_quotes, shanghai_now())
+                    for ident, row in recent.items():
+                        if index_turnover.accept(turnover.get(ident), row):
+                            turnover[ident] = row
+                except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
+                    print(json.dumps({"event": "index_turnover_delayed", "error": type(error).__name__}), flush=True)
             payload = {"schema_version": 1, "source": "sxdata_relay", "trade_date": day,
                        "collector": {"status": next(iter(status.values())), "session": phase,
                                      "batches": status.copy(),
                                      "min_gap_seconds": schedule.gap},
-                       "market": [dated_quote(q, day) for symbol, q in index_quotes.items() if symbol not in INDUSTRIES],
+                       "market": [dated_quote(index_turnover.attach(q, turnover), day)
+                                  for symbol, q in index_quotes.items() if symbol not in INDUSTRIES],
                        "sectors": [{"id": code, "name": name, **dated_quote(index_quotes.get(code, {}), day),
                                     "taxonomy": "SSE", "basis": "index", "reference": weights.get(code, {})}
                                    for code, name in INDUSTRIES.items()]}
-            if payload != fingerprint:
+            index_changed = payload != fingerprint
+            if index_changed:
                 fingerprint = payload.copy()
                 payload["generated_at"] = shanghai_now().isoformat()
                 publish(output, payload)
@@ -584,7 +756,13 @@ def start(args):
                     sector_retry_at = time.monotonic() + 5
                     print(json.dumps({"event": "sector_publication_delayed",
                                       "error": type(err).__name__}), flush=True)
-            time.sleep(0.25 if phase in {"morning", "afternoon", "closing_auction"} else 2)
+            if batch:
+                if stock_received or (batch == "rt_idx_k" and index_changed and observed_count):
+                    receipt["published_at"] = shanghai_now().isoformat(timespec="milliseconds")
+                print(json.dumps(receipt, separators=(",", ":")), flush=True)
+            time.sleep(schedule.loop_delay(shanghai_now(),
+                       active=settling or phase in {"morning","afternoon","closing_auction"},
+                       missing_close=missing_close))
 
 
 if __name__ == "__main__":

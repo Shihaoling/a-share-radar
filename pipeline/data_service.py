@@ -1,30 +1,32 @@
-"""Fixed user-authorized data destination, token channels and shared rate gate."""
+"""Fixed user-authorized data destination, primary credential and shared rate gate."""
 import hashlib,hmac,json,math,os,sys,time
 from contextlib import contextmanager
 from pathlib import Path
 from .request_policy import MAX_REQUESTS, read_policy
 
-ENDPOINT='http://tus.sxdata.top/tu_share/'
 PRIMARY_ENDPOINT='http://1.15.232.63:8030/'
+ENDPOINT=PRIMARY_ENDPOINT
 REGULAR_APIS=frozenset({'trade_cal','daily','daily_basic','index_daily','index_classify','sw_daily','index_member_all','index_basic','income','income_vip','balancesheet','balancesheet_vip','cashflow','cashflow_vip','fina_indicator','forecast','express','moneyflow','moneyflow_ind_ths','fund_basic','fund_nav','fund_daily','etf_basic','etf_share_size','cn_cpi','cn_gdp','cyq_perf'})
 
-def base_token(token):return token.strip().removeprefix('backup15000_').strip()
 def credential_matches(token):
-    expected=os.environ.get('RADAR_EXPECTED_STOCK_KEY_SHA256')
-    return not expected or hmac.compare_digest(hashlib.sha256(base_token(token).encode()).hexdigest(),expected)
-def token_for_api(token,api):
-    token=base_token(token)
-    return 'backup15000_'+token if api in REGULAR_APIS else token
+    expected = os.environ.get("RADAR_EXPECTED_PRIMARY_KEY_SHA256")
+    return not expected or hmac.compare_digest(hashlib.sha256(token.strip().encode()).hexdigest(), expected)
+
 
 def primary_token():
+    """Use only the primary credential. A failed systemd mount must fail closed."""
     directory = os.getenv("CREDENTIALS_DIRECTORY")
-    if not directory:
-        return ""
-    try:
-        value = (Path(directory)/"primary-data-token").read_text().strip()
-    except OSError:
-        return ""
-    return value if 40 <= len(value) <= 128 and all(c in "0123456789abcdef" for c in value) else ""
+    if directory:
+        try:
+            value = (Path(directory) / "primary-data-token").read_text().strip()
+        except (OSError, UnicodeError):
+            return ""
+    else:
+        value = os.getenv("PRIMARY_DATA_TOKEN", "").strip()
+    if (40 <= len(value) <= 128 and all(c in "0123456789abcdef" for c in value)
+            and credential_matches(value)):
+        return value
+    return ""
 
 
 def _gate_path():
@@ -84,14 +86,20 @@ def _edit_gate():
 
 
 REALTIME_BATCHES = frozenset({"rt_idx_k", "rt_k"})
+# Allow a short cadence only between completed calls of the nightly backfill.
+# Ordinary clients, user-triggered reads and publishing jobs retain their gaps.
+ARCHIVE_BATCHES = frozenset({"daily","daily_basic","index_daily","index_dailybasic",
+                             "fund_daily","fund_nav","sw_daily","ths_daily"})
 
 
 HOST_LIMIT = MAX_REQUESTS
 EVENT_LIMIT = 64
 METERED_APIS = REGULAR_APIS | REALTIME_BATCHES | {
-    "rt_sw_k", "news", "major_news", "cctv_news", "anns_d", "idx_mins",
-    "sw_mins", "stk_mins", "index_weight", "index_dailybasic",
+    "rt_etf_k", "rt_sw_k", "news", "major_news", "cctv_news", "anns_d", "idx_mins",
+    "sw_mins", "stk_mins", "index_weight", "index_dailybasic", "daily_info", "sz_daily_info", "margin",
     "ths_hot", "ths_daily", "ths_member", "stock_basic", "index_global",
+    "research_report", "fund_basic", "fund_daily", "fund_share", "fund_portfolio", "fund_nav",
+    "etf_basic", "etf_share_size", "hk_basic",
 }
 
 
@@ -120,12 +128,26 @@ def realtime_min_gap():
         return 15
 
 
-def _gate_state(state, api, min_interval, now, starts, *, primary=False, bulk=False):
-    host_key = "primary_until" if primary else "host_until"
-    host_until = state.get(host_key, 0)
-    key = "primary:"+api if primary else api
+def _healthy_archive_pair(state, api, now, starts):
+    if (api not in ARCHIVE_BATCHES or state.get("last_api") not in ARCHIVE_BATCHES
+            or state.get("last_route") != "primary" or _worker() != "cycle_collect"
+            or len(starts) >= 16 or any(t > now - 600 for t in state.get("recent_rt_429", []))):
+        return False
+    recent = state.get("usage", {}).get("recent", [])
+    last = recent[-1] if recent else {}
+    if (last.get("started_at") != state.get("last") or last.get("worker") != "cycle_collect"
+            or last.get("api") != state.get("last_api") or last.get("outcome") != "ok"
+            or last.get("route") != "primary" or last.get("duration_ms", 10000) > 1800):
+        return False
+    return all(row.get("outcome") == "ok" for row in recent
+               if row.get("started_at", 0) > now - 180)
+
+
+def _gate_state(state, api, min_interval, now, starts, *, bulk=False):
+    host_until = state.get("primary_until", 0)
+    key = "primary:"+api
     api_until = state.get('apis', {}).get(key, 0)
-    reason = (state.get("primary_code" if primary else "host_code") if host_until >= api_until
+    reason = (state.get("primary_code") if host_until >= api_until
               else state.get('api_codes', {}).get(key))
     deadline = max(host_until, api_until)
     limit = min(HOST_LIMIT, read_policy()["limit_60s"])
@@ -137,20 +159,19 @@ def _gate_state(state, api, min_interval, now, starts, *, primary=False, bulk=Fa
     gap = 5 if consecutive_quotes and min_interval <= 5 else 6
     if consecutive_quotes:
         gap = max(gap, _realtime_spacing(state, now))
-    if primary and bulk and api == state.get("last_api") == "stk_mins" and state.get("last_route") == "primary":
+    if bulk and min_interval == 3 and _healthy_archive_pair(state, api, now, starts):
+        gap = 3
+    if bulk and api == state.get("last_api") == "stk_mins" and state.get("last_route") == "primary":
         gap = 3
     return max(0, deadline-now), max(0, gap-(now-state.get('last', 0))), reason or 'rate_limited'
 
 
-def gate_state(api, min_interval=6):
+def gate_state(api, min_interval=6, *, bulk=False):
     try:
         state = _read()
         now = time.time()
         starts = _window(state, now)[0]
-        legacy = _gate_state(state, api, min_interval, now, starts)
-        if primary_token() and api != "rt_sw_k":
-            return min(legacy,_gate_state(state,api,min_interval,now,starts,primary=True))
-        return legacy
+        return _gate_state(state, api, min_interval, now, starts, bulk=bulk)
     except (OSError, ValueError, TypeError):
         return 60, 0, "gate_unavailable"
 
@@ -175,7 +196,9 @@ def _worker():
     return name if name in {"cloud_news", "training_news", "relay_quotes", "market_daily", "market_reference",
                             "minute_recovery", "cloud_research", "cloud_models", "service_rollout",
                             "probe_stock_api", "sector_directory", "asset_research", "stock_minute_recovery",
-                            "market_gap_recovery", "company_announcements", "run"} else "other"
+                            "market_gap_recovery", "market_fundamentals_history", "company_announcements",
+                            "fund_valuation_sources", "research_report_library", "etf_share_moves",
+                            "fund_history", "otc_funds", "cycle_collect", "equity_board", "etf_liquidity", "run"} else "other"
 
 
 def _add_event(state, api, stamp, outcome, size, route=None):
@@ -194,8 +217,10 @@ def _add_event(state, api, stamp, outcome, size, route=None):
     return seq
 
 
-def reserve_request(api, min_interval, remaining, *, primary=False, bulk=False):
+def reserve_request(api, min_interval, remaining, *, primary=True, bulk=False):
     """Check cooldown, host cap and gap, and reserve the actual start under one lock."""
+    if not primary:
+        raise ValueError("secondary route disabled")
     if _gate_path() is None:
         return 0, 0, "budget_exhausted" if remaining <= 0 else None, None
     with _edit_gate() as state:
@@ -205,7 +230,7 @@ def reserve_request(api, min_interval, remaining, *, primary=False, bulk=False):
         if legacy:
             _add_event(state, state.get("last_api"), state["last"], "legacy_unobserved", len(starts))
             state["last_accounted"] = state["last"]
-        cooldown, gap, reason = _gate_state(state, api, min_interval, now, starts,primary=primary,bulk=bulk)
+        cooldown, gap, reason = _gate_state(state, api, min_interval, now, starts, bulk=bulk)
         adaptive = (api in REALTIME_BATCHES and state.get("last_api") in REALTIME_BATCHES
                     and _realtime_spacing(state, now) > 6)
         # An early quote can yield its network lock to news and background work.
@@ -226,7 +251,7 @@ def reserve_request(api, min_interval, remaining, *, primary=False, bulk=False):
         if gap:
             return 0, gap, None, None
         starts.append(now)
-        route = "primary" if primary else "backup"
+        route = "primary"
         state.update(last=now, last_api=api, last_accounted=now,last_route=route)
         return 0, 0, None, _add_event(state, api, now, "in_flight", len(starts),route)
 
@@ -238,7 +263,7 @@ def sent(api=None):
         state['last_api'] = api
 
 
-def finish_request(api, event, outcome, duration_ms, http_status=None, transport=None):
+def finish_request(api, event, outcome, duration_ms, http_status=None, transport=None, *, row_count=None):
     if event is None:
         return
     with _edit_gate() as state:
@@ -257,6 +282,8 @@ def finish_request(api, event, outcome, duration_ms, http_status=None, transport
                 row["http_status"] = http_status
             if transport:
                 row["transport"] = transport
+            if type(row_count) is int and row_count >= 0:
+                row["row_count"] = row_count
 
 
 def request_usage():
@@ -272,17 +299,18 @@ def request_usage():
             "apis": data.get("apis", {}), "recent": data.get("recent", [])}
 
 
-def failed(api, seconds=60, host=False, *, code='rate_limited', primary=False):
+def failed(api, seconds=60, host=False, *, code='rate_limited', primary=True):
     until = time.time() + max(60, seconds)
-    if primary:
-        api = "primary:"+api
+    if not primary:
+        raise ValueError("secondary route disabled")
+    api = "primary:"+api
     with _edit_gate() as state:
         deadlines = state.setdefault('apis', {})
         if until >= deadlines.get(api, 0):
             deadlines[api] = until
             state.setdefault('api_codes', {})[api] = code
         if host:
-            key = "primary_until" if primary else "host_until"
+            key = "primary_until"
             if until >= state.get(key,0):
                 state[key] = until
-                state["primary_code" if primary else "host_code"] = code
+                state["primary_code"] = code

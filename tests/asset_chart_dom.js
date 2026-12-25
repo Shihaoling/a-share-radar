@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 class Element {
   constructor(tag) {
-    this.tag=tag; this.children=[]; this.attrs={}; this.events={}; this.textContent='';
+    this.tag=tag; this.isConnected=true; this.children=[]; this.attrs={}; this.events={}; this.textContent='';
     this.className=''; this.clientWidth=360;
   }
   append(...children) {this.children.push(...children);}
@@ -27,7 +27,8 @@ class Observer {
 }
 let chartNow=Date.parse('2026-11-20T16:00:00+08:00');
 class ChartDate extends Date { static now(){return chartNow;} }
-const scope=vm.createContext({document:doc,window:{},ResizeObserver:Observer,Date:ChartDate,
+const frames=[];
+const scope=vm.createContext({requestAnimationFrame:fn=>frames.push(fn),document:doc,window:{},ResizeObserver:Observer,Date:ChartDate,
   fetch:()=>{throw Error('A chart must not contact another data source');}});
 vm.runInContext(fs.readFileSync('web/asset/chart.js','utf8'),scope);
 const {mount}=scope.window.AssetChart;
@@ -60,13 +61,20 @@ mount(host,packet,key);
 assert.equal(one(host,'ac-main-plot'),slider);
 assert.equal(main.attrs['aria-valuemax'],'7');
 assert.match(words(host),/开 101（\+1%）/);assert.match(words(host),/高 106/);assert.match(words(host),/低 99/);
+assert.equal(nodes(main,'ac-area').length,1);
 assert.equal(nodes(main,'ac-range-mark').length,1);
 assert.equal(nodes(main,'ac-open-mark').length,1);
 let lines=nodes(main,'ac-line').filter(n=>classes(n).includes('ac-price'));
-assert.equal(lines.length,1);assert.equal((lines[0].attrs.d.match(/M/g)||[]).length,2);
+assert.equal(lines.length,1);assert.equal((lines[0].attrs.d.match(/M/g)||[]).length,1);
 assert.equal(nodes(main,'ac-dot').length,0);
 assert.match(main.attrs['aria-valuetext'],/13:02:00，106 元，涨跌幅 \+6\.00%/);
 assert.equal(one(host,'ac-change').attrs['data-direction'],'up');
+main.fire('keydown',{key:'ArrowLeft'});
+assert.match(main.attrs['aria-valuetext'],/13:01:00.*相对沪深300 未采集到数据/);
+assert.ok(classes(one(host,'ac-study-value')).includes('ac-missing'));
+main.fire('keydown',{key:'ArrowLeft'});
+assert.match(main.attrs['aria-valuetext'],/13:00:00.*相对沪深300 2.4 个百分点/);
+assert.ok(!classes(one(host,'ac-study-value')).includes('ac-missing'));
 assert.equal(main.fire('keydown',{key:'Home'}).defaultPrevented,true);
 assert.match(main.attrs['aria-valuetext'],/09:30:00，101 元.*相对沪深300 -1 个百分点/);
 main.fire('keydown',{key:'ArrowRight'});
@@ -81,6 +89,7 @@ assert.equal(nodes(host,'ac-arrow')[1].disabled,true);
 choices[1].fire('click');
 assert.equal(choices[1].attrs['aria-pressed'],'true');
 assert.equal(main.attrs['aria-valuemax'],'4');
+assert.equal(nodes(main,'ac-area').length,0);
 assert.equal(nodes(main,'ac-drawdown').length,1);assert.equal(nodes(main,'ac-peak').length,2);
 assert.match(words(host),/最大回撤 15.79% · 11-12 至 11-13/);
 lines=nodes(main,'ac-line').filter(n=>classes(n).includes('ac-average'));
@@ -97,7 +106,13 @@ assert.ok(nodes(sub,'ac-line').some(n=>classes(n).includes('ac-factor')));
 assert.ok(!nodes(main,'ac-line').some(n=>classes(n).includes('ac-factor')));
 mount(host,packet,key);assert.equal(one(host,'ac-select'),select);assert.equal(select.value,'beta60');
 assert.equal(choices[1].attrs['aria-pressed'],'true');assert.match(main.attrs['aria-valuetext'],/2026-11-09/);
+const oldSvg=one(main,'ac-svg');
+main.clientWidth=510; resize.callback();
 main.clientWidth=680; resize.callback();
+assert.equal(one(main,'ac-svg'),oldSvg);
+assert.equal(frames.length,1);
+frames.shift()();
+resize.callback();assert.equal(frames.length,0);
 assert.match(one(main,'ac-svg').attrs.viewBox,/0 0 680 /);assert.equal(one(host,'ac-select').value,'beta60');
 choices[0].fire('click');assert.match(main.attrs['aria-valuetext'],/13:02:00/);
 
@@ -110,16 +125,16 @@ const hotPlot=one(heatHost,'ac-main-plot');
 assert.match(words(heatHost),/热榜涨跌幅/);assert.match(words(heatHost),/零线/);
 assert.equal(nodes(hotPlot,'ac-range-mark').length,0);
 assert.equal(nodes(hotPlot,'ac-baseline').length,1);
-assert.equal(nodes(hotPlot,'ac-dot').length,4);
+assert.equal(nodes(hotPlot,'ac-dot').length,0);
 assert.equal(nodes(hotPlot,'ac-gap-line').length,0); // Ranked observations retain their own cadence.
-assert.equal(hotPlot.attrs['aria-valuemax'],'8');
-assert.match(words(hotPlot),/08:45.*12:00.*16:00/);
+assert.equal(hotPlot.attrs['aria-valuemax'],'5');
+assert.match(words(hotPlot),/09:30.*11:30 \/ 13:00.*15:00/);
+assert.doesNotMatch(words(hotPlot),/08:45|12:00|16:00|午休/);
+assert.equal(nodes(hotPlot,'ac-recess').length,0);
 assert.equal((nodes(hotPlot,'ac-line')[0].attrs.d.match(/M/g)||[]).length,1);
-const hotStart=8*60+45+57/60;
-hotPlot.fire('pointermove',{pointerType:'mouse',clientX:8+(10*60+30-hotStart)/(16*60-hotStart)*300});
+hotPlot.fire('pointermove',{pointerType:'mouse',clientX:8+60/240*300});
 assert.equal(hotPlot.attrs['aria-valuetext'],'10:30，未采集到数据');
-hotPlot.fire('keydown',{key:'Home'});assert.match(hotPlot.attrs['aria-valuetext'],/08:45:57.*-1.3%/);
-hotPlot.fire('keydown',{key:'ArrowRight'});assert.match(hotPlot.attrs['aria-valuetext'],/-2%/);
+hotPlot.fire('keydown',{key:'Home'});assert.match(hotPlot.attrs['aria-valuetext'],/09:30:00.*-2%/);
 hotPlot.fire('keydown',{key:'ArrowRight'});assert.match(hotPlot.attrs['aria-valuetext'],/10:00:00，0%/);
 
 const members={trade_date:'2026-11-19',points:[[at('09:30'),-2],[at('09:31'),-1],[at('09:41'),-1.5],
@@ -134,8 +149,8 @@ assert.deepEqual(modes.map(el=>el.textContent),['成分股分时','热榜分时'
 assert.equal(modes[0].attrs['aria-pressed'],'true');
 assert.equal(hotPlot.attrs['aria-valuemax'],'7');
 assert.match(hotPlot.attrs['aria-valuetext'],/13:01:00，0.25%/);
-assert.match(words(hotPlot),/09:30.*午休.*15:00/);
-assert.equal((nodes(hotPlot,'ac-line')[0].attrs.d.match(/M/g)||[]).length,2);
+assert.match(words(hotPlot),/09:30.*11:30 \/ 13:00.*15:00/);
+assert.equal((nodes(hotPlot,'ac-line')[0].attrs.d.match(/M/g)||[]).length,1);
 assert.equal(nodes(hotPlot,'ac-dot').length,0);
 assert.equal(nodes(hotPlot,'ac-gap-line').length,0);
 assert.match(words(one(heatHost,'ac-legend')),/成分股等权涨跌幅.*零线/);
@@ -143,12 +158,16 @@ modes[1].fire('click');
 assert.match(hotPlot.attrs['aria-valuetext'],/10:00:00，0%/);
 mount(heatHost,ranks,sector);
 assert.equal(modes[1].attrs['aria-pressed'],'true');
-assert.equal(hotPlot.attrs['aria-valuemax'],'8');
+assert.equal(hotPlot.attrs['aria-valuemax'],'5');
 
 const singleton={daily:{rows:[{day:'2026-11-19',close:7.5,raw_close:7.5}]}};
 const lastObserver=resize;
+hotPlot.clientWidth=900;
+resize.callback();assert.equal(frames.length,1);
+const lateSvg=one(hotPlot,'ac-svg');
 mount(heatHost,singleton,{key:'index/000300.SH'});
 assert.equal(lastObserver.disconnected,true);
+frames.shift()();assert.equal(one(hotPlot,'ac-svg'),lateSvg);
 const singlePlot=one(heatHost,'ac-main-plot');
 assert.match(words(heatHost),/仅有一个有效采样点/);
 assert.equal(nodes(singlePlot,'ac-dot').length,1);assert.equal(nodes(singlePlot,'ac-line').length,0);
@@ -186,10 +205,10 @@ mount(boundaryHost,{intraday:{day:'2026-11-19',measure:'price',points:edgePoints
 const boundaryPlot=one(boundaryHost,'ac-main-plot');
 assert.equal(boundaryPlot.attrs['aria-valuemax'],'6');
 assert.equal(nodes(boundaryPlot,'ac-gap-line').length,0);
-assert.equal((one(boundaryPlot,'ac-line').attrs.d.match(/M/g)||[]).length,2); // Solid within sessions, split at lunch.
+assert.equal((one(boundaryPlot,'ac-line').attrs.d.match(/M/g)||[]).length,1); // Adjacent quotes meet at one x position.
 assert.match(words(boundaryHost),/实线跨越数据缺口/);
 assert.match(boundaryPlot.attrs['aria-valuetext'],/15:00:03，108 点/);
-const hoverAt=(offset)=>boundaryPlot.fire('pointermove',{pointerType:'mouse',clientX:8+offset/252*(360-52-8)});
+const hoverAt=(offset)=>boundaryPlot.fire('pointermove',{pointerType:'mouse',clientX:8+offset/240*(360-52-8)});
 hoverAt(1.5);
 assert.equal(one(boundaryHost,'ac-missing').textContent,'未采集到数据');
 assert.equal(boundaryPlot.attrs['aria-valuetext'],'09:31，未采集到数据');
@@ -200,21 +219,52 @@ assert.match(boundaryPlot.attrs['aria-valuetext'],/15:00:03，108 点/);
 hoverAt(2.5);
 assert.match(boundaryPlot.attrs['aria-valuetext'],/09:32:01，102 点/);
 assert.equal(one(boundaryPlot,'ac-focus').attrs.visibility,'visible');
-hoverAt(126);
-assert.equal(nodes(boundaryHost,'ac-missing').length,0); // Lunch stays blank.
+hoverAt(119.9);
+assert.match(boundaryPlot.attrs['aria-valuetext'],/11:30:03，105 点/);
+hoverAt(120.1);
+assert.match(boundaryPlot.attrs['aria-valuetext'],/13:00:02，106 点/);
+assert.equal(nodes(boundaryPlot,'ac-recess').length,0);
 chartNow=Date.parse('2026-11-19T13:02:22+08:00');
-hoverAt(135.5);
+hoverAt(123.5);
 assert.equal(nodes(boundaryHost,'ac-missing').length,0); // Future minute.
-hoverAt(134.5);
+hoverAt(122.5);
 assert.equal(nodes(boundaryHost,'ac-missing').length,0); // Incomplete current minute.
 chartNow=Date.parse('2026-11-20T16:00:00+08:00');
-hoverAt(250.5);
+hoverAt(239.9);
+assert.match(boundaryPlot.attrs['aria-valuetext'],/15:00:03，108 点/);
+hoverAt(238.5);
 assert.equal(boundaryPlot.attrs['aria-valuetext'],'14:58，未采集到数据');
 boundaryPlot.fire('keydown',{key:'Home'});
 assert.match(boundaryPlot.attrs['aria-valuetext'],/09:30:59/);
 for(const actual of ['09:32:01','11:30:03','13:00:02','13:01:59','15:00:03']){
   boundaryPlot.fire('keydown',{key:'ArrowRight'});
   assert.ok(boundaryPlot.attrs['aria-valuetext'].includes(actual));
+}
+const hkHost=new Element('div');
+const hk=[['09:30:00',98],['11:59:05',99],['12:00:02',100],['12:30:01',700],
+  ['13:00:02',101],['13:01:00',102],['16:00:00',103]].map(([t,p])=>[mark(t),p]);
+mount(hkHost,{intraday:{day:'2026-11-19',measure:'price',points:hk}}, {key:'stock/00700.HK'});
+const hkPlot=one(hkHost,'ac-main-plot');
+assert.equal(hkPlot.attrs['aria-valuemax'],'6');
+assert.match(words(hkPlot),/12:00 \/ 13:00.*16:00/);
+for (const [offset,stamp] of [[149.9,'12:00:02'],[150.1,'13:00:02'],[329.9,'16:00:00']]){
+  hkPlot.fire('pointermove',{pointerType:'mouse',clientX:8+offset/330*300});
+  assert.ok(hkPlot.attrs['aria-valuetext'].startsWith(stamp));
+}
+// Preserve real HK closing-auction prints on regular and half days.
+// No empty auction waiting interval and no synthetic 16:10 bar.
+for(const [windows,pre,print,extra,expected] of [
+  [[['09:30','12:00'],['13:00','16:10']],'16:00:00','16:08:10','16:12:00','16:08'],
+  [[['09:30','12:10']],'12:00:00','12:09:24','14:30:00','12:09']]){
+  const host=new Element('div'), points=[[mark('09:30:00'),344],[mark(pre),349.8],[mark(print),349.4],[mark(extra),490]];
+  mount(host,{intraday:{day:'2026-11-19',measure:'price',windows,points}}, {key:'stock/00700.HK'});
+  const plot=one(host,'ac-main-plot');
+  assert.equal(plot.attrs['aria-valuemax'],'3');
+  assert.ok(words(plot).includes(expected));
+  if(windows.length===1)assert.doesNotMatch(words(plot),/13:00|16:00/);
+  plot.fire('pointermove',{pointerType:'mouse',clientX:307.98});
+  assert.ok(plot.attrs['aria-valuetext'].startsWith(print),plot.attrs['aria-valuetext']);
+  assert.match(one(host,'ac-current').textContent,/349.4/);
 }
 const dailyHost=new Element('div');
 const dailyRows=[{day:'2026-11-12',close:null},{day:'2026-11-13',close:100},{day:'2026-11-16',close:101},
@@ -233,3 +283,16 @@ mount(dailyHost,{daily:{basis:'reference_linked',rows:dailyRows}},{key:'stock/60
 assert.equal(nodes(dailyHost,'ac-gap-line').length,0);
 assert.equal(nodes(heatHost,'ac-gap-line').length,0); // Reused here for the real-price singleton.
 console.log('Asset chart DOM checks passed');
+
+{
+  const early=new Element('div');
+  const sample={intraday:{...iData,relative:[[at('09:31'),1]]}};
+  mount(early,sample,key);
+  const plot=one(early,'ac-main-plot');
+  plot.fire('keydown',{key:'Home'});
+  assert.match(plot.attrs['aria-valuetext'],/09:30:00.*相对沪深300 未采集到数据/);
+  plot.fire('keydown',{key:'ArrowRight'});
+  assert.match(plot.attrs['aria-valuetext'],/09:31:00.*相对沪深300 1 个百分点/);
+  mount(early,sample,{key:'index/000300.SH'});
+  assert.doesNotMatch(one(early,'ac-main-plot').attrs['aria-valuetext'],/沪深300/);
+}

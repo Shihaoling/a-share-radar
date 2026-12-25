@@ -1,0 +1,111 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const js=fs.readFileSync('web/market-directory.js','utf8');
+const ctx={window:{}};
+vm.runInNewContext(fs.readFileSync('web/funds/names.js','utf8'),ctx);
+vm.runInNewContext(js.replace('window.GuanlanDirectory={bind,','window.GuanlanDirectory={item,results,href,previewFor,bind,'),ctx);
+const {item,results,href,previewFor}=ctx.window.GuanlanDirectory;
+const list=[
+ item('listed',['510500.SH','中证500ETF','中证500']),
+ item('otc',['006327.OF','易方达中证海外中国互联网50ETF联接(QDII)-A-CNY']),
+ item('listed',['513050.SH','中概互联ETF','中国互联网50']),
+ item('listed',['159593.SZ','平安中证A50ETF','中证A50']),
+ item('index',['HKTECH','恒生科技指数']),
+ item('HK',['00700.HK','腾讯控股','HKD','1999-12-01','',100,'TXKG']),
+ item('CN',['600519.SH','XD贵州茅台','CNY','','白酒',null,'GZMT']),
+ item('sector',['700051R.TI','同花顺金仓30全收益','同花顺板块'])
+];
+const find=(t,f='全部')=>results(list,t,f).rows;
+assert.equal(find('中证 ５０')[0].code,'159593.SZ');
+assert.equal(find('中证500')[0].code,'510500.SH');
+assert.equal(find('中概互联网').length,2);
+assert.equal(find('中概互联网','指数').length,0);
+assert.equal(href(find('中概互联网联接')[0]),'/?code=006327.OF#funds-otc');
+assert.equal(href(find('中概互联','基金').find(r=>r.kind==='listed')),'/?code=513050.SH#funds');
+assert.equal(href(find('恒科')[0]),'/?index=HKTECH#overview');
+assert.equal(href(find('700051R')[0]),'/sector/?code=700051R.TI');
+for(const q of ['700','HK700','hk00700','700.hk','00700HK','txkg','腾讯','tencent']){
+ assert.equal(href(find(q)[0]),'/asset/?type=stock&code=00700.HK',q);
+}
+for(const q of ['贵州茅台','gzmt','SH600519','600519.SH'])assert.equal(find(q)[0].code,'600519.SH');
+
+// A tiny preview can only answer an unsorted, unfiltered first-page request.
+const initial={sort:'amount',direction:-1,query:'',page:0};
+const pack={day:'2026-12-21',market:'HK',as_of:'2026-12-21T10:19:00+08:00',
+  views:{HK:{rows:[['00700.HK','腾讯控股']],total:1,counts:[1,0,0,0]}}};
+assert.equal(previewFor(pack,'HK','HK',pack.day,initial).total,1);
+assert.equal(previewFor(pack,'HK','HK','2026-12-22',initial),null);
+assert.equal(previewFor(pack,'CN','CN',pack.day,initial),null);
+for(const input of [{page:1},{query:'阿里'},{sort:'change_pct'},{direction:1}]){
+  assert.equal(previewFor(pack,'HK','HK',pack.day,{...initial,...input}),null);
+}
+pack.views.HK.counts[1]=1;
+assert.equal(previewFor(pack,'HK','HK',pack.day,initial),null);
+
+list.push(item('index',['HSI','恒生指数']),item('listed',['513180.SH','华夏恒生科技ETF(QDII)','恒生科技']),
+ item('otc',['006328.OF','易方达中证海外中国互联网50ETF联接(QDII)-C-CNY']),
+ item('otc',['006329.OF','易方达中证海外中国互联网50ETF联接(QDII)-A-USD']),
+ item('listed',['159792.SZ','富国中证港股通互联网ETF','中证港股通互联网']));
+assert.equal(find('恒生')[0].code,'HSI');
+assert.equal(find('港股互联网ETF')[0].code,'159792.SZ');
+assert.equal(find('恒科ETF')[0].code,'513180.SH');
+assert.equal(find('中概互联网美元A')[0].code,'006329.OF');
+assert.equal(find('中概互联网人民币A')[0].code,'006327.OF');
+assert.equal(find('中概互联网联接C').length,1);
+assert.equal(find('中概互联网联接C')[0].code,'006328.OF');
+
+const temporary=item('HK',['01150.HK','米兰站','HKD','2011-05-23','',2000,'MLZ','02988.HK']);
+for(const q of ['米兰站','2988','HK2988','02988.HK','1150','01150.HK']){
+  assert.equal(href(results([temporary],q,'全部').rows[0]),'/asset/?type=stock&code=01150.HK',q);
+}
+
+// Reading the index route must not expand thousands of fund aliases, nor
+// mistake funds tracking the same benchmark for an index.
+async function verifyIndexRoute(){
+  const stocks={schema:1,HK:[],CN:[]};
+  const directory={schema:1,index:[['399986.SZ','中证银行'],['HKTECH','恒生科技指数'],['000300.SH','沪深300']],
+    listed:[['513180.SH','华夏恒生科技ETF','恒生科技']],otc:[['006327.OF','中概互联网联接']],sector:[]};
+  const requested=[];
+  let fundTerms=0;
+  ctx.AbortSignal={timeout:()=>null};
+  const terms=ctx.window.GuanlanFundNames;
+  ctx.window.GuanlanFundNames=(...values)=>{fundTerms++;return terms(...values);};
+  ctx.fetch=async url=>{
+    requested.push(url);
+    return {ok:true,json:async()=>url.endsWith('/search.json')?directory:stocks};
+  };
+  const {indices,lookup}=ctx.window.GuanlanDirectory;
+  const match=await indices();
+  assert.equal(match('').length,3);
+  assert.equal(match('中证银行指数')[0].code,'399986.SZ');
+  assert.equal(match('恒科指数')[0].code,'HKTECH');
+  assert.equal(match('沪深三百指数')[0].code,'000300.SH');
+  assert.equal(match('恒生科技').length,1);
+  assert.equal(match('ETF').length,0);
+  assert.equal(match('006327.OF').length,0);
+  assert.equal((await indices())('399986')[0].name,'中证银行');
+  assert.equal(fundTerms,0);
+  assert.deepEqual(requested,['/data/equities/search.json']);
+  const both=await lookup('恒生科技');
+  assert.ok(both.rows.some(row=>row.kind==='index'));
+  assert.ok(both.rows.some(row=>row.kind==='listed'));
+  assert.equal(fundTerms,2);
+  await lookup('恒科');
+  assert.equal(fundTerms,2);
+  await indices(true);
+  assert.equal(requested.filter(name=>name.endsWith('search.json')).length,2);
+  assert.equal(fundTerms,2);
+}
+verifyIndexRoute().catch(error=>{console.error(error);process.exitCode=1;});
+
+// The assistant and a manual refresh can run between evaluation of the index
+// script and arrival of its stylesheet/directory. The shell owns the fallback.
+{
+  const win={addEventListener(){}};
+  vm.runInNewContext(fs.readFileSync('web/index-room.js','utf8'), {
+    window:win,mainlandIndexOrder:['sh000001'],globalIndexOrder:['HSI','HKTECH','HKAH','DJI','SPX','IXIC']
+  });
+  assert.equal(win.GuanlanIndices.ready,false);
+  assert.equal(win.GuanlanIndices.context(),null);
+  assert.doesNotThrow(()=>win.GuanlanIndices.refresh());
+}

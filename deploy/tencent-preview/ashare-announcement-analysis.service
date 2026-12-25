@@ -4,6 +4,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+ExecCondition=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/schedule_control.py check %n
 User=ubuntu
 Group=ubuntu
 UMask=0077

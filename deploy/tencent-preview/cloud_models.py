@@ -1,5 +1,6 @@
 """Archive observed five-minute and post-close factor checkpoints."""
 
+from contextlib import closing
 from datetime import time
 import json
 import sqlite3
@@ -35,7 +36,7 @@ def main():
     folder = STATE / "model"
     folder.mkdir(parents=True, exist_ok=True)
     revision, news = latest_news_factors(now)
-    with sqlite3.connect(folder / "inputs.sqlite3", timeout=15) as db:
+    with closing(sqlite3.connect(folder / "inputs.sqlite3", timeout=15)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS factors (slot TEXT PRIMARY KEY,payload TEXT NOT NULL)")
         if phase in {"morning", "afternoon", "closing_auction"}:
             if now.minute % 5:
@@ -44,7 +45,7 @@ def main():
             if not observations.exists():
                 return
             slot = now.isoformat()[:16]
-            with sqlite3.connect(f"file:{observations}?mode=ro", uri=True, timeout=10) as quotes:
+            with closing(sqlite3.connect(f"file:{observations}?mode=ro", uri=True, timeout=10)) as quotes:
                 rows = quotes.execute("SELECT id,source_stamp,price,change_pct FROM samples WHERE minute=?", (slot,)).fetchall()
             db.execute("INSERT OR IGNORE INTO factors VALUES (?,?)", (slot, json.dumps({
                 "observations": rows, "news_revision": revision, "news": news,

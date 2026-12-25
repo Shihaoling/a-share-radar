@@ -1,0 +1,18 @@
+[Unit]
+Description=Refresh reported ETF share balances after exchange publication
+
+[Timer]
+OnCalendar=Mon..Sat *-*-* 08:47:23 Asia/Shanghai
+# Friday's balances can arrive later on Saturday. Only retry an incomplete day.
+OnCalendar=Sat *-*-* 12:37:23 Asia/Shanghai
+OnCalendar=Sat *-*-* 17:37:23 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 09:17:23 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:48:23 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16:47:23 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 19:27:23 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 21:47:23 Asia/Shanghai
+AccuracySec=25s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -119,10 +119,14 @@ def _previous(day):
     return prev.isoformat() if prev else None
 
 
+# A next-session reference close can bridge a chart, but it must not suppress
+# fetching the official bar or be used as a completed observation in factors.
+DAILY_PROVIDERS = frozenset({"stock_api", "equity_cache", "daily", "sw_daily", "index_daily",
+                             "ths_daily", "sxdata", "sxdata_daily", "sxdata_index_daily_csi", "index_cni_gap"})
+
+
 def trusted_daily_source(source):
-    return isinstance(source, str) and (
-        source in {"stock_api","equity_cache","daily","sw_daily","index_daily","ths_daily","sxdata"}
-        or source.startswith("sxdata_"))
+    return isinstance(source, str) and source in DAILY_PROVIDERS
 
 
 def _bars(raw, sessions):
