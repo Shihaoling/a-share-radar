@@ -23,6 +23,7 @@ let resize;
 class Observer {
   constructor(callback){this.callback=callback;resize=this;}
   observe(host){this.host=host;}
+  measure(width,height=260){this.callback([{target:this.host,contentRect:{width,height}}]);}
   disconnect(){this.disconnected=true;}
 }
 let chartNow=Date.parse('2026-11-20T16:00:00+08:00');
@@ -107,12 +108,13 @@ assert.ok(!nodes(main,'ac-line').some(n=>classes(n).includes('ac-factor')));
 mount(host,packet,key);assert.equal(one(host,'ac-select'),select);assert.equal(select.value,'beta60');
 assert.equal(choices[1].attrs['aria-pressed'],'true');assert.match(main.attrs['aria-valuetext'],/2026-11-09/);
 const oldSvg=one(main,'ac-svg');
-main.clientWidth=510; resize.callback();
-main.clientWidth=680; resize.callback();
+resize.measure(0);assert.equal(frames.length,0);
+main.clientWidth=510; resize.measure(main.clientWidth);
+main.clientWidth=680; resize.measure(main.clientWidth);
 assert.equal(one(main,'ac-svg'),oldSvg);
 assert.equal(frames.length,1);
 frames.shift()();
-resize.callback();assert.equal(frames.length,0);
+resize.measure(main.clientWidth,390);assert.equal(frames.length,0);
 assert.match(one(main,'ac-svg').attrs.viewBox,/0 0 680 /);assert.equal(one(host,'ac-select').value,'beta60');
 choices[0].fire('click');assert.match(main.attrs['aria-valuetext'],/13:02:00/);
 
@@ -163,7 +165,7 @@ assert.equal(hotPlot.attrs['aria-valuemax'],'5');
 const singleton={daily:{rows:[{day:'2026-11-19',close:7.5,raw_close:7.5}]}};
 const lastObserver=resize;
 hotPlot.clientWidth=900;
-resize.callback();assert.equal(frames.length,1);
+resize.measure(hotPlot.clientWidth);assert.equal(frames.length,1);
 const lateSvg=one(hotPlot,'ac-svg');
 mount(heatHost,singleton,{key:'index/000300.SH'});
 assert.equal(lastObserver.disconnected,true);
