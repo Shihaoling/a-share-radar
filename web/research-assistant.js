@@ -226,6 +226,8 @@
   }
   function sourceHref(href) {
     if (sourceLinks.has(href)) return href.replace(/^\.\//, '/');
+    if (/^\/asset\/\?type=stock&code=(?:\d{6}\.(?:SH|SZ|BJ)|\d{5}\.HK)#ownership$/.test(href)) return href;
+    if (/^\/\?benchmark=[A-Za-z0-9][A-Za-z0-9_-]{0,15}(?:\.[A-Za-z0-9]{1,7}){0,2}#indices$/.test(href)) return href;
     const story=/^\/\?story=(?:channel|stock-api)-news-[a-f0-9]{24}&day=(\d{4}-\d{2}-\d{2})#news$/.exec(href);
     if(story){
       const day=Date.parse(story[1]);

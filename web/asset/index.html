@@ -17,19 +17,21 @@
   <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
   <script src="../market-theme.js?v=b03bb7359e263e35"></script>
   <link rel="stylesheet" href="../research-assistant.css?v=613ca296fc5f9a86">
-  <script defer src="../research-assistant.js?v=f34c7792556ea990" data-assistant-page="asset"></script>
+  <script defer src="../research-assistant.js?v=6f5f3ee3a686de5a" data-assistant-page="asset"></script>
 <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202"><script defer src="/list-scroll.js?v=799e3db1793e62db"></script>
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
   <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
   <link rel="stylesheet" href="/reading-room.css?v=ba6382656b0f9e8b">
+  <link rel="stylesheet" href="./ownership.css?v=0c6d5d0d82dcaa01">
+  <script defer src="./ownership.js?v=6cfdc8d4e47ce232"></script>
 </head>
 <body>
   <a class="skip" href="#research">跳到研究指标</a>
   <header class="masthead"><div><a href="/#overview" data-go-back aria-label="返回上一页">返回</a><a href="../#overview">观澜</a><span>研究详情</span><nav class="study-nav" aria-label="行情目录"><a href="/#indices">指数</a><a href="/#stocks">股票</a><a href="/#funds">基金</a></nav></div></header>
   <main id="asset-detail">
     <section class="profile" aria-labelledby="asset-title">
-      <div class="identity"><p id="asset-meta" class="meta"></p><h1 id="asset-title">研究详情</h1><a class="member-jump" id="asset-funds" href="#" hidden>查看相关基金 →</a></div>
+      <div class="identity"><p id="asset-meta" class="meta"></p><h1 id="asset-title">研究详情</h1><a class="member-jump" id="asset-funds" href="#" hidden>查看相关基金 →</a><a class="member-jump" id="ownership-link" href="#ownership" hidden></a></div>
       <div class="quote-strip" id="asset-quote" hidden>
         <div><span id="asset-price-label">价格</span><strong id="asset-price">—</strong><small id="asset-price-time"></small></div>
         <div><span>涨跌幅</span><strong id="asset-change">—</strong><small id="asset-change-time"></small></div>
@@ -38,6 +40,7 @@
     </section>
     <section id="asset-chart" aria-label="行情与指标走势" hidden></section>
     <section id="val-profile" aria-label="估值与成交"></section>
+    <section id="ownership" aria-label="持仓与资金动向" hidden></section>
     <section class="research" id="research" aria-labelledby="research-title">
       <header><div class="research-heading"><h2 id="research-title">研究指标</h2><p class="research-status" id="research-status" role="status">正在读取…</p></div><p id="research-date"></p></header>
       <div id="research-groups"></div>

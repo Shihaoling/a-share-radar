@@ -22,6 +22,7 @@
 
 | 工作 | systemd 单元 | 时刻 |
 | --- | --- | --- |
+| 个股大股东与指数基金 | `ashare-ownership.timer` | 每天 09:23、12:49、16:58、19:38、23:13，约在第 49 秒启动。晚间核对名册和港交所原表，周日晚补查变动历史 |
 | 境内行情与当日分时 | `ashare-preview-relay.service` | 盘中指数及交易所板块、个股各预留两次，每分钟最多四批，实际发起时间受共享预算和源端冷却影响 |
 | 即时资讯及 MiniMax | `ashare-preview-news@collect.timer`、`ashare-preview-news.path` | 盘中偶数分钟第 22 秒采集（每两分钟一次），其他时间每十分钟采集。收到新条目或补齐正文后唤醒分析。 |
 | 快讯补充频道 | `ashare-news-context.timer` | 每个十分钟区间的第 1、5、7 分钟第 22 秒各查一个频道。同花顺、华尔街见闻与新浪轮换，同一时段复用已取得的待选稿，按额度和压力合计收录上限为 4、6、8 或 12 条。高优先级行情任务可以占用时隙 |
@@ -102,6 +103,24 @@ journalctl -u ashare-minute-recovery.service --since today --no-pager
 - 两个估值服务按只读事务读取股票库。系统允许 SQLite 在同一目录维护 WAL 辅助文件，主数据库、采集锁和状态文件仍受只读保护。遇到暂时的锁冲突时，先短暂重试。
 - 历史任务按季度记录 collecting、building、deferred 和 published。只有最后一个状态表示本季曲线已发布。完成批次不重新下载。核验季度库的 reports、rows、pe_days、dv_days、last，并在公开基金详情中确认实际覆盖日期。最近两个报告期与历史任务复用同一把写锁。
 - 历史行情和披露分别按各自日期取用。新季度没有满足覆盖要求的组合时，该基金原有季度的披露仍有到期日，不能据当前持仓反推旧季度。
+
+### 个股与指数持仓动向
+
+个股研究页的“大股东动向”使用最近可核实的一期名册，按股数取前三名，同名股东向上期完整名册追溯。上期没有列示时不填零。并列第三按原表顺序保留三人。A 股优先使用主源 `top10_holders` 总股本口径，冲突或新上市时核对独立的股东排名和报告类型。港股按最近披露的主要股东权益列示，名册不足三人时按实际人数展示。控制关系可能重复披露，同一持有人不同普通股类别才合并，比例分母存疑时不合计。名义持股账户不追溯实际买卖人。
+
+近期变动按披露日期或可得的事件日期取近 120 天，交易时点与披露日期分列。核对主源 `stk_holdertrade`、[股东增减持](https://data.eastmoney.com/executive/gdzjc.html)、[上交所](https://www.sse.com.cn/regulation/supervision/change/)与[深交所](https://www.szse.cn/disclosure/supervision/change/index.html)人员变动表及公司公告。交易所人员表覆盖有限，只取能对应到前三名的本人买卖。相同股东、起止日、方向和数量去重，价格冲突不估算。增减持区间不摊入每日，期末股数差、更名及非交易过户不计为市场成交。港股从公开权益汇总回查[港交所申报表](https://di.hkex.com.hk/di/NSSelectCorp.aspx?src=MAIN&lang=ZH)，仅在核实实益拥有人、证券、方向、交易日、股数、港币和均价后计算港元金额。金额均为股数乘披露均价，未计费用。没有披露时不能推断未发生交易。
+
+指数入口只统计跟踪该基准的境内 ETF 与成分股基金持仓。使用相邻交易日的份额和当日单位净值，剔除折算或疑似折算，逐只估算后合计。图表最多展示最近 20 个可比观测日，同时列出净值覆盖及份额覆盖。境内基金公告给出的季报申赎另列。公募按报告期基金代码和成分股统计，社保、养老复用重要持仓的同口径组合配对。成分股样本取报告期当月的已验证权重清单，未取得清单时省略该项。
+
+采集独立于报价循环。安装 `ashare-ownership.service` 和同名计时器后重载 systemd，确认 Nginx 两个入口都包含公开路径规则，再启用计时器。服务使用既有主源凭据、共享限速与用量数据库。初次拉取及每月港股名册核对需要分页。夜间分批回查港交所原表，已核实的表单逐份保存。上游失败时保留已有数据及原日期，单项失败写入服务日志。排查时可运行以下命令。
+
+```sh
+systemctl list-timers ashare-ownership.timer
+journalctl -u ashare-ownership.service --since today --no-pager
+python3 -B -m unittest discover -s tests -p test_ownership.py
+```
+
+私有缓存位于状态目录的 `asset-research/ownership`。公开输出为 `quote-output/ownership/{catalog.json,stock/<代码>.json,index/<基准>.json}`，Nginx 仅提供相应的 `/data/ownership/` JSON 路径。使用服务同一 Python 环境运行 `ownership.py --cached` 可以离线重建。验证时用 `--private` 和 `--output` 指向隔离目录。研究助手只读取已发布卡片，简单问题直接返回股数变化图或 ETF 日序列，复合问题通过标的查询读取披露资料。
 
 ### 沪深分时资金
 

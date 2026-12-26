@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh shareholder notices and ETF balances after the staggered collection windows
+
+[Timer]
+OnCalendar=*-*-* 09:23:49 Asia/Shanghai
+OnCalendar=*-*-* 12:49:49 Asia/Shanghai
+OnCalendar=*-*-* 16:58:49 Asia/Shanghai
+OnCalendar=*-*-* 19:38:49 Asia/Shanghai
+OnCalendar=*-*-* 23:13:49 Asia/Shanghai
+AccuracySec=25s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

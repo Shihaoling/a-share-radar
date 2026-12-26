@@ -11,6 +11,7 @@
     valuation:[['pe_ttm','滚动市盈率'],['pe','市盈率'],['pb','市净率'],['yield','股息率']]
   };
   const room={ready:false,start,paint,refresh,context};
+  let explorer;
   const controls=new Map(), tiles=new Map(), sections=new Map(), payload=new Map();
   const crumb=()=>window.dispatchEvent(new CustomEvent('guanlan:context-change'));
   const favorites=window.GuanlanFavorites;
@@ -158,7 +159,8 @@
       body.append(h('tr',{'data-code':code},
         h('th',{scope:'row'},h('a',{href:link},name,h('small',{},code))),
         cells,h('td',{class:'ix-asof'},day?h('time',{dateTime:day},day):null),
-        h('td',{class:'ix-tools'},compare,favorites?.button('index',code,name,{compact:true}))));
+        h('td',{class:'ix-tools'},explorer?h('button',{type:'button',class:'ow-action','aria-label':name+'基金与机构动向',
+          onClick:()=>explorer.focus(code)},'资金'):null,compare,favorites?.button('index',code,name,{compact:true}))));
     }
     table.append(body);
     grid.replaceChildren(...(rows.length?[table]:[]));
@@ -217,12 +219,20 @@
     board=h('div',{class:'ix-groups'},Object.entries(groups).map(createGroup));
     grid=h('div',{class:'ix-grid'});
     heading=h('h3');status=h('div',{class:'ix-status',role:'status'});help=h('small');
+    const funds=h('div',{class:'ix-ownership',hidden:true});
     host.replaceChildren(h('div',{class:'ix-head'},h('h2',{},'指数行情'),
       list([['','全部'],...Object.entries(names)]),h('label',{},icon('search',16),search)),board,
-      h('section',{class:'panel ix-library'},h('div',{class:'ix-controls'},heading,list([['activity','成交'],['valuation','估值']]),help),
+      funds,h('section',{class:'panel ix-library'},h('div',{class:'ix-controls'},heading,list([['activity','成交'],['valuation','估值']]),help),
         status,grid));
     room.ready=true;
     read(tab);directory(false);draw();paint(d);
+    // A slow disclosure request must never delay the quotes or index table.
+    if(typeof fundAsset==='function')Promise.all([fundAsset('/asset/ownership.js?v=6cfdc8d4e47ce232'),
+      fundAsset('/asset/ownership.css?v=0c6d5d0d82dcaa01',true)]).then(()=>{
+        explorer=window.GuanlanOwnership.explorer(funds);
+        funds.hidden=false;
+        draw();
+      }).catch(()=>{funds.hidden=true;});
   }
   window.GuanlanIndices=room;
 })();

@@ -52,7 +52,7 @@ TOOLS=[
           "by":_text("分组方式",("week","month","year")),"exclude_date":_text("剔除指定日期 YYYY-MM-DD"),
           "start":START,"end":END},["op","a"]),
     _tool("lookup","查站内公开资料。研报可按站内ID继续读原文，快讯、公告、政策分别查询。"
-          "instrument行情和指标，trend趋势，market指数与行业，compass宏观风向标，holdings国家队，"
+          "instrument行情、指标及个股前三大股东或指数关联基金披露，trend趋势，market指数与行业，compass宏观风向标，holdings国家队，"
           "metrics公式，macro经济日历，sentiment资讯情绪。多日计算用read_series。",{
           "skill":_text("资料类型",sorted(SKILLS)),
           "terms":{"type":"array","items":{"type":"string"},"description":"最多6个名称、证券代码、主题词或研报ID。查全市场可用空列表。"},
@@ -127,6 +127,33 @@ def lookup(store,context,question,ident,terms,day):
     skill=SKILLS[ident][1]
     if ident=="reports":
         return skill(store,terms,day,context,question)
+    if ident=="instrument" and not day:
+        from research_ownership import OWNER, TRACKER, compact as ownership_facts, target, reading
+        result = skill(store,terms,day,context)
+        if hasattr(store,"out") and (OWNER.search(normalized(question)) or TRACKER.search(normalized(question))):
+            items = result.facts.get("instruments",[])
+            if not items:
+                for term in (terms or [question])[:3]:
+                    hit=target(store,normalized(term),context or {})
+                    if hit and (p:=reading(store,*hit)) and not any(r["code"]==p["code"] for r in items):
+                        items.append({"type":p["kind"],"code":p["code"],"name":p["name"]})
+            matches = 0
+            for i,item in enumerate(items):
+                if entry:=ownership_facts(store,item["type"],item["code"]):
+                    # Place the requested records before the usually much larger valuation history.
+                    items[i]={"type":item["type"],"code":item["code"],"name":item.get("name"),
+                              "ownership":entry,**item}
+                    matches+=1
+            if matches:
+                result.count=max(result.count,matches)
+                result.label="研究详情与持仓披露"
+                if len(items)==1:
+                    item=items[0]
+                    result.href=("/asset/?type=stock&code="+item["code"]+"#ownership" if item["type"]=="stock"
+                                 else "/?benchmark="+item["code"]+"#indices")
+                    report=item["ownership"]
+                    result.latest=(report.get("daily") or [{}])[0].get("date") or report.get("period") or result.latest
+        return result
     if ident in {"valuations","metrics","instrument","macro","funds","otc_funds","trend"}:
         return skill(store,terms,day,context)
     return skill(store,terms,day)

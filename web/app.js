@@ -1126,7 +1126,7 @@ function indicesPage(d){
  if(window.GuanlanIndices?.ready)window.GuanlanIndices.paint(d);
  else if(!indexPanel.firstChild){
   indexPanel.append(h('div',{class:'panel section-loading',role:'status'},'正在打开指数行情',h('div',{class:'opening-track'})));
-  Promise.all([fundAsset('/index-room.js?v=e654582aababc980'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=a6fb3163dfc6da7c')])
+  Promise.all([fundAsset('/index-room.js?v=c616c678c7b103ea'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=a6fb3163dfc6da7c')])
    .then(()=>window.GuanlanIndices.start(indexPanel,data()))
    .catch(()=>indexPanel.replaceChildren(h('section',{class:'panel section-loading'},'指数目录暂时无法打开',
     button('重新加载',()=>{indexPanel.replaceChildren();indicesPage(data());}))));

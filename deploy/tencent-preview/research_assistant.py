@@ -1320,6 +1320,12 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
     if story and not story["ids"]:
         return finish("当前列表没有匹配的条目。请在所需快讯或公告旁点“问助手”再试。",[])
     store = snapshots(now)
+    if (not (summary or pinned_report or story or pair) and page!="admin"
+            and packet.get("suggested_skill") in (None,"instrument","holdings","market","funds")):
+        from research_ownership import answer as ownership_answer
+        if owner_reply := ownership_answer(store,packet["question"],context):
+            emit("step",label="核对"+owner_reply[3]+"、日期与统计范围")
+            return finish(owner_reply[0],owner_reply[1],view=owner_reply[2])
     if (not (summary or pinned_report or story or pair)
             and packet.get("suggested_skill") in (None,"market","compass","metrics")
             and not glossary_term(packet["question"])):
