@@ -322,7 +322,7 @@
     style.rel='stylesheet';
     style.href='/assistant-views.css?v=ae9c039c51c6b3a7';
     document.head.append(style);
-    viewLoad=import('/assistant-views.js?v=123e1b06598581a5').then(v=>views=v).catch(()=>{viewLoad=null;});
+    viewLoad=import('/assistant-views.js?v=0fbd04220c819662').then(v=>views=v).catch(()=>{viewLoad=null;});
   }
   function display(open) {
     if (expanded === open) return;

@@ -320,7 +320,7 @@ function prose(ctx,text){
 }
 
 export function enhance(ctx){
-  const {node,view,message,plain}=ctx;
+  const {node,view,message,plain,inline}=ctx;
   const container=document.createDocumentFragment();
   const charts=view?.charts;
   const plots=Array.isArray(charts)&&charts.length>0&&charts.length<=12&&charts.every(valid);

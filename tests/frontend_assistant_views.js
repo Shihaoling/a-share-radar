@@ -58,4 +58,7 @@ assert.equal(show([{...series,points:[['2024-01-04',8]]}]).descendants('av-plot'
 assert.equal(show([{...series,points:[['2024-01-04','9']]}]).descendants('av-card').length,0);
 assert.equal(render(undefined,'**成交**看活跃度。\n\n**估值**看相对价格。').message.descendants('av-point').length,2);
 assert.equal(render(undefined,'|对象|说明|\n|---|---|\n|银行|读数 [1]|').message.descendants('av-data-row').length,1);
-assert.equal(show([{name:'分档',metric:'净额',unit:'亿元',ref:1,amounts:[['主力',1],['中单',-1]]}]).descendants('av-bar-row').length,2);
+const flow=render({layout:'flow',charts:[{name:'分档',metric:'净额',unit:'亿元',ref:1,amounts:[['主力',1],['中单',-1]]}]},
+  '**主力净流入 1 亿元**\n较上一交易日增加 0.5 亿元。\n中单净流出 1 亿元。').message;
+assert.equal(flow.descendants('av-bar-row').length,2);
+assert.equal(flow.descendants('av-detail').length,1);
