@@ -342,8 +342,178 @@ function frieze(art,c,day){
     (quiet?'':glint(51,38,.38,metal)+glint(189,34,.48,metal)+dot(96,26,1.3,metal)+dot(149,46,1.5,metal))+middle;
 }
 
-// Use a static image for the common case. The small motion layer only exists
-// while a visitor plays the illustration, never during ordinary page scrolling.
+// One drawing per motif, shared by the little harbour, the page and the
+// album. The data URLs are rasterised at their displayed size, never redrawn
+// on a timer. The darker strokes are for the pale daytime sky.
+const motifs={
+  snow:['fall','落一场雪',(c,light)=>flake(0,0,1,light?'#4287b3':'#dbf6ff')+dot(0,0,2,'#fff')],
+  plum:['fall','赏梅花',(c,light)=>flower(0,0,1,light?'#c95471':'#ffafba','#ffe29b')],
+  petal:['fall','洒落花瓣',c=>p('#ef8499','M-8-7Q-5-12 0-7Q7-11 8-4Q7 6-4 10Q-11 0-8-7')+line(c.gilt,1,'M-4 9Q0 4 1-2')],
+  gold:['fall','落一场桂花雨',c=>flower(0,0,.9,'#eaa447',c.gilt)],
+  maple:['fall','吹落枫叶',c=>p('#ef8744','M0-11L2-5L6-7L5-2L11-4L8 1L10 3L2 6L0 11L-1 6L-10 4L-8 1L-11-3L-5-2L-7-8L-2-5Z')+line(c.gilt,1,'M0 8V-6M-5-2L0 3L5-1')],
+  leaf:['fall','拂过新绿',()=>p('#51b99a','M-9 8Q-11-6 10-10Q8 9-9 8')+line('#d0f494',1.4,'M-10 9L5-5')],
+  bamboo:['fall','飘过粽叶',()=>p('#31aa8a','M-11 10Q-8 1 11-10Q3 2-11 10M-9 10Q3-2 10 0Q6 4-9 10')+line('#ffde87',1,'M-5 5L-2 7')],
+  grain:['fall','吹过麦浪',c=>line('#d49030',1.3,'M-6 11L4-6')+p('#e9ac42','M-4 6Q-10 1-6-5Q-2-1-4 6M-3 6Q0-1 7 0Q4 5-3 6M0-1Q-5-4-2-10Q3-6 0-1M1-1Q5-7 10-6Q7-2 1-1')+p(c.gilt,'M2-4Q3-10 8-11Q7-6 2-4')],
+  lamp:['rise','放飞花灯',()=>p('#ed6442','M-8-8Q0-12 8-8L5 6H-5Z')+p('#ffc878','M-4-9H4L2 5H-2Z')+line('#ffd679',2,'M-4 7H4M0 7V11')],
+  balloon:['rise','放飞气球',c=>line(c.gilt,1.2,'M0 3Q-3 7 0 11')+p(c.accent,'M0 4C-15-8-2-15 4-10Q12-5 0 4')+dot(-3,-6,1.5,'#fff')],
+  heart:['rise','放飞爱心',()=>p('#f87b93','M0-4C-8-16-19-1 0 10C19-1 8-16 0-4')+dot(-5,-4,1.6,'#ffeddf')],
+  kite:['rise','放纸鸢',c=>p('#4097ce','M-6-6L3-11L10-4L1 5Z')+p(c.gilt,'M-6-6L2-4L1 5M3-11L2-4L10-4')+line('#f29156',1.25,'M1 5Q0 9-4 7T-10 11')],
+  pumpkin:['rise','点亮南瓜灯',()=>pumpkin(0,2,.37)],
+  egg:['rise','找彩蛋',c=>p('#bc89d1','M0-11C-8-11-14 10 0 10C14 10 8-11 0-11')+line(c.gilt,2.2,'M-7-1L-4 2L0-1L4 2L7-1M-5 6H5')],
+  sail:['glide','扬帆出港',c=>g(0,6,.31,sail(0,0,1,c,true))],
+  waterlight:['glide','放一盏河灯',c=>p('#f29360','M-11 0H11L7 5H-7Z')+p(c.gilt,'M0 0Q-5-2 1-10Q5-2 0 0')+line('#d89c57',1.2,'M-5 8H7M-1 11H3')],
+  rain:['rain','泛起雨纹',(c,light)=>line(light?'#407a95':'#96cce1',1.6,'M3-10L-3 9')+dot(-3,9,1.7,c.gilt)],
+  ripple:['ripple','泛起涟漪',(c,light)=>'<ellipse rx="10" ry="4" fill="none" stroke="'+(light?'#387b9c':'#a2d9ed')+'" stroke-width="1.4"/>'],
+  meteor:['shoot','许个心愿',c=>line('#a38add',1.3,'M11-8L-6 4')+line('#ffdba1',1.5,'M1-1L-6 4')+glint(-6,4,.65,'#f5d778')],
+  dew:['glow','凝一滴露',(c,light)=>p(light?'#549cb6':'#83ccdf','M0-11C1-8 14 8 0 9C-14 8-1-8 0-11')+dot(-3,3,2,'#faffff')],
+  firefly:['glow','点亮萤火',(c,light)=>dot(0,0,11,'url(#halo)')+dot(0,0,3.3,light?'#ac7b17':'#fff99a')],
+  star:['glow','点亮星光',(c,light)=>glint(0,0,1.2,light?'#b87520':c.gilt)]
+};
+const halo='<defs><radialGradient id="halo"><stop stop-color="#ffef99"/><stop offset="1" stop-color="#ffce59" stop-opacity="0"/></radialGradient></defs>';
+export const motionName=fest=>fest.motion==='fire'?'放烟花':motifs[fest.motion]?.[1];
+
+// Each burst uses three small transparent sprites. The two shells have
+// different radii, staggered sparks and downward-curving trails.
+function burst(day){
+  const amber=day?'#bf7024':'#ffdb84',rose=day?'#ca5155':'#ff8c76';
+  const shell=(count,r,ink,offset)=>repeat(count,i=>{
+    const angle=(i+offset)*2*Math.PI/count, radius=r*(1-.13*(i%3));
+    const x=Math.sin(angle)*radius,y=Math.cos(angle)*radius;
+    const pt=(t)=>[x*t,y*t+9*t*t].map(v=>v.toFixed(1)).join(' ');
+    return line(ink,1.35,'M'+pt(.51)+'Q'+pt(.69)+' '+pt(.82))+
+      line(ink,2,'M'+pt(.92)+'L'+pt(.98));
+  });
+  const sprite=body=>imageURL(svg('-54 -49 108 108',body));
+  return {flow:'fire',sprites:[
+    sprite(line(amber,1.6,'M-5 46Q0 24 0 8')+dot(0,0,3,amber)),
+    sprite(shell(21,43,amber,0)), sprite(shell(13,34,rose,.33)+glint(0,0,.88,amber))
+  ]};
+}
+export function skyArt(fest,day){
+  if(fest.motion==='fire')return burst(day);
+  const [flow,,draw]=motifs[fest.motion];
+  const c=palette(fest.art), ink=day?'#3983ac':'#e1f9ff';
+  const motif=imageURL(svg('-12 -12 24 24',halo+draw(c,day)));
+  const mote=imageURL(svg('-12 -12 24 24',dot(0,0,8,ink)+dot(-2,-2,3,'#fff')));
+  return {flow,sprites:fest.motion==='snow'?[motif,mote]:[motif]};
+}
+
+// Keep the fixed field outside the app shell so republishing a quote doesn't
+// re-create it. The only timer is the long rest between short firework shows.
+function airLayer(parent,cls,kind){
+  const node=document.createElement('span');
+  node.className='fest-air '+cls;
+  node.dataset.motif=kind;
+  node.setAttribute('aria-hidden','true');
+  parent.append(node);
+  return node;
+}
+function sprite(src,cls){
+  const img=document.createElement('img');
+  img.alt='';img.draggable=false;img.className=cls;img.src=src;
+  return img;
+}
+// Read the actual gap once at launch. The volume, trading session and
+// comparison buttons can all change width. No resize or scroll tracking.
+function positionBurst(field,burst,phone){
+  const head=document.querySelector('#overview-indices > .overview-section-head');
+  const title=head?.querySelector('.overview-index-heading');
+  const tools=head?.querySelector('.index-actions');
+  if(!title||!tools)return;
+  const sky=field.getBoundingClientRect(), actions=tools.getBoundingClientRect();
+  let heading=title.getBoundingClientRect();
+  if(phone&&title.querySelector('h3')){
+    const range=document.createRange();
+    range.selectNodeContents(title.querySelector('h3'));
+    heading=range.getBoundingClientRect();
+  }
+  const end=actions.top>=heading.bottom?head.getBoundingClientRect().right:actions.left;
+  const space=end-heading.right;
+  if(heading.top<(phone?70:66)||heading.bottom>sky.bottom||space<34)return;
+  burst.style.left=((heading.right+end)/2-sky.left)+'px';
+  burst.style.top=(heading.top+heading.height/2-(phone?5:4))+'px';
+  burst.style.width=Math.min(phone?47:98,space-4)+'px';
+}
+function launch(field,art,index,phone){
+  const burst=document.createElement('span');
+  burst.className='fest-burst '+['fest-centre','fest-east','fest-west'][index%3];
+  if(index%3===0&&field.classList.contains('fest-work'))positionBurst(field,burst,phone);
+  for(const [i,cls] of ['fuse','crown','embers'].entries()){
+    burst.append(sprite(art.sprites[i],'fest-'+cls));
+  }
+  field.replaceChildren(burst);
+}
+
+// Stagger paths from the first frame. Larger motifs stay in the margins.
+// The short upper paths keep a hint of movement above long, opaque tables.
+const periods={fall:22,rise:24,glide:18,rain:5,ripple:12,shoot:23,glow:15};
+function scatter(parent,art,fest,phone,local){
+  const {flow,sprites}=art;
+  const snow=fest.motion==='snow', fall=flow==='fall'||flow==='rain';
+  const sparse=flow==='shoot'||flow==='glide'||flow==='ripple';
+  const edges=local||sparse?0:phone?4:6;
+  const wintry=snow&&fest.id!=='term21';
+  const count=local?(sparse?1:phone?2:4):sparse?(phone?3:5):
+    wintry?(phone?7:14):(phone?6:10);
+  const seed=fest.id.charCodeAt(fest.id.length-1);
+  for(let i=0;i<count;i++){
+    const edge=i<edges, high=!local&&!edge&&fall&&i<edges+(phone?1:4);
+    const small=snow&&i%3===2;
+    const size=small?6:(snow?10:sparse?18:13)+(i*7+seed)%5;
+    const cls=edge?(i%2?'fest-right':'fest-left'):high?'fest-high':'fest-far';
+    const img=sprite(sprites[small?1:0],'fest-mote '+cls);
+    const duration=(periods[flow]+(i*5+seed)%9)*(local||high ? .38 : 1);
+    const phase=edge?(.14+.82*(i+(i*53+seed)%79/100)/edges):((i*37+seed)%97)/100;
+    const width=local?size*(phone ? .5 : .8):edge&&phone?Math.min(size,10):size;
+    if(!edge)img.style.left=(local?9+80*(i+.5)/count:6+((i*41+seed)%88))+'%';
+    if(!fall&&flow!=='rise'){
+      if(sparse&&!local&&!i){
+        img.style.left='58%';
+        img.style.top=phone?'190px':'94px';
+      }else img.style.top=(local?18+((i*29+seed)%48):17+(i*43+seed)%75)+'%';
+    }
+    img.style.width=width+'px';
+    img.style.animationDuration=duration.toFixed(2)+'s';
+    img.style.animationDelay=(-phase*duration).toFixed(2)+'s';
+    img.style.setProperty('--drift',((i%2?-1:1)*(edge?(phone?2:5):local?6:16+i%9))+'px');
+    img.style.setProperty('--turn',(snow?84:flow==='rain'?0:130)*(i%2?1:-1)+'deg');
+    parent.append(img);
+  }
+}
+
+export function atmosphere(fest,{workbench,day,phone,scene,preview}){
+  const art=skyArt(fest,day), field=airLayer(document.body,workbench?'fest-field fest-work':'fest-field',fest.motion);
+  const local=scene&&airLayer(scene,'fest-local',fest.motion);
+  let timer;
+  if(art.flow==='fire'){
+    let count=0;
+    const fire=()=>{
+      launch(field,art,count,phone);
+      if(local)launch(local,art,count,phone);
+      count++;
+      timer=setTimeout(()=>{
+        field.replaceChildren();
+        local?.replaceChildren();
+        timer=setTimeout(fire,[37000,28000,33000][count%3]);
+      },3200);
+    };
+    timer=setTimeout(fire,preview?500:3100);
+  }else{
+    field.dataset.flow=art.flow;
+    scatter(field,art,fest,phone,false);
+    if(local){
+      local.dataset.flow=art.flow;
+      scatter(local,day?skyArt(fest,false):art,fest,phone,true);
+    }
+  }
+  return ()=>{
+    clearTimeout(timer);
+    field.remove();
+    local?.remove();
+  };
+}
+
+// Keep the landscape static. A visitor can play a short animation on demand.
 const frames={card:'0 0 680 260',shore:'287 -28 363 330',wide:'67 0 613 248',compact:'245 0 435 234'};
 export function illustration(fest,day){
   const c=palette(fest.art),cache=new Map();
@@ -359,23 +529,19 @@ export function illustration(fest,day){
 }
 
 export function animation(fest,frame){
-  const {art}=fest, c=palette(art);
-  const fire=['fireworks','crimson','city'].includes(art), lanterns=['lantern','lights'].includes(art);
-  const snow=['snow','pine','tree','plum'].includes(art);
-  const rain=art==='mist'||art==='river';
-  const sparkle=['bridge','rabbit','pumpkin','sunrise','harbour','dragon','kite','balloon'].includes(art);
-  const scene=repeat(fire?4:13,i=>{
+  const fire=fest.motion==='fire',c=palette(fest.art);
+  const [flow,,draw]=fire?['fire']:motifs[fest.motion];
+  const ripple=flow==='ripple'||flow==='rain';
+  const scene=repeat(fire?4:11,i=>{
     const x=315+((i*89+41)%287), y=20+(i*43+28)%150;
     let symbol;
     if(fire)symbol=fireworks(x,y,.58+(i%3)*.26,i%2?'#fff':c.gilt);
-    else if(lanterns)symbol=g(x,y,1,dot(0,0,16,'url(#halo)')+p('#ffc173','M-5-7H5L3 5H-3Z'));
-    else if(snow)symbol=flake(x,y,.28+.12*(i%4),i%2?'#fff':c.gilt);
-    else if(sparkle)symbol=glint(x,y,1.1,c.gilt);
-    else if(rain)symbol=`<ellipse cx="${x}" cy="${175+i*61%47}" rx="8" ry="2" stroke="#fff" stroke-width="1.3" fill="none"/>`;
-    else symbol=g(x,y,1,p(i%2?'#ffba86':'#ffded2','M0 0Q-5 10 10 10Q14-1 0 0'));
-    return `<g style="animation-delay:${fire?i*480:i*121}ms">${symbol}</g>`;
+    else if(ripple)symbol=g(x,175+i*61%47,.95,motifs.ripple[2](c,false));
+    else symbol=g(x,flow==='glide'?172+i*43%54:y,.53+.16*(i%4),draw(c,false));
+    return '<g style="animation-delay:'+(fire?i*480:i*121)+'ms">'+symbol+'</g>';
   });
-  const layer=new DOMParser().parseFromString(svg(frames[frame],scene),'image/svg+xml').documentElement;
-  layer.setAttribute('class','festival-effect '+(fire||rain?'bloom':lanterns?'rise':sparkle?'twinkle':'drift'));
+  const layer=new DOMParser().parseFromString(svg(frames[frame],halo+scene),'image/svg+xml').documentElement;
+  const effect=fire||ripple?'bloom':flow==='glow'?'twinkle':flow==='fall'?'drift':flow;
+  layer.setAttribute('class','festival-effect '+effect);
   return layer;
 }

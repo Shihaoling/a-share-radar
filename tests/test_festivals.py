@@ -22,7 +22,7 @@ import fs from 'node:fs';
 const load=file=>import('data:text/javascript;base64,'+fs.readFileSync(file).toString('base64'));
 const {calendar}=await load('festival-calendar.js');
 const {festivals,byId,beijingDate,DAY,almanac,themeForDay}=await load('festival-days.js');
-const {badge,illustration}=await load('festival-scenes.js');
+const {badge,illustration,skyArt,motionName,atmosphere}=await load('festival-scenes.js');
 """
     result = subprocess.run([node, '--input-type=module', '-'], input=prefix + program,
                             cwd=WEB, text=True, timeout=20, capture_output=True)
@@ -131,6 +131,85 @@ console.log(JSON.stringify(output));
                 self.assertEqual(root.tag, '{http://www.w3.org/2000/svg}svg')
                 ids = {node.get('id') for node in root.iter()}
                 self.assertTrue(set(re.findall(r'url\(#([^)]+)\)', img)) <= ids, tag)
+
+    def test_motifs_cover_every_festival_and_term(self):
+        scenes = js("""
+const scenes=festivals.map(f=>{
+  const versions=[true,false].map(day=>skyArt(f,day));
+  return [f.id,f.motion,motionName(f),versions.map(({flow,sprites})=>
+    [flow,sprites.map(url=>decodeURIComponent(url.split(',')[1]))])];
+});
+console.log(JSON.stringify(scenes));
+""")
+        self.assertEqual(sum(row[0].startswith('term') for row in scenes), 24)
+        kinds = {row[0]:row[1] for row in scenes}
+        self.assertGreaterEqual(len(set(kinds.values())), 20)
+        for key, expected in {
+            'silent':'snow', 'christmas':'snow', 'eve':'fire', 'spring':'fire',
+            'yuanxiao':'lamp', 'stars':'meteor', 'autumn':'gold', 'boat':'bamboo',
+            'term6':'rain', 'term7':'rain', 'term17':'maple', 'term22':'snow'
+        }.items():
+            self.assertEqual(kinds[key], expected, key)
+        for key, kind, name, versions in scenes:
+            with self.subTest(festival=key):
+                self.assertTrue(name)
+                for flow, images in versions:
+                    self.assertIn(flow, ('fire','fall','rain','rise','glide','shoot','ripple','glow'))
+                    self.assertEqual(len(images), {'fire':3,'snow':2}.get(kind,1))
+                    for image in images:
+                        self.assertNotRegex(image, r'href=|<script|foreignObject|NaN|undefined')
+                        self.assertEqual(ET.fromstring(image).tag,'{http://www.w3.org/2000/svg}svg')
+
+    def test_decorations_are_bounded_and_cancelled(self):
+        result = js("""
+const pending=new Map();
+let serial=0;
+globalThis.setTimeout=(fn,delay)=>{pending.set(++serial,{fn,delay});return serial};
+globalThis.clearTimeout=key=>pending.delete(key);
+const next=()=>{
+  if(pending.size!==1)throw Error('expected one timer');
+  const [[key,{fn,delay}]]=pending;pending.delete(key);fn();return delay;
+};
+function node(){
+  return {children:[],dataset:{},style:{setProperty(){}},setAttribute(){},
+    classList:{contains(){return false}},
+    append(child){child.parent=this;this.children.push(child)},
+    replaceChildren(...kids){this.children=[];kids.forEach(k=>this.append(k))},
+    remove(){this.parent.children=this.parent.children.filter(x=>x!==this)}};
+}
+globalThis.document={createElement:node,body:node()};
+const peaks=[],times=[];
+for(const phone of [true,false]){
+  let peak=0;
+  for(const f of festivals){
+    const scene=node(),body=document.body;
+    const end=atmosphere(f,{workbench:true,day:true,phone,scene,preview:false});
+    if(body.children.length!==1||scene.children.length!==1)throw Error(f.id);
+    const count=()=>body.children[0].children.length+scene.children[0].children.length;
+    if(f.motion==='fire'){
+      if(count())throw Error('instant fire');
+      const start=next();
+      if(count()!==2)throw Error('missing burst');
+      const duration=next();
+      if(count())throw Error('fire did not end');
+      times.push([start,duration,next()]);
+    }else{
+      if(pending.size||!count())throw Error('unexpected timer or empty scene');
+      peak=Math.max(peak,count());
+    }
+    end();
+    if(pending.size||body.children.length||scene.children.length)throw Error('leak '+f.id);
+  }
+  peaks.push(peak);
+}
+console.log(JSON.stringify({peaks,times}));
+""")
+        self.assertLessEqual(result['peaks'][0],9)
+        self.assertLessEqual(result['peaks'][1],18)
+        for first, duration, rest in result['times']:
+            self.assertGreaterEqual(first,2000)
+            self.assertLess(duration,4000)
+            self.assertGreaterEqual(rest,25000)
 
     def test_loading_is_optional_and_revisions_match(self):
         def check(src, dep):

@@ -1,5 +1,4 @@
-/* 观澜 · 岁时. Ornament stays in the masthead, brand and the empty
-   section of the sidebar. Do not recolour quote, sector or chart tokens. */
+/* 观澜 · 岁时. Do not recolour quote, sector or chart tokens. */
 :root {
   --fest-serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
 }
@@ -154,6 +153,127 @@
   .festival-charm .festival-view>img {object-position:top}
 }
 
+/* The market sky is body::before at -1. This later sibling sits on the
+   same plane, behind all content. Keep scrolling and hit testing native. */
+.fest-air,.fest-air * {pointer-events:none!important;user-select:none;-webkit-user-select:none}
+.fest-air {
+  display:block;position:absolute;inset:0;contain:strict;overflow:hidden;
+  --rim:clamp(7px,1vw,18px);--trip:calc(100vh + 40px)
+}
+body>.fest-field {position:fixed;z-index:-1}
+body>.fest-work {--rim:calc(var(--workspace-gutter,20px) * .5)}
+@media(min-width:981px) {body>.fest-work {left:clamp(184px,14.2vw,220px)}}
+@media(min-width:761px) and (max-width:980px) {body>.fest-work {left:76px}}
+.fest-air img {
+  position:absolute;display:block;height:auto;max-width:none;aspect-ratio:1;opacity:0;
+  animation-iteration-count:infinite;animation-timing-function:linear
+}
+.fest-mote {top:-20px;--strength:.2;--dy:var(--trip)}
+.fest-air .fest-high {--dy:195px;--strength:.29}
+.fest-air .fest-left {left:var(--rim);--strength:.53}
+.fest-air .fest-right {left:calc(100% - var(--rim));--strength:.53}
+.fest-air[data-flow=fall] .fest-mote {animation-name:fest-float}
+.fest-air[data-flow=rain] .fest-mote {animation-name:fest-rain}
+.fest-air[data-flow=rise] .fest-mote {animation-name:fest-light}
+.fest-air[data-flow=ripple] .fest-mote {animation-name:fest-ring}
+.fest-air[data-flow=glow] .fest-mote {animation-name:fest-glow}
+.fest-air[data-flow=shoot] .fest-mote {animation-name:fest-comet}
+.fest-air[data-flow=glide] .fest-mote {animation-name:fest-sail}
+.fest-air:is([data-flow=shoot],[data-flow=glide],[data-flow=ripple]) .fest-far {--strength:.28}
+.fest-local {--trip:250px}
+.fest-local .fest-mote {--strength:.79}
+.festival-compact .fest-local {--trip:85px}
+@media(max-width:760px) {
+  .fest-air .fest-high {--dy:282px}
+  .fest-field .fest-far {--strength:.15}
+}
+@keyframes fest-float {
+  0% {transform:translate3d(-50%,0,0) rotate(0deg)}
+  12%,84% {opacity:var(--strength)}
+  22% {transform:translate3d(calc(-50% + var(--drift)),calc(var(--dy) * .22),0) rotate(calc(var(--turn) * .23))}
+  53% {transform:translate3d(calc(-50% - var(--drift)),calc(var(--dy) * .53),0) rotate(calc(var(--turn) * .46))}
+  80% {transform:translate3d(calc(-50% + var(--drift)),calc(var(--dy) * .8),0) rotate(calc(var(--turn) * .83))}
+  100% {transform:translate3d(-50%,var(--dy),0) rotate(var(--turn))}
+}
+@keyframes fest-rain {
+  0% {transform:translate3d(0,0,0)}
+  10%,56% {opacity:var(--strength)}
+  64%,100% {transform:translate3d(-120%,var(--dy),0);opacity:0}
+}
+@keyframes fest-light {
+  0% {transform:translate3d(-50%,var(--dy),0) rotate(-6deg)}
+  13%,77% {opacity:var(--strength)}
+  31% {transform:translate3d(calc(-50% + var(--drift)),calc(var(--dy) * .69),0) rotate(7deg)}
+  70% {transform:translate3d(calc(-50% - var(--drift)),calc(var(--dy) * .3),0) rotate(-4deg)}
+  100% {transform:translate3d(-50%,0,0) rotate(5deg)}
+}
+@keyframes fest-sail {
+  0% {transform:translate3d(-36px,1px,0) rotate(5deg)}
+  19%,67% {opacity:var(--strength)}
+  45% {transform:translate3d(4px,-2px,0) rotate(-5deg)}
+  100% {transform:translate3d(52px,1px,0) rotate(4deg)}
+}
+@keyframes fest-ring {
+  0% {transform:scale(.25)}
+  15% {opacity:var(--strength)}
+  58%,100% {opacity:0;transform:scale(1.8)}
+}
+@keyframes fest-glow {
+  0% {transform:translate3d(-50%,16px,0) scale(.45)}
+  23%,63% {opacity:var(--strength)}
+  44% {transform:translate3d(calc(-50% + var(--drift)),-2px,0) scale(1);opacity:.07}
+  100% {transform:translate3d(-50%,-28px,0) scale(.75)}
+}
+@keyframes fest-comet {
+  0% {transform:translate3d(44px,-29px,0) scale(.35)}
+  4% {opacity:var(--strength)}
+  12%,100% {opacity:0;transform:translate3d(-78px,52px,0) scale(1.2)}
+}
+
+/* A single launch, a shell and slower falling embers. No flash or filter. */
+.fest-burst {
+  position:absolute;display:block;left:58%;top:104px;--strength:.56;
+  width:clamp(78px,8vw,124px);aspect-ratio:1;transform:translate(-50%,-50%)
+}
+.fest-field .fest-east {left:calc(100% - var(--rim));top:32%}
+.fest-field .fest-west {left:var(--rim);top:65%}
+.fest-local .fest-burst {left:35%;top:33%;width:44%;--strength:.94}
+.fest-local .fest-east {left:65%;top:36%;width:34%}
+.festival-compact .fest-burst {width:43%;top:42%;left:44%}
+@media(max-width:1160px) {
+  .fest-field .fest-centre {left:calc(100% - var(--rim));top:38%}
+  .fest-field .fest-east {left:var(--rim);top:23%}
+}
+@media(max-width:760px) {
+  .fest-field .fest-burst {width:43px;--strength:.6}
+  .fest-field .fest-centre {left:50%;top:107px}
+  .fest-field.fest-work .fest-centre {left:calc(100% - var(--rim));top:37%}
+}
+.fest-burst img {inset:0;width:100%;animation-iteration-count:1;animation-fill-mode:both}
+.fest-burst .fest-fuse {animation:fest-launch .72s ease-out both}
+.fest-burst .fest-crown {animation:fest-spread 1.87s .58s cubic-bezier(.18,.71,.31,.98) both}
+.fest-burst .fest-embers {animation:fest-scatter 2.13s .74s cubic-bezier(.17,.65,.4,1) both}
+@keyframes fest-launch {
+  0% {opacity:0;transform:translate(-8%,77%) scale(.35)}
+  42% {opacity:var(--strength)}
+  100% {opacity:0;transform:translate(0,0) scale(.12)}
+}
+@keyframes fest-spread {
+  0% {opacity:0;transform:scale(.045)}
+  22% {opacity:var(--strength);transform:scale(.79)}
+  58% {opacity:calc(var(--strength) * .72);transform:translateY(4%) scale(.99)}
+  100% {opacity:0;transform:translateY(20%) scale(1.1)}
+}
+@keyframes fest-scatter {
+  0% {opacity:0;transform:scale(.07)}
+  19% {opacity:var(--strength);transform:scale(.7)}
+  48% {opacity:calc(var(--strength) * .74);transform:translateY(6%) scale(.92)}
+  100% {opacity:0;transform:translateY(33%) scale(1.07)}
+}
+@media print,(prefers-reduced-motion:reduce),(forced-colors:active) {
+  body .fest-air,body .festival-effect {display:none}
+}
+
 /* A small illustrated almanac. No scroll listener on the document. */
 html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
 #festival-album {
@@ -237,10 +357,13 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
 #festival-album .fest-controls button {padding:9px 13px;color:var(--secondary);font-size:13px;min-height:37px}
 #festival-album .fest-controls button[aria-pressed=true] {color:var(--chosen);background:var(--tint);font-weight:600}
 #festival-album .fest-controls button[aria-pressed=true]::before {content:"✓";font-size:12px;margin-right:5px}
+#festival-album .fest-controls .fest-still {border-left:1px solid var(--edge);border-radius:0}
+#festival-album .fest-controls .fest-still:focus-visible {outline:2px solid var(--chosen)}
+#festival-album button[hidden] {display:none}
 #festival-album .fest-controls .fest-apply {margin-left:auto;background:var(--chosen);color:var(--paper);font-weight:650;padding-inline:19px}
 #festival-album .fest-controls .fest-apply:disabled {cursor:default;color:var(--secondary);background:transparent;padding-right:0;font-weight:400;opacity:1}
 @media(hover:hover){
-  #festival-album :is(.fest-option,.fest-auto,.fest-off):hover {background:var(--tint)}
+  #festival-album :is(.fest-option,.fest-auto,.fest-off,.fest-still):hover {background:var(--tint)}
   #festival-album .fest-group:hover {color:var(--chosen)}
   #festival-album .fest-apply:hover:not(:disabled) {filter:brightness(1.12)}
 }
@@ -274,6 +397,7 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
   #festival-album .fest-grid:has(>:nth-child(16)) {grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 @media(max-width:365px) {
+  #festival-album .fest-controls button,#festival-album .fest-controls .fest-apply {padding-inline:5px;white-space:nowrap}
   #festival-album .fest-grid:has(>:last-child:nth-child(8)) {grid-template-columns:repeat(3,minmax(0,1fr))}
   #festival-album .fest-group {font-size:12px}
   #festival-album .fest-date {letter-spacing:0}
@@ -291,7 +415,10 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
   .festival-effect.bloom>g {animation-name:fest-bloom;animation-duration:1.55s}
   .festival-effect.rise>g {animation-name:fest-rise}
   .festival-effect.twinkle>g {animation-name:fest-twinkle;animation-duration:1.6s}
+  .festival-effect.glide>g {animation-name:fest-sail;--strength:1}
+  .festival-effect.shoot>g {animation-name:fest-streak}
 }
+@keyframes fest-streak {from {transform:translate(48px,-34px)}32% {opacity:1}to {transform:translate(-80px,56px)}}
 @keyframes fest-open {from {opacity:.1;transform:translateY(7px) scale(.985)}}
 @keyframes fest-swing {24% {transform:rotate(-6deg)}61% {transform:rotate(4deg)}83% {transform:rotate(-2deg)}}
 @keyframes fest-drift {0% {transform:translate(8px,-54px)}32%,65% {opacity:1}100% {transform:translate(-25px,83px) rotate(80deg)}}

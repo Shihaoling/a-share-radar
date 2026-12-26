@@ -1,11 +1,15 @@
 // 岁时 is an optional layer. No market feed, account, navigation or trading
 // calendar is read or written. A blocked storage API only affects persistence.
 import {calendar} from './festival-calendar.js?v=5541748916eb6a83';
-import {DAY,beijingDate,almanac,themeForDay,categories,festivals,byId} from './festival-days.js?v=21ac7e380ec9c02e';
+import {DAY,beijingDate,almanac,themeForDay,categories,festivals,byId} from './festival-days.js?v=96c6b19260abe95b';
 
 const root=document.documentElement, app=document.getElementById('app');
 const optOut='guanlan.seasons.off', preview='guanlan.seasons.preview';
+const stillKey='guanlan.seasons.still';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const contrast=matchMedia('(forced-colors: active)');
+const mobile=matchMedia('(max-width: 760px)');
+const desktop=matchMedia('(min-width: 981px)');
 const icon=document.querySelector('link[rel~="icon"]');
 const originalIcon=icon?.getAttribute('href'), originalTitle=document.title;
 const tabIcon=icon||document.createElement('link');
@@ -13,20 +17,21 @@ const isWorkbench=!!app && /^\/(?:index\.html)?$/.test(location.pathname);
 const daylight=()=>['day','dawn'].includes(root.dataset.marketTheme);
 let today,year,book,todays,active,day,showingSample,shell,rollover,album;
 let disabled=read('localStorage',optOut)==='1', sample=read('sessionStorage',preview);
-let artRequest,styleRequest,revision=0,palette,badge,illustration,animation;
+let still=read('localStorage',stillKey)==='1',stopAir;
+let artRequest,styleRequest,revision=0,palette,badge,illustration,animation,atmosphere,motionName;
 
 // Skip the illustrations on ordinary days and after opting out. A detail
 // page without an active festival doesn't need the stylesheet either.
 function graphics(){
-  return artRequest??=import('./festival-scenes.js?v=6d06353daf902f3f').then(module=>{
-    ({palette,badge,illustration,animation}=module);
+  return artRequest??=import('./festival-scenes.js?v=9de9562ebf975c0c').then(module=>{
+    ({palette,badge,illustration,animation,atmosphere,motionName}=module);
   });
 }
 function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=95603beefe9d017c';
+    css.href='/festivals.css?v=50dd6049f67b4641';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -66,7 +71,7 @@ function paint(wrap,painted,frame=wrap.dataset.frame){
   wrap.firstChild.src=painted(frame);
 }
 function play(wrap,fest){
-  if(!fest||!wrap.clientWidth||reduce.matches)return;
+  if(!fest||still||quietMode()||!wrap.clientWidth)return;
   wrap.querySelector('.festival-effect')?.remove();
   const fx=animation(fest,wrap.dataset.frame);
   wrap.append(fx);
@@ -82,6 +87,31 @@ const harbour=picture('shore'), panorama=picture('wide'), mini=picture('compact'
 const logo=el('img','festival-logo');
 logo.alt='';
 const standalone=document.querySelector('.masthead a[href$="#overview"]:not([data-go-back]),.mast .brand,.reader-brand');
+
+function quietMode(){
+  return reduce.matches||contrast.matches||!!navigator.connection?.saveData;
+}
+function clearAir(){
+  stopAir?.();
+  stopAir=null;
+}
+function syncAir(){
+  clearAir();
+  const quiet=quietMode();
+  if(album?.open){
+    const control=album.querySelector('.fest-still');
+    control.hidden=quiet;
+    control.textContent=still?'开启动效':'暂停动效';
+    album.querySelector('.fest-play').hidden=quiet||still;
+  }
+  if(still||quiet||document.hidden||album?.open){
+    document.querySelectorAll('.festival-effect').forEach(node=>node.remove());
+    return;
+  }
+  if(!active||!atmosphere)return;
+  const scene=isWorkbench?(mobile.matches?mini:desktop.matches?harbour:null):null;
+  stopAir=atmosphere(active,{workbench:isWorkbench,day,phone:mobile.matches,scene,preview:showingSample});
+}
 
 function mount(){
   if(!isWorkbench||active===undefined)return;
@@ -138,6 +168,7 @@ function show(fest){
     }
     shell=null;mount();
   }
+  syncAir();
 }
 
 function choose(option){
@@ -167,7 +198,10 @@ async function refresh(){
   clearTimeout(rollover);
   rollover=setTimeout(refresh,Math.max(50,date+DAY-(now+DAY/3)+40));
   if(!fest&&!isWorkbench&&!active)return;
-  if(active===fest&&daylight()===day&&showingSample===!!selected)return;
+  if(active===fest&&daylight()===day&&showingSample===!!selected){
+    if(active&&!stopAir)syncAir();
+    return;
+  }
   try{
     await Promise.all([styles(),fest&&graphics()]);
   }catch{
@@ -187,14 +221,6 @@ function period(id){
   if(!dates.length)return id==='laba'?'腊月初八':'';
   if(dates.length===1)return stamp(dates[0]);
   return stamp(dates[0])+(dates[1]-dates[0]===DAY?' – ':'、')+stamp(dates.at(-1));
-}
-function playText(art){
-  if(['fireworks','crimson','city'].includes(art))return '放烟花';
-  if(['snow','tree','pine','plum'].includes(art))return '落一场雪';
-  if(['lantern','lights'].includes(art))return '放飞花灯';
-  if(['mist','river'].includes(art))return '泛起涟漪';
-  if(['bridge','rabbit','pumpkin','sunrise','harbour','dragon','kite','balloon'].includes(art))return '点亮星光';
-  return '吹一阵风';
 }
 async function openAlbum(ev){
   if(album?.open)return;
@@ -225,10 +251,16 @@ async function openAlbum(ev){
   tabs.setAttribute('role','group');tabs.setAttribute('aria-label','画册分类');
   const auto=button('fest-auto','随日期',()=>{choose('auto');dialog.close();});
   const off=button('fest-off','关闭装饰',()=>{choose('off');dialog.close();});
+  const pause=button('fest-still','',()=>{
+    still=!still;
+    write('localStorage',stillKey,still?'1':null);
+    syncAir();
+  });
+  pause.title='保留节日插画，单独控制动效';
   const apply=button('fest-apply','',()=>{choose(selected.id);dialog.close();});
   auto.setAttribute('aria-pressed',String(!sample&&!disabled));
   off.setAttribute('aria-pressed',String(!sample&&disabled));
-  controls.append(auto,off,apply);
+  controls.append(auto,off,pause,apply);
   inner.append(hero,tabs,grid,controls);
   dialog.append(inner);
 
@@ -240,7 +272,8 @@ async function openAlbum(ev){
     title.textContent=f.name;
     poem.replaceChildren(...f.caption.split('，').map(s=>el('span','',s)));
     date.textContent=year+' · '+period(f.id);
-    playBtn.textContent=playText(f.art);
+    view.querySelector('.festival-effect')?.remove();
+    playBtn.textContent=motionName(f);
     apply.textContent=active===f?'正在使用':'本次预览';
     apply.disabled=active===f;
     apply.title='仅本标签页，至北京时间午夜';
@@ -273,10 +306,11 @@ async function openAlbum(ev){
     if(album===dialog){
       album=null;
       (opener.isConnected?opener:standalone)?.focus({preventScroll:true});
+      if(!stopAir)syncAir();
     }
   },{once:true});
   window.addEventListener('hashchange',leave);
-  document.body.append(dialog);dialog.showModal();
+  document.body.append(dialog);dialog.showModal();syncAir();
 }
 
 function install(){
@@ -292,16 +326,33 @@ function install(){
     });
   }
   new MutationObserver(()=>{if(day!==daylight())refresh();}).observe(root,{attributes:true,attributeFilter:['data-market-theme']});
+  for(const media of [reduce,contrast,mobile,desktop]){
+    media.addEventListener?.('change',syncAir);
+  }
+  // Connection changes also fire for bandwidth estimates. Only a change
+  // in the user's data-saving preference should reset the scene.
+  let saving=navigator.connection?.saveData;
+  navigator.connection?.addEventListener?.('change',()=>{
+    if(saving===navigator.connection.saveData)return;
+    saving=navigator.connection.saveData;
+    syncAir();
+  });
   window.addEventListener('storage',e=>{
+    if(e.key===stillKey||e.key===null){
+      still=read('localStorage',stillKey)==='1';
+      syncAir();
+    }
     if(e.key===optOut||e.key===null){
       disabled=read('localStorage',optOut)==='1';
       sample=null;write('sessionStorage',preview,null);album?.close();refresh();
     }
   });
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  window.addEventListener('pagehide',clearAir);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAir();else refresh();});
   window.addEventListener('pageshow',e=>{
     if(!e.persisted)return;
-    disabled=read('localStorage',optOut)==='1';sample=read('sessionStorage',preview);refresh();
+    disabled=read('localStorage',optOut)==='1';sample=read('sessionStorage',preview);
+    still=read('localStorage',stillKey)==='1';clearAir();refresh();
   });
 }
 
