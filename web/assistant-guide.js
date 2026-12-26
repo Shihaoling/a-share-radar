@@ -180,12 +180,25 @@ function focusNode(t,change){
   if(spot==='bond')return byId('bond-yields-title');
   if(href.startsWith('/?index=')){
     const trend=byId('overview-trend');
-    return trend?.dataset.asset===new URL(href,location.origin).searchParams.get('index')?trend:null;
+    if(trend?.dataset.asset!==new URL(href,location.origin).searchParams.get('index'))return;
+    if(spot==='price'||spot==='change'){
+      const n=trend.querySelector(spot==='price'?'.chart-meta strong':'.chart-meta strong + span');
+      return (spot==='change'?/\d\s*%/:/\d/).test(n?.textContent||'')?n:null;
+    }
+    return trend;
   }
   if(href.startsWith('/?code=')){
     const title=byId(href.endsWith('-otc')?'otc-detail-title':'fund-detail-title');
     if(!title?.closest('dialog[open]')||!title.textContent.includes(new URL(href,location.origin).searchParams.get('code')))return;
-    if(spot==='capital')return title.closest('dialog').querySelector('.val-capital h3');
+    const dialog=title.closest('dialog');
+    if(spot==='price'||spot==='change'){
+      const field=spot==='price'?/^(?:最新成交价|场内收盘价|最新价)$/:/^当日涨跌幅$/;
+      const hit=Array.from(dialog.querySelectorAll('.fund-detail-grid .fund-kv'))
+        .find(cell=>field.test(cell.firstElementChild?.textContent));
+      return /\d/.test(hit?.querySelector('strong')?.textContent||'')?hit:null;
+    }
+    if(spot==='quote')return dialog.querySelector('.fund-chart');
+    if(spot==='capital')return dialog.querySelector('.val-capital h3');
     return spot==='valuation'?title.closest('dialog').querySelector('.val-valuation h3'):title;
   }
   if(spot==='ownership')return byId('ownership')?.querySelector('h2,h3')||byId('ownership');
@@ -251,7 +264,9 @@ async function locate(t,back){
       const modal=mark.closest('dialog[open]');
       if(modal){modal.append(bar);on(modal,'close',stop);}
       const heading=mark.textContent.trim().split('\n')[0].slice(0,24);
-      label.textContent='已定位 · '+(t.label||heading||'站内资料');
+      const field={change:'涨跌幅',price:'最新报价',quote:'走势',valuation:'估值',ownership:'股东动向',
+        members:'成分股',capital:'资金流向',research:'研究指标'}[t.spot];
+      label.textContent='已定位 · '+(t.label||field||heading||'站内资料');
       mark.classList.add('ag-mark');
       mark.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
       // The first publication may replace a placeholder or alter the height

@@ -166,6 +166,19 @@ class ResearchGuide(unittest.TestCase):
         self.assertIn("收盘价",query)
         self.assertEqual(reason,"区间最低")
 
+    def test_never_mark_tracker_prices_as_index_readings(self):
+        for q,product in (("打开中证A50的涨跌幅","159593.SZ"),("打开中概互联网的价格","513050.SH"),
+                          ("帮我打开中证A50的资金流向","159593.SZ")):
+            with self.subTest(q=q):
+                ans=self.ask(q)
+                self.assertNotIn("guide",ans["progress"])
+                self.assertIn("跟踪基金自身",ans["answer"])
+                pick=ans["progress"]["visuals"]["choices"][0]
+                self.assertEqual(pick["code"],product)
+                self.assertIn(product,self.ask(pick["question"])["progress"]["guide"]["targets"][0]["href"])
+        self.assertIn("跟踪基金",self.ask("打开中概互联网")["answer"])
+        self.assertIn("guide",self.ask("打开513050的涨跌幅")["progress"])
+
     def test_bank_options(self):
         result=self.ask("帮我打开银行的PE")
         self.assertNotIn("guide",result["progress"])

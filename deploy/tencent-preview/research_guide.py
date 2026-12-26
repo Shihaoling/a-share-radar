@@ -271,6 +271,13 @@ def _subject_reply(store,text,context):
         options=metrics.targets(store,word,context)
     except (OSError,ValueError):
         options=[]
+    if not options and re.search("etf|基金|联接",word):
+        options=[metrics.series.Target("fund",r["code"],r["name"])
+                 for r in metrics.series.fund_matches(store,word,{},limit=6)]
+        # A partial product name always requires an explicit selection.
+        if options:
+            buttons=[visuals.choice(t.name,t.code,"打开"+t.code+("的"+field if field else "")) for t in options]
+            return "请选择对应的基金。",[],dict(choices=buttons),None
     if len(options)!=1:
         near=options or metrics.suggestions(store,word,context)
         choices=[]
@@ -283,6 +290,17 @@ def _subject_reply(store,text,context):
         return
     target=options[0]
     href=target.link()
+    if target.via and spot in ("price","change","quote","capital"):
+        # Following a tracker for *index valuation* is useful. Its tape, price
+        # and trading flows belong to that ETF, never to the underlying index.
+        trackers=[row for _,row in metrics.series.directory(store,False) if row.get("index_code")==target.code]
+        options=[visuals.choice(row["name"],row["code"],"打开"+row["code"]+"的"+field) for row in trackers[:6]]
+        text=f"{target.name}（{target.code}）暂无可直接定位的指数{field}。"
+        if options:
+            text+="如需查看跟踪基金自身的"+field+"，请选择基金。"
+        return text,[],dict(choices=options) if options else {},None
+    if href.endswith("#funds-otc") and spot in ("price","change","quote","capital"):
+        return "场外基金按披露的净值计价。可以查看单位净值和披露日期。",[],{},None
     if not local(href) or href==HOME:
         return
     if spot=="ownership":
@@ -296,6 +314,8 @@ def _subject_reply(store,text,context):
     if href.startswith("/?") and spot not in ("instrument","quote","price","change","valuation","capital"):
         return
     label=metrics.label(word,target)+(" · "+field if field else "")
+    if target.via:
+        label+=" · 跟踪基金 "+target.via
     return static_reply(dict(spot=spot,href=href,label=label[:46]))
 
 
