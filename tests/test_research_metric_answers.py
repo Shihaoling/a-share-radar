@@ -33,6 +33,7 @@ class MetricAnswers(unittest.TestCase):
             "items":[{"code":"881155.TI","name":"银行"}],"sw_items":[{"code":"801780.SI","name":"银行"}]})
         self.write("request-usage/public-funds.json",{"funds":[
             dict(code="159593.SZ",name="平安中证A50ETF",index_name="中证A50",index_code=CODES[1]),
+            dict(code="510050.SH",name="华夏上证50ETF",index_name="上证50",index_code="000016.SH"),
             dict(code="159338.SZ",name="中证A500ETF",index_name="中证A500",index_code="000510.SH"),
             dict(code="513050.SH",name="易方达中证海外中国互联网50ETF(QDII)",index_name="中国互联网50",index_code=CODES[3])]})
         self.cn=windows.between(date(2024,1,1),date(2024,12,31))
@@ -46,6 +47,9 @@ class MetricAnswers(unittest.TestCase):
             self.curve(kind,code,dict(fields=["date","close","pb"],rows=[[d,88,1+i] for d in period.dates],
                                      daily_valuations=dict(benchmark=book)))
         self.curve("sector","801780.SI",dict(fields=["date","pe_ttm"],rows=[["2024-12-31",10]]))
+        self.curve("fund","510050.SH",dict(fields=["date","close"],rows=[["2024-12-31",3]],
+                   daily_valuations=dict(benchmark=dict(code="000016",name="上证50",source="CSI",
+                       rows=[["2024-12-31",11,None,None,None],["2025-01-02",12,None,None,None]]))))
         self.state=lambda now:Published(now,self.root,self.root/"site")
 
     def write(self,name,data):
@@ -108,6 +112,111 @@ class MetricAnswers(unittest.TestCase):
             h+=self.turns(q,event)
         self.assertIsNone(answers.follow_request("是的",h,NOW))
         self.assertIsNone(answers.follow_request("那PB呢",h+self.turns("你好",dict(answer="你好")),NOW))
+
+    def test_near_names_are_choices_and_never_silently_substituted(self):
+        q="上证a50近5年的PE"
+        e=self.ask(q,page_context={"page":"overview"})
+        view=e["progress"]["visuals"]
+        self.assertNotIn("未匹配",e["answer"])
+        self.assertNotIn("charts",view)
+        self.assertEqual(e["sources"],[])
+        self.assertIn("近5年",view["prompt"])
+        self.assertIn("PE",view["prompt"])
+        self.assertIn("？",view["prompt"])
+        choices=view["choices"]
+        self.assertEqual([c["code"] for c in choices],["930050.CSI","000016.SH"])
+        self.assertFalse(any(c.get("primary") for c in choices))
+        h=self.turns(q,e)
+        self.assertEqual(self.ask("是的",h)["progress"]["visuals"]["choices"],choices)
+        for i, inputs in enumerate((("中证a50","是中证Ａ５０","我说的是中证A50","930050","930050.CSI","第一个","中证A50的PE"),
+                                    ("上证50","第二个","000016","000016.SH"))):
+            expected=self.ask(choices[i]["question"],h)
+            chart=expected["progress"]["visuals"]["charts"][0]
+            self.assertEqual(chart["code"],choices[i]["code"])
+            self.assertEqual(chart["metric"],"PE TTM")
+            self.assertEqual(chart["expected"],1212)
+            self.assertEqual(chart["observed"],(243,2)[i])
+            self.assertNotEqual(chart["points"][-1][1],3)
+            for text in inputs:
+                with self.subTest(text=text):
+                    result=self.ask(text,h)
+                    self.assertEqual(result["progress"]["visuals"],expected["progress"]["visuals"])
+                    self.assertEqual(result["sources"],expected["sources"])
+        other=self.ask("沪深300",h)
+        self.assertEqual(other["progress"]["visuals"]["charts"][0]["code"],CODES[2])
+        self.assertIn("近5年",other["answer"])
+
+    def test_old_miss_and_old_point_answer_resume_the_original_query(self):
+        h=self.turns("上证a50近5年的PE",dict(answer="近5年\n\n上证a50 · PE　未匹配到标的，请补充全名或代码"))
+        fixed=self.ask("中证a50",h)
+        self.assertEqual(fixed["progress"]["visuals"]["charts"][0]["expected"],1212)
+        point="中证A50（930050.CSI）\n2026-12-25\n官方PE TTM 15.39倍 [1]"
+        h+=self.turns("中证a50",dict(answer=point))
+        self.assertEqual(self.ask("那近5年呢",h)["answer"],fixed["answer"])
+        self.assertEqual(self.ask("中证A50",h)["answer"],fixed["answer"])
+        self.assertIsNone(answers.follow_request("沪深300",h+self.turns("你好",dict(answer="你好")),NOW,self.state(NOW)))
+        self.assertIsNone(answers.follow_request("为什么估值高",h,NOW,self.state(NOW)))
+
+    def test_typed_corrections_retain_the_list_official_filter_and_subsequent_changes(self):
+        q="24年沪深300、上证a50、中概互联网的官方PE和股息率"
+        e=self.ask(q)
+        h=self.turns(q,e)
+        first=e["progress"]["visuals"]["choices"][0]
+        self.assertIn("沪深300、中证A50、中概互联网",first["question"])
+        selected=self.ask("中证a50",h)
+        self.assertEqual(selected["answer"],self.ask(first["question"],h)["answer"])
+        self.assertIn("仅官方披露",selected["answer"])
+        self.assertEqual([v["code"] for v in selected["progress"]["visuals"]["charts"][::2]],
+                         [CODES[2],CODES[1],CODES[3]])
+        h+=self.turns("中证a50",selected)
+        changed=self.ask("换成25年呢",h)
+        self.assertIn("2025年 · 仅官方披露",changed["answer"])
+        self.assertEqual(len(changed["progress"]["visuals"]["charts"]),6)
+
+    def test_correction_with_new_dates_and_metric_survives_another_turn(self):
+        q="上证a50近5年的PE"
+        h=self.turns(q,self.ask(q))
+        for edit in ("换成中证a50近三年的PB","那中证a50的PE呢"):
+            answer=self.ask(edit,h)
+            c=answer["progress"]["visuals"]
+            self.assertEqual(c["heading"],"近三年" if "PB" in edit else "近5年")
+            self.assertEqual(c["charts"][0]["metric"],"PB" if "PB" in edit else "PE TTM")
+            year=self.ask("2024年呢",h+self.turns(edit,answer))
+            self.assertEqual(year["progress"]["visuals"]["charts"][0]["code"],CODES[1])
+            self.assertEqual(year["progress"]["visuals"]["heading"],"2024年")
+
+    def test_only_close_public_names_suggested_and_open_question_when_none(self):
+        q="沪申300近五年市盈率"
+        e=self.ask(q)
+        self.assertEqual([c["code"] for c in e["progress"]["visuals"]["choices"]],[CODES[2]])
+        self.assertIn("沪深300",self.ask("是的",self.turns(q,e))["answer"])
+        self.write("quote-output/stock-quotes.json",dict(stocks=[dict(code="600519.SH",name="贵州茅台")]))
+        stock=self.ask("2024年贵州茅苔的股价")
+        self.assertEqual(stock["progress"]["visuals"]["choices"][0]["code"],"600519.SH")
+        for q in ("2024年上证A51的PE","2024年完全不存在的指数的PE","2024年99999999的PE"):
+            e=self.ask(q)
+            self.assertFalse(e["progress"]["visuals"].get("choices"))
+            self.assertIn("？",e["answer"])
+            self.assertIn("全名或代码",e["answer"])
+            self.assertNotIn("未匹配",e["answer"])
+            self.assertEqual(self.ask("中证A50",self.turns(q,e))["progress"]["visuals"]["charts"][0]["expected"],242)
+
+    def test_account_history_after_compression_does_not_need_model_prose(self):
+        db=History(self.root/"history.db")
+        ident=None
+        for q in ("上证a50近5年的PE","中证a50","那2024年呢","换成近5年"):
+            packet=db.context("owner",ident,for_lookup=True)
+            e=self.ask(q,packet["history"])
+            ident=db.append("owner",ident,q,e["answer"],e["sources"],NOW.isoformat(),progress=e["progress"])["id"]
+        self.assertTrue(db.checkpoint("owner",ident,0,"压缩文本不包含具体标的。"))
+        packet=db.context("owner",ident,for_lookup=True)
+        self.assertEqual(packet["lookup_prefix"],["上证a50近5年的PE","中证a50"])
+        result=self.ask("那PB呢",packet.pop("history"),**packet)
+        chart=result["progress"]["visuals"]["charts"][0]
+        self.assertEqual((chart["code"],chart["metric"]),("930050.CSI","PB"))
+        self.assertEqual(result["progress"]["visuals"]["heading"],"近5年")
+        with self.assertRaises(UnknownConversation):
+            db.context("other",ident,for_lookup=True)
 
     def test_unknown_unreadable_and_no_column_have_separate_rows(self):
         e=self.ask("2024年沪深300、完全不存在的指数、中概互联网、中证银行的PE和PB分别是多少")

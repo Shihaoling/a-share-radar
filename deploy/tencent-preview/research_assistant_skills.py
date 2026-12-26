@@ -1206,10 +1206,10 @@ class Published:
                         {"events": [row for _, row in passed + upcoming],
                          "definitions": [{"code": code, **project(row, ("name", "definition", "formula"))} for code, row in subject]})
 
-    def subjects(self, terms, context):
-        if not terms:
-            return [(row["type"], row["code"]) for row in (context or {}).get("subjects", [])[:3]]
-        found = {}
+    def subject_catalog(self):
+        """Reuse the same public names for exact resolution and spelling suggestions."""
+        if "subject_catalog" in self.cache:
+            return self.cache["subject_catalog"]
         catalogs = self.load(self.site, "ths-sector-catalog.json")
         exchange = self.load(self.site, "sector-catalog.json").get("items", [])
         dashboard = (self.load(self.state / "request-usage", "public-workspace-view.json")
@@ -1222,6 +1222,14 @@ class Published:
         ) for row in rows if (code := self.subject_code(kind, row.get("code") or row.get("id", "")))}
         names.update({("index", code): name for code, (name, _) in GLOBAL_INDICES.items()})
         full_names = {("sector", row.get("code")): row.get("fullname") or "" for row in exchange}
+        self.cache["subject_catalog"] = names, full_names
+        return names, full_names
+
+    def subjects(self, terms, context):
+        if not terms:
+            return [(row["type"], row["code"]) for row in (context or {}).get("subjects", [])[:3]]
+        found = {}
+        names, full_names = self.subject_catalog()
         from benchmark_comparison import ALIASES as index_aliases
         current = [(row["type"], row["code"]) for row in (context or {}).get("subjects", [])]
         for term in terms:

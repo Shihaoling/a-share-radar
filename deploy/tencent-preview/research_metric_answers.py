@@ -32,6 +32,7 @@ CONFIRM = re.compile(r"^(?:是的?|对的?|没错|就这个|就它|可以|好[�
 NAME = re.compile(r"[\w&.·\-()]{1,32}")
 BANK = "399986.SZ"
 BANK_NAMES = {"399986.SZ": "中证银行", "801780.SI": "申万银行", "881155.TI": "同花顺银行"}
+FAMILIES = ("a50", "a50指数", "a500", "a500指数")
 SKILLS = (None, "market", "funds", "otc_funds", "instrument", "valuations", "metrics", "trend")
 BLOCKED = re.compile(r"为什么|分析|如何|说明|原因|预测|建议|贵吗|便宜|高低|合理|风险|算不算|怎么算|怎么计算|公式|"
                      r"差[距值多]|哪个|分别在|高于|低于|大于|最多|最少|最高|最低|中位|复权|增长|变化率|日均成交|"
@@ -50,16 +51,27 @@ class Request:
     args: dict
     official: bool = False
 
-    def selecting(self, position, new):
+    @property
+    def window(self):
+        return "近一年" if self.period == "最新披露" else self.period
+
+    def replacing(self, position, new):
         names = list(self.names)
         names[position] = new
+        return replace(self, names=tuple(names))
+
+    def selecting(self, position, new):
+        names = self.replacing(position, new).names
         tags = "、".join(DISPLAY[k] for k in self.metrics)
-        names = [re.sub("a(500|50)", lambda m:m[0].upper(), s) for s in names]
-        return self.period + "、".join(names) + "的" + ("官方" if self.official else "") + tags + "是多少？"
+        return self.window + display_name("、".join(names)) + "的" + ("官方" if self.official else "") + tags + "是多少？"
 
 
 DISPLAY = {v:k for k,v in reversed(list(METRICS.items()))}
 DISPLAY.update(pe="PE", pe_ttm="PE TTM", pb="PB", close="收盘价", market_cap="总市值", dv_ttm="股息率")
+
+
+def display_name(name):
+    return re.sub(r"a(?=50)", "A", name)
 
 
 def period_for(q, now):
@@ -107,14 +119,14 @@ def parse(question, now):
     names = tuple(s.strip("的") for s in SEPARATOR.split(scope))
     if not names or any(not NAME.fullmatch(s) or re.search("请|你|我|里面|页面|去查|查下|找不",s) for s in names):
         return
-    if len(names)==1 and names[0] in ("a50","a500","a50指数","a500指数"):
-        return
     if not period:
+        if len(names)==1 and names[0] in FAMILIES:
+            return
         # For an undated, exact index valuation, use its own curve first.
         # Preserve the existing point readers for funds, short tickers,
         # live quotes, holdings proxies and ambiguous family comparisons.
-        exact = all(s in series.ALIASES or s in ("中概互联", "中概互联网", "中证a50", "中证a500",
-                    "中证a50指数", "中国互联网50", "中证海外中国互联网50") for s in names)
+        exact = all(s in series.ALIASES or s in ("中概互联", "中概互联网", "中国互联网50", "中证海外中国互联网50")
+                    or re.fullmatch(r"(?:中证|上证|深证|沪深)a\d{2,4}(?:指数)?", s) for s in names)
         if names==("银行",) and all(m in visuals.RATIOS for m in metrics):
             return Request(names,metrics,"近一年",{"window":"近一年"},official)
         if len(names) < 3 and not re.search("走势|曲线|折线图|画图|图表", q):
@@ -137,7 +149,7 @@ def targets(store, word, context):
     if word in ("申万银行", "同花顺银行"):
         code = next(c for c,n in BANK_NAMES.items() if n == word)
         return [series.Target("sector", code, word)]
-    if word in ("a50", "a50指数", "a500", "a500指数"):
+    if word in FAMILIES:
         matches = []
         for prefix in ("中证", "富时中国", "国证", "msci中国"):
             matches.extend(series.resolve(store, "index", prefix + word, context))
@@ -146,9 +158,47 @@ def targets(store, word, context):
     return series.resolve(store, "auto", word, context)
 
 
+def _near(a, b):
+    """One typo, including a transposition, but never change the number in an index."""
+    if abs(len(a)-len(b)) > 1 or min(len(a), len(b)) < 3 or re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            if len(a) < len(b):
+                return a[i:] == b[i+1:]
+            return a[i+1:] == b[i+1:] or a[i:i+2] == b[i:i+2][::-1] and a[i+2:] == b[i+2:]
+    return True
+
+
+def suggestions(store, word, context):
+    """Suggest public names only. A similar name is never a resolved target."""
+    word = normalized(word).removesuffix("指数")
+    if len(word) < 3 or re.fullmatch(r"\d+(?:\.[a-z]+)?", word):
+        return []
+    if "metric_names" not in store.cache:
+        names = set(series.ALIASES)
+        names.update(store.subject_catalog()[0].values())
+        for otc in (False, True):
+            for _, row in series.directory(store, otc):
+                names.add(row.get("name"))
+                if not otc:
+                    names.add(row.get("index_name"))
+        store.cache["metric_names"] = [(normalized(n).removesuffix("指数"), n) for n in names
+                                       if isinstance(n, str) and NAME.fullmatch(n)]
+    matches = [(len(key) != len(word), key, name) for key, name in store.cache["metric_names"]
+               if _near(word, key)]
+    proposed = {}
+    for _, _, name in sorted(matches)[:5]:
+        for target in targets(store, name, context):
+            proposed.setdefault((target.kind, target.code), target)
+    return list(proposed.values())[:4]
+
+
 def label(word, target):
     if not target:
-        return word.upper() if word.isascii() else word
+        return word.upper() if word.isascii() else display_name(word)
     if target.code == "H30533.CSI" and "中概互联" in word:
         return "中概互联网 · " + target.name
     if target.code in BANK_NAMES:
@@ -156,59 +206,161 @@ def label(word, target):
     return target.name
 
 
+def choice_name(t, word):
+    return t.name if t.code in BANK_NAMES or t.via and normalized(t.name) != normalized(word) else t.code
+
+
 def clarification(req, pos, options):
-    word = req.names[pos]
+    word = display_name(req.names[pos])
     choices = []
     for t in options[:6]:
         # Use the name for an unambiguous named index, code for a share class.
-        new = t.name if t.code in BANK_NAMES or t.via and t.name != word else t.code
+        new = choice_name(t, word)
         if action := visuals.choice(t.name, t.code, req.selecting(pos, new)):
             choices.append(action)
     rest = "、".join(v for i,v in enumerate(req.names) if i != pos)
-    prompt = f"请确认「{word}」的口径。"
+    prompt = f"「{word}」指的是哪个标的？"
     if choices and (choices[0]["code"]==BANK or len(choices)==1):
         choices[0]["primary"] = True
         prompt = f"「{word}」指的是{choices[0]['label']}吗？"
+    scope = req.window + ("的官方 " if req.official else "的 ") + "、".join(DISPLAY[k] for k in req.metrics)
+    prompt += f"选定后查看{scope}，也可回复名称或代码。" if choices else f"请回复全名或代码，继续查看{scope}。"
     if rest:
-        prompt += "其余保留" + re.sub("a(50|500)", lambda m:m[0].upper(), rest) + "。"
-    lead = f"按{req.period}查询" + "、".join(DISPLAY[k] for k in req.metrics)
+        prompt += "其余保留" + display_name(rest) + "。"
+    text = prompt
     if choices:
-        lead += "，可选" + "、".join(c["label"]+"（"+c["code"]+"）" for c in choices)
-    return prompt + "\n" + lead + "。", [], dict(choices=choices, prompt=prompt)
+        text += "\n可选" + "、".join(c["label"]+"（"+c["code"]+"）" for c in choices) + "。"
+    return text, [], dict(choices=choices, prompt=prompt)
 
 
-def follow_request(question, recent, now):
-    if len(question)>48 or len(recent) < 2 or [r["role"] for r in recent[-2:]] != ["user", "assistant"]:
+ASKING = re.compile(r"^(?:请确认「([^」]+)」|「([^」]+)」指的是|请确认所指的标的)")
+CHANGE = re.compile(r"^(?:那么?|改成|换成|再看|再查|看看|看|我说的是|我指的是|我想查的是|应该是|就是|选(?:择)?|是)+")
+ORDINAL = re.compile(r"第?([1-6一二三四五六])(?:个|只|项)?")
+
+
+def pending(recent):
+    return bool(recent and recent[-1]["role"] == "assistant" and
+                (ASKING.match(recent[-1]["text"]) or "未匹配" in recent[-1]["text"]))
+
+
+def is_edit(req, question, recent):
+    return not req or pending(recent) and (req.period == "最新披露" or bool(CHANGE.match(normalized(question))))
+
+
+def choosing_position(question, recent):
+    term = CHANGE.sub("", normalized(question).strip("?,。!.")).rstrip("呢呀")
+    return pending(recent) and "可选" in recent[-1]["text"] and bool(ORDINAL.fullmatch(term))
+
+
+def unresolved(req, reply):
+    """Identify the slot being clarified, including pre-button replies in saved chats."""
+    if match := ASKING.match(reply):
+        asked = normalized(match[1] or match[2] or "银行")
+        return next((i for i, w in enumerate(req.names) if normalized(w) == asked), None)
+    if "未匹配" in reply:
+        for i, word in enumerate(req.names):
+            if any(normalized(f"{word}·{DISPLAY[k]}未匹配") in normalized(reply) for k in req.metrics):
+                return i
+
+
+def pick(store, context, word, reply, term):
+    # Use the displayed order but accept only codes independently resolved in
+    # this request. A bare yes cannot select one of several equal candidates.
+    listed = re.findall(r"（([A-Z0-9]{2,12}(?:\.[A-Z]{2,4})?)）", reply or "")
+    if not listed and reply is not None and CONFIRM.fullmatch(term):
         return
-    previous, reply = (r["text"] for r in recent[-2:])
-    req = parse(previous, now)
-    if not req:
-        # Follow a typed confirmation or a second short change of window.
-        # Retain the original user list, never turn model prose into a query.
-        prior=follow_request(previous,recent[:-2],now)
-        if not prior:
+    options = targets(store, word, context) or suggestions(store, word, context)
+    if listed:
+        options = [t for code in listed for t in options if t.code == code]
+    if CONFIRM.fullmatch(term):
+        single = len(options) == 1 and len(listed) <= 1
+        default_bank = word in ("银行","银行指数","银行板块") and (not listed or listed[0] == BANK)
+        if single or default_bank and options and options[0].code == BANK:
+            return options[0]
+    elif m := ORDINAL.fullmatch(term):
+        i = windows.digits(m[1])-1
+        if 0 <= i < len(listed):
+            return next((t for t in options if t.code == listed[i]), None)
+    else:
+        found = [t for t in options if term in (normalized(t.name), normalized(t.code), normalized(t.code.split(".")[0]))]
+        if len(found) == 1:
+            return found[0]
+
+
+def change_request(req, reply, question, now, store, context):
+    """Change only what the user specified. Never use answer prose as a query."""
+    pos = unresolved(req, reply or "")
+    if reply is not None and pos is None and reply.partition("\n")[0] not in (req.window, req.window+" · 仅官方披露"):
+        # Before this fix a correction could have been answered with one
+        # official reading. Allow the next follow-up to recover its window.
+        if len(req.names) != 1 or not normalized(reply).startswith(normalized(req.names[0])+"(") or "官方" not in reply:
             return
-        req,selection=prior
-        if selection:
-            offered,choice=selection
-            if not (BANK in offered and "中证银行" in reply and CONFIRM.fullmatch(choice)):
-                return
-            req=replace(req,names=tuple("中证银行" if s in ("银行","银行指数","银行板块") else s for s in req.names))
     q = normalized(question).strip("?,。!.")
-    if reply.startswith(("请确认「", "请确认所指的标的")) or re.match(r"^「[^」]{1,32}」指的是",reply):
-        if not (CONFIRM.fullmatch(q) or len(q) <= 36 and q and q in normalized(reply)):
-            return
-        return req, (reply, q)
-    if not reply.startswith("近一年" if req.period=="最新披露" else req.period):
+    if not q or BLOCKED.search(q):
         return
-    # A short change of period/metric may retain subjects, never a new question.
-    change = re.sub(r"^(?:那么?|改成|换成|再看|再查|看看|看)", "", q).rstrip("的呢呀")
-    if change in METRICS:
-        return replace(req, metrics=(METRICS[change],)), None
-    rest, period, args = period_for(change, now)
-    if period and (not rest or rest.strip("的") in METRICS):
-        metrics=(METRICS[rest.strip("的")],) if rest else req.metrics
-        return replace(req, period=period, args=args, metrics=metrics), None
+    term = q if CONFIRM.fullmatch(q) else CHANGE.sub("", q).strip(",").rstrip("的呢呀")
+    rest, period, args = period_for(term, now)
+    if period:
+        req = replace(req, period=period, args=args)
+        if not rest:
+            return req
+    term = rest.strip("的")
+    if term in METRICS:
+        return replace(req, metrics=(METRICS[term],))
+    if not store:
+        return
+    if METRIC.search(term):
+        revised = parse(req.window + term, now)
+        if not revised or len(revised.names) != 1:
+            return
+        req = replace(req, metrics=revised.metrics, official=req.official or revised.official)
+        term = revised.names[0]
+    if not NAME.fullmatch(term):
+        return
+    if reply is None:
+        pos = next((i for i, w in enumerate(req.names) if w in ("银行","银行指数","银行板块")
+                    or len(targets(store, w, context)) != 1), None)
+    short_choice = CONFIRM.fullmatch(term) or ORDINAL.fullmatch(term)
+    if pos is not None and (short_choice or term.isascii()):
+        if chosen := pick(store, context, req.names[pos], reply, term):
+            return req.replacing(pos, choice_name(chosen, req.names[pos]))
+        if short_choice:
+            return req
+    if pos is None:
+        if len(req.names) != 1 or short_choice:
+            return
+        pos = 0
+    # Allow a different exact asset, not just one of the displayed options.
+    if targets(store, term, context):
+        return req.replacing(pos, term)
+
+
+def follow_request(question, recent, now, store=None, context=None):
+    if len(question)>48 or len(recent)<2 or [r["role"] for r in recent[-2:]] != ["user","assistant"]:
+        return
+    # Walk back only to the nearest complete user query, then replay short
+    # edits in order. A prefix retained across compression is user-only.
+    edits = []
+    for i in range(len(recent)-2, -1, -1):
+        if recent[i]["role"] != "user":
+            continue
+        reply = recent[i+1]["text"] if recent[i+1]["role"] == "assistant" else None
+        edits.append((reply, question))
+        question = recent[i]["text"]
+        req = parse(question, now)
+        if not is_edit(req, question, recent[:i]):
+            break
+        if not question or len(question)>48:
+            return
+    else:
+        return
+    if len(req.names)>8 or len(req.names)*len(req.metrics)>visuals.MAX_CHARTS:
+        return
+    for reply, question in reversed(edits):
+        req = change_request(req, reply, question, now, store, context or {})
+        if req is None:
+            return
+    return req
 
 
 def format_row(view):
@@ -226,6 +378,8 @@ def format_row(view):
         if "percentile" in view:
             text += f"，区间分位 {view['percentile']:.2f}%"
     text += f"，{n}/{expected} 个交易日" if expected else f"，{n} 期披露"
+    if expected and n < expected and view["points"][0][0] > view["requested"][0]:
+        text += "，区间内首条记录 " + view["points"][0][0]
     if view.get("estimated"):
         text += f"，含 {view['estimated']} 个估算值"
     if "跟踪指数为" in view.get("basis",""):
@@ -245,12 +399,10 @@ def error_message(error):
 
 def answer(store, question, context, recent, emit):
     req = parse(question, store.now)
-    selected = None
+    if is_edit(req, question, recent):
+        req = follow_request(question, recent, store.now, store, context) or req
     if not req:
-        follow = follow_request(question, recent, store.now)
-        if not follow:
-            return
-        req, selected = follow
+        return
     if len(req.names) > 8 or len(req.names) * len(req.metrics) > visuals.MAX_CHARTS:
         return "本次共 "+str(len(req.names))+" 个标的，"+str(len(req.metrics))+" 项指标。请分批查询，每次最多 8 个标的、12 条曲线。", [], {}
     spot = req.period=="最新披露"
@@ -262,33 +414,29 @@ def answer(store, question, context, recent, emit):
             options = targets(store, word, context)
         except (ValueError, OSError):
             options = []
-        if spot and (len(options)!=1 or options[0].kind not in ("index","sector")):
+        if word in FAMILIES and len(req.names) == 1 and len(options) < 2:
+            # A lone fund proxy cannot disambiguate a family.
             return
+        if not options:
+            if spot and word.removesuffix("指数") in ("中证a50","中证a500"):
+                return
+            nearby = suggestions(store, word, context)
+            if spot and not nearby:
+                return
+            if nearby or len(req.names) == 1:
+                return clarification(req, pos, nearby)
         if len(options) > 1 or word in ("银行", "银行指数", "银行板块") and options:
-            match = None
-            if selected:
-                reply, q = selected
-                # Only a choice that was actually offered in the immediately
-                # preceding turn can be selected by a bare "yes".
-                offered = [t for t in options if t.code in reply]
-                if offered and CONFIRM.fullmatch(q) and (len(offered) == 1 or offered[0].code == BANK):
-                    match = offered[0]
-                elif offered:
-                    match = next((t for t in offered if q in (normalized(t.code), normalized(t.name))), None)
-            if not match:
-                return clarification(req, pos, options)
-            options = [match]
-            selected = None
+            return clarification(req, pos, options)
+        if spot and (not options or options[0].kind not in ("index","sector")):
+            return
         resolved.append(options[0] if options else None)
-    if selected:
-        return
     views, sources, memo = [], [], {}
     if not spot:
         emit("step", label="读取历史曲线并核对样本", detail="、".join(DISPLAY[k] for k in req.metrics))
     for word, target in zip(req.names, resolved):
         title = label(word, target)
         for metric in req.metrics:
-            problem = "未匹配到标的，请补充全名或代码"
+            problem = "未匹配。你指的是哪个标的？请回复全名或代码。"
             if target:
                 try:
                     s = series.read_target(store, target, metric, req.args, official=req.official, memo=memo)
@@ -306,7 +454,7 @@ def answer(store, question, context, recent, emit):
             views.append(dict(name=title, code=target.code if target else "", metric=DISPLAY[metric], problem=problem))
     if spot:
         emit("step", label="核对指数最新读数和近一年曲线")
-    heading = ("近一年" if spot else req.period) + (" · 仅官方披露" if req.official else "")
+    heading = req.window + (" · 仅官方披露" if req.official else "")
     lines = [format_row(v) for v in views]
     text = heading + "\n\n" + "\n\n".join(lines)
     if len(text) > 2380:

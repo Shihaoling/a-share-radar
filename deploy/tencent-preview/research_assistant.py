@@ -1272,7 +1272,8 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
     if personal_trade_request(packet["question"]) and not (flow_requests and flows.amount_lookup(packet["question"])):
         emit("step",label="确认研究范围")
         return finish(TRADE_BOUNDARY,[])
-    if page in ("otc-funds","funds") and not summary:
+    if (page in ("otc-funds","funds") and not summary
+            and not metric_answers.choosing_position(packet["question"], recent)):
         choice=fund_lookup.visible_position(packet["question"],context)
         if choice is not None:
             if not choice:
