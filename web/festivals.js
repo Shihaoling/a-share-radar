@@ -26,7 +26,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=934df7c2007d2f9d';
+    css.href='/festivals.css?v=95603beefe9d017c';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
