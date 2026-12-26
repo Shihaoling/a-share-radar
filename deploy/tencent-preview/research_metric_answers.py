@@ -293,7 +293,8 @@ def answer(store, question, context, recent, emit):
                 try:
                     s = series.read_target(store, target, metric, req.args, official=req.official, memo=memo)
                     ref = len(sources) + 1
-                    view = visuals.chart(s, ref, name=title)
+                    view = visuals.chart(s, ref, name=title,
+                                         detailed=len(req.names) == len(req.metrics) == 1)
                     sources.append(dict(ref=ref, label=title+" · "+s.title, href=target.link(),
                                         date=max(s.data), count=len(s.data)))
                     views.append(view)

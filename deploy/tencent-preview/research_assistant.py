@@ -545,7 +545,9 @@ def parse_request(raw):
         raise ValueError
     packet = {"question": question.strip(), "suggested_skill": suggested,
               "conversation_summary": optional_summary(value.get("conversation_summary", "")),
-              "history": [{"role": row["role"], "text": row["text"]} for row in history]}
+              "history": [{"role": row["role"],
+                           "text": visuals.without_preview(row["text"]) if row["role"]=="assistant" else row["text"]}
+                          for row in history]}
     prefix=value.get("lookup_prefix",[])
     if (not isinstance(prefix,list) or len(prefix)>4 or
             any(not isinstance(q,str) or len(q)>160 for q in prefix)):
@@ -574,7 +576,7 @@ def parse_compression(raw):
         question, answer = turn.get("question"), turn.get("answer")
         if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1000:
             raise ValueError
-        result.append({"question": question, "answer": clean_answer(answer)})
+        result.append({"question": question, "answer": visuals.without_preview(clean_answer(answer))})
     return {"previous_summary": optional_summary(value.get("previous_summary", "")), "turns": result}
 
 
@@ -2303,6 +2305,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
         def emit(kind, **values):
+            # Already open pages may predate the graph module. Never change
+            # stored answers, citations or the series to accommodate those tabs.
+            support = self.headers.get("X-Guanlan-Views")
+            if kind == "answer" and support != "1":
+                values["answer"] = visuals.text_preview(
+                    values["answer"], values.get("progress", {}).get("visuals"), old_tab=not support)
             self.wfile.write((json.dumps({"type": kind, **values}, ensure_ascii=False) + "\n").encode())
             self.wfile.flush()
 

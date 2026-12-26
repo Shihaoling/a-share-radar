@@ -8,6 +8,7 @@ from research_flows import LABEL
 from research_assistant_skills import normalized
 
 MAX_POINTS = 420
+MAX_DAILY = 1500
 MAX_CHARTS = 12
 RATIOS = {"pe", "pe_ttm", "pb", "dv_ttm", "dividend_yield", "holding_yield", "holding_pe"}
 
@@ -28,11 +29,12 @@ def sample(rows):
     return visible + [rows[-1]]
 
 
-def chart(s, ref, *, name=None):
+def chart(s, ref, *, name=None, detailed=False):
     stats = distribution(s.pairs)
     first, last = stats["first"][0], stats["last"][0]
     dates = [d for d in s.interval.dates if first <= d <= last] if s.daily else sorted(s.data)
-    points = sample([[d, s.data.get(d), 1] if d in s.estimates else [d, s.data.get(d)] for d in dates])
+    rows = [[d, s.data.get(d), 1] if d in s.estimates else [d, s.data.get(d)] for d in dates]
+    points = sample(rows)
     view = dict(name=name or s.target.name, code=s.target.code, ref=ref, metric=s.title, unit=s.unit,
                 points=points, observed=stats["n"], mean=stats["mean"], low=list(stats["min"]), high=list(stats["max"]),
                 basis=s.basis, requested=[s.interval.start, s.interval.end], venue=s.venue)
@@ -40,6 +42,11 @@ def chart(s, ref, *, name=None):
         view["expected"] = len(s.interval.dates)
     if len(dates) > len(points):
         view["sampled"] = True
+        # Older open tabs reject a 'points' array over 420. Keep that preview
+        # intact and send only the other dates for a single daily line.
+        if detailed and s.daily and len(rows) <= MAX_DAILY and s.metric != "change_pct" and s.target.kind != "flow":
+            included = {p[0] for p in points}
+            view["other_days"] = [p for p in rows if p[0] not in included]
     if s.estimates:
         view["estimated"] = len(s.estimates)
     if s.live:
@@ -54,6 +61,51 @@ def chart(s, ref, *, name=None):
             view["ranks"]=[round(100*bisect_right(values,v)/len(values),2) if v is not None else None
                            for _,v,*_ in points]
     return view
+
+
+_OLD_TAB_NOTE = "点来源编号打开新页，再问可查看交互曲线。"
+_PREVIEW_LINE = re.compile(r"\n\n走势简图\n[▁▂▃▄▅▆▇█·]{2,16}(?=\n\n|$)")
+
+
+def text_preview(answer, view, *, old_tab=False):
+    """A wire-only projection for browsers that cannot draw the new cards yet."""
+    if not view or view.get("layout") != "metrics":
+        return answer
+    parts = answer.split("\n\n")
+    charts = view.get("charts", ())
+    if len(parts) != len(charts) + 1:
+        return answer
+    added = False
+    for i, card in enumerate(charts, 1):
+        points = card.get("points")
+        if not points or len(points) < 2 or card.get("bars"):
+            continue
+        if card.get("other_days"):
+            points = sorted(points + card["other_days"], key=lambda p: p[0])
+        low, high = card["low"][1], card["high"][1]
+        # Evenly spaced readings include both endpoints. A missing reading
+        # remains a gap, and a constant series is always a flat strip.
+        last = min(15, len(points) - 1)
+        def mark(value):
+            if value is None:
+                return "·"
+            if high <= low:
+                return "▄"
+            return "▁▂▃▄▅▆▇█"[max(0, min(7, round(7 * (value-low) / (high-low))))]
+        row = "".join(mark(points[round(k * (len(points)-1) / last)][1]) for k in range(last + 1))
+        parts[i] += "\n\n走势简图\n" + row
+        added = True
+    if added and old_tab:
+        parts.append(_OLD_TAB_NOTE)
+    result = "\n\n".join(parts)
+    return result if len(result) <= 2400 else answer
+
+
+def without_preview(answer):
+    """Guest clients echo their display text in follow-ups and compression."""
+    if "\n\n走势简图\n" not in answer:
+        return answer
+    return _PREVIEW_LINE.sub("", answer).removesuffix("\n\n" + _OLD_TAB_NOTE) or answer
 
 
 def cited_charts(box, refs):

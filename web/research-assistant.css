@@ -316,7 +316,7 @@
 #research-assistant .assistant-response:not(:empty){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:7px}
 .assistant-response>.assistant-message,.assistant-response>.assistant-sources[open]{grid-column:1/-1}
 #research-assistant .assistant-sources{border:0;padding-top:0}
-.assistant-reply-actions{justify-self:end}
+.assistant-reply-actions{justify-self:end;display:flex;gap:14px}
 #research-assistant .assistant-response:has(.assistant-sources) .assistant-reply-actions{grid-column:2}
 #research-assistant .assistant-progress.is-working summary{font-weight:550;color:var(--assistant-key)}
 .assistant-stage{overflow-wrap:anywhere}

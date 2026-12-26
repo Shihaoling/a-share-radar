@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"deploy"/"tencent-preview"))
 from pipeline.calendar import shanghai_now
-from research_assistant import chat, parse_request
+from research_assistant import Handler, chat, parse_compression, parse_request
 from research_assistant_history import History, UnknownConversation
 from research_assistant_skills import Published
 import research_metric_answers as answers
@@ -57,7 +57,7 @@ class MetricAnswers(unittest.TestCase):
         self.write(f"quote-output/cycles/{kind}/{code}.json",dict(kind=kind,code=code,**data))
 
     def ask(self,q,h=(),save=None,**extras):
-        packet=parse_request(json.dumps(dict(question=q,history=list(h),page_context={"page":"funds"},**extras)))
+        packet=parse_request(json.dumps(dict(question=q,history=list(h),page_context=extras.pop("page_context",{"page":"funds"}),**extras)))
         events=[]
         def forbidden(*a,**kw):
             self.fail("An exact read must not call the model")
@@ -166,6 +166,53 @@ class MetricAnswers(unittest.TestCase):
         self.assertNotIn("points",str(context))
         self.assertEqual(context["history"][-1]["text"],result["answer"])
 
+    def test_five_year_chinext_daily_line_retains_a_compatible_preview(self):
+        days=windows.between(date(2021,12,26),date(2026,12,25)).dates
+        rows=[[day,10+i/100] for i,day in enumerate(days)]
+        self.curve("index","399006.SZ",dict(fields=["date","pe_ttm"],rows=rows))
+        result=self.ask("给我看看近5年的创业板市盈率",page_context={"page":"overview"})
+        chart=result["progress"]["visuals"]["charts"][0]
+        self.assertEqual((chart["code"],chart["observed"],len(rows)),("399006.SZ",1212,1212))
+        self.assertEqual(sorted(chart["points"]+chart["other_days"]),rows)
+        self.assertLessEqual(len(chart["points"]),420)
+        self.assertEqual(len(chart["ranks"]),len(chart["points"]))
+        self.assertEqual(chart["percentile"],100)
+        many=self.ask("近5年创业板指、沪深300的市盈率")
+        self.assertTrue(all("other_days" not in c for c in many["progress"]["visuals"]["charts"]))
+
+    def test_older_browser_previews_do_not_pollute_history_or_reissue_the_query(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        event=self.ask(FULL)
+        original=event["answer"]
+        for support in ("1","pending",None):
+            handler=Mock(headers={"X-Guanlan-Views":support},wfile=BytesIO())
+            Handler.stream(handler,lambda emit:emit("answer",**event))
+            wire=json.loads(handler.wfile.getvalue())
+            self.assertEqual(wire["progress"],event["progress"])
+            self.assertEqual(event["answer"],original)
+            self.assertEqual(wire["answer"].count("走势简图"),0 if support=="1" else 4)
+            self.assertEqual("打开新页" in wire["answer"],support is None)
+            self.assertLessEqual(len(wire["answer"]),2400)
+            req=parse_request(json.dumps(dict(question="那25年呢？",history=self.turns(FULL,wire))))
+            self.assertEqual(req["history"][1]["text"],original)
+            turns=[dict(question=FULL,answer=wire["answer"])]*4
+            compressed=parse_compression(json.dumps({"turns":turns}))
+            self.assertEqual(compressed["turns"][0]["answer"],original)
+
+    def test_preview_keeps_gaps_and_missing_names_and_respects_size_limits(self):
+        samples=[["2024-01-02",3],["2024-01-03",None],["2024-01-04",3]]
+        line=dict(points=samples,low=samples[0],high=samples[-1])
+        view=dict(layout="metrics",charts=[line,dict(problem="未匹配")])
+        answer="2024年\n\n已知标的 [1]\n\n未知标的未匹配"
+        preview=views.text_preview(answer,view,old_tab=True)
+        self.assertIn("▄·▄",preview)
+        self.assertIn("未知标的未匹配",preview)
+        self.assertEqual(views.without_preview(preview),answer)
+        long="长"*(2400-len(answer))+answer
+        self.assertEqual(views.text_preview(long,view,old_tab=True),long)
+        self.assertEqual(views.text_preview(answer,dict(choices=[])),answer)
+
     def test_nulls_estimates_and_disclosures_are_honest(self):
         data={"source":"CSI","code":"000300","name":"沪深300","rows":[
             ["2024-01-02",10,1.23,None,None],["2024-01-04",20,1.34,None,"TR"]]}
@@ -194,6 +241,7 @@ class MetricAnswers(unittest.TestCase):
         s=rs.Series(rs.Target("index","000300.SH","沪深300"),"pe","PE","倍",
                     windows.Range(days[0],days[-1],days,"近12年"),data,"来源")
         view=views.chart(s,1)
+        self.assertNotIn("other_days",views.chart(s,1,detailed=True))
         self.assertLessEqual(len(view["points"]),views.MAX_POINTS)
         self.assertEqual(view["observed"],len(days)-1)
         self.assertEqual(view["mean"],5)

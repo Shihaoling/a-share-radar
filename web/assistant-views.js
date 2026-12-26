@@ -11,16 +11,29 @@ function svg(tag,props={}){
   return item;
 }
 
-function valid(c){
+function valid(c,limit=420){
   if(typeof c?.name!=='string'||typeof c.metric!=='string')return false;
   if(c.problem)return typeof c.problem==='string';
   if(!Number.isInteger(c.ref)||typeof c.unit!=='string')return false;
   if(c.amounts)return Array.isArray(c.amounts)&&c.amounts.length>0&&c.amounts.length<=12&&
     c.amounts.every(r=>Array.isArray(r)&&typeof r[0]==='string'&&numeric(r[1]));
   const p=c.points;
-  return Array.isArray(p)&&p.length>0&&p.length<=420&&numeric(c.mean)&&
+  return Array.isArray(p)&&p.length>0&&p.length<=limit&&numeric(c.mean)&&
     p.every((r,i)=>Array.isArray(r)&&stamp(r[0])&&(!i||r[0]>p[i-1][0])&&
       (numeric(r[1])||r[1]===null)&&(!r[2]||r[2]===1))&&numeric(p[0][1])&&numeric(p.at(-1)[1]);
+}
+
+function dailyLine(c){
+  // Releases before full daily series understand only the compact preview.
+  // Keep that preview usable even if the extra rows cannot be verified.
+  const extra=c.other_days;
+  if(!c.sampled||c.bars||!c.points||!Array.isArray(extra)||!extra.length||
+      c.points.length+extra.length>1500||extra.some(p=>!Array.isArray(p)||!stamp(p[0])))return c;
+  const points=c.points.concat(extra).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  const full={...c,points,sampled:false};
+  if(points[0]!==c.points[0]||points.at(-1)!==c.points.at(-1)||!valid(full,1500)||
+     points.filter(p=>numeric(p[1])).length!==c.observed)return c;
+  return full;
 }
 
 function format(c,n,signed=false){
@@ -28,18 +41,49 @@ function format(c,n,signed=false){
   return (signed&&n>0?'+':'')+n.toLocaleString('zh-CN',{minimumFractionDigits:places,maximumFractionDigits:places});
 }
 
-function chart(node,c,readout){
+function chart(node,c,readout,axis){
   const points=c.points, last=points.length-1;
   const shell=node('div','av-plot');
-  const width=320, height=82;
-  const drawing=svg('svg',{viewBox:'0 0 320 82',preserveAspectRatio:'none','aria-hidden':true});
+  const long=last>=420&&!c.bars;
+  const width=320, height=long?128:82;
+  const drawing=svg('svg',{viewBox:'0 0 320 '+height,preserveAspectRatio:'none','aria-hidden':true});
   const values=points.map(p=>p[1]).filter(numeric);
   if(c.bars)values.push(0);
   const floor=Math.min(...values), ceiling=Math.max(...values);
   const x=i=>4+312*i/last;
-  const y=v=>ceiling===floor?height/2:height-7-(v-floor)*68/(ceiling-floor);
+  const y=v=>ceiling===floor?height/2:height-7-(v-floor)*(height-14)/(ceiling-floor);
   const xy=(i,v)=>x(i).toFixed(2)+' '+y(v).toFixed(2);
   const baseline=y(c.bars?0:c.mean);
+  if(long){
+    shell.classList.add('av-long');
+    const scale=node('div','av-scale');
+    scale.setAttribute('aria-hidden','true');
+    const tick=v=>{
+      const exact=format(c,v);
+      const short=exact.length<=6?exact:v.toLocaleString('zh-CN',{notation:'compact',maximumSignificantDigits:3});
+      const label=node('span','',short.length<=6?short:v.toExponential(1));
+      label.style.top=100*y(v)/height+'%';
+      scale.append(label);
+    };
+    if(ceiling!==floor){
+      tick(ceiling);tick(floor);
+      if(baseline>30&&baseline<height-30)tick(c.mean);
+    }else tick(c.mean);
+    shell.append(scale);
+    axis.classList.add('av-years');
+    let previous=0;
+    for(let j=1;j<=last;j++){
+      const year=points[j][0].slice(0,4);
+      if(points[j-1][0].startsWith(year))continue;
+      const left=x(j)/width;
+      drawing.append(svg('line',{x1:x(j),x2:x(j),y1:5,y2:height-2,class:'av-year'}));
+      if(left<.32||left>.68||left-previous<.2)continue;
+      const label=node('span','av-year-label',year);
+      label.style.left=100*left+'%';
+      axis.append(label);
+      previous=left;
+    }
+  }
   drawing.append(svg('line',{x1:4,x2:width-4,y1:baseline,y2:baseline,class:'av-axis'}));
   if(c.bars){
     const band=Math.max(.7,Math.min(20,235/last));
@@ -56,7 +100,7 @@ function chart(node,c,readout){
     defs.append(gradient);
     const path=points.map(([,v],i)=>numeric(v)?xy(i,v):'').filter(Boolean).join(' L');
     // Missing dates are never drawn as zero. The cursor reports the gap.
-    drawing.prepend(defs,svg('path',{d:'M'+path+' L316 82 L4 82 Z',fill:'url(#'+id+')'}));
+    drawing.prepend(defs,svg('path',{d:'M'+path+' L316 '+height+' L4 '+height+' Z',fill:'url(#'+id+')'}));
     drawing.append(svg('path',{d:'M'+path,fill:'none',class:'av-line','vector-effect':'non-scaling-stroke'}));
   }
   const rule=svg('line',{y1:0,y2:height,class:'av-rule',opacity:0});
@@ -201,10 +245,9 @@ function metricCard({node,inline},c,i){
   if(c.points.length>1){
     metric('均值',format(c,c.mean)+c.unit);
     if(numeric(c.percentile))rank=metric('区间分位',format(c,c.percentile)+'%');
-    card.append(chart(node,c,readout));
     const axis=node('div','av-dates');
     axis.append(node('span','',first[0]),node('span','',end[0]));
-    card.append(axis);
+    card.append(chart(node,c,readout,axis),axis);
   }else{
     readout(first[0]+(first[2]?' · 估算':''),format(c,first[1],c.bars)+c.unit,first[1],false);
   }
@@ -322,8 +365,9 @@ function prose(ctx,text){
 export function enhance(ctx){
   const {node,view,message,plain,inline}=ctx;
   const container=document.createDocumentFragment();
-  const charts=view?.charts;
-  const plots=Array.isArray(charts)&&charts.length>0&&charts.length<=12&&charts.every(valid);
+  let charts=view?.charts;
+  const plots=Array.isArray(charts)&&charts.length>0&&charts.length<=12&&charts.every(c=>valid(c));
+  if(plots&&charts.length===1)charts=[dailyLine(charts[0])];
   const metrics=plots&&view.layout==='metrics';
   const flow=plots&&view.layout==='flow';
   if(metrics){

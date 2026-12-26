@@ -47,6 +47,14 @@
 }
 .av-plot:focus-visible,.av-choice:focus-visible,.av-about summary:focus-visible {outline:2px solid var(--accent);border-radius:7px}
 .av-plot svg {width:100%;height:100%;display:block;overflow:visible;pointer-events:none}
+.av-long,.av-years {width:calc(100% - 39px);margin-left:39px;position:relative}
+.av-long {height:clamp(115px,41cqw,172px);margin-top:13px}
+.av-year {stroke:var(--rule);stroke-width:.65;stroke-opacity:.58}
+.av-scale,.av-year-label {color:var(--quiet);pointer-events:none;font-size:10px;font-variant-numeric:tabular-nums}
+.av-scale {position:absolute;inset:0 auto 0 -42px;width:40px}
+.av-scale span {position:absolute;right:0;transform:translateY(-50%);white-space:nowrap}
+.av-year-label {position:absolute;transform:translateX(-50%)}
+@container answer (width < 310px) {.av-year-label {display:none}}
 .av-axis {stroke:var(--rule);stroke-width:1;stroke-dasharray:3 3}
 .av-line {stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
 .av-rule {stroke:currentColor;stroke-opacity:.6;stroke-dasharray:2 2}

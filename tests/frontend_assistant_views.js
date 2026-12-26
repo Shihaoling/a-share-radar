@@ -56,6 +56,27 @@ for(const c of [{unit:'%'},{basis:'其他'},{points:[['2024-01-04',9]]},{points:
 }
 assert.equal(show([{...series,points:[['2024-01-04',8]]}]).descendants('av-plot').length,0);
 assert.equal(show([{...series,points:[['2024-01-04','9']]}]).descendants('av-card').length,0);
+// Five years of daily observations must not be rejected by the 420-point
+// preview limit. The full graph uses every day and recomputes the cursor rank.
+const daily=Array.from({length:1212},(_,i)=>[
+  new Date(Date.UTC(2021,11,27+i)).toISOString().slice(0,10),i+1
+]);
+const longSeries={...series,name:'创业板指',points:[daily[0],daily.at(-1)],sampled:true,
+  ranks:[.08,100],mean:606.5,observed:1212,expected:1212,other_days:daily.slice(1,-1)};
+const longCard=show([longSeries]),dailyPlot=longCard.descendants('av-plot')[0];
+assert.equal(dailyPlot.attrs['aria-valuemax'],'1211');
+assert.equal(longCard.descendants('av-long').length,1);
+assert.equal(longCard.descendants('av-scale').length,1);
+assert.ok(!longCard.descendants('av-about')[0].children[0].textContent.includes('抽样'));
+for(const key of ['Home','ArrowRight'])dailyPlot.handlers.keydown({key,preventDefault(){}});
+assert.equal(dailyPlot.attrs['aria-valuetext'],daily[1][0]+' 2.00倍');
+assert.equal(longCard.descendants('av-stat')[1].children[1].textContent,'0.17%');
+assert.equal(longSeries.points.length,2);
+for(const bad of [undefined,daily.slice(1,-2),[daily[0]],Array(1600).fill(daily[1]),[null]]){
+  const fallback=show([{...longSeries,other_days:bad}]);
+  assert.equal(fallback.descendants('av-plot')[0].attrs['aria-valuemax'],'1');
+  assert.ok(fallback.descendants('av-about')[0].children[0].textContent.includes('抽样'));
+}
 assert.equal(render(undefined,'**成交**看活跃度。\n\n**估值**看相对价格。').message.descendants('av-point').length,2);
 assert.equal(render(undefined,'|对象|说明|\n|---|---|\n|银行|读数 [1]|').message.descendants('av-data-row').length,1);
 const flow=render({layout:'flow',charts:[{name:'分档',metric:'净额',unit:'亿元',ref:1,amounts:[['主力',1],['中单',-1]]}]},

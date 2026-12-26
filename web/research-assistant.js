@@ -315,14 +315,30 @@
       .replace(/(^|[。！？\n])\s*(?:以上(?:内容|分析|信息|研判|结论)?仅供参考|(?:以上(?:内容|分析|信息|研判|结论)?|本回答|本分析)不构成(?:任何)?投资建议|投资有风险[，、,]\s*入市需谨慎)[。！! ]*(?=\n|$)/g, '$1').trim();
   }
   let expanded = false, reveal = null;
-  let views, viewLoad;
-  function prepareViews(){
-    if(viewLoad)return;
+  let views, viewLoad, attempt=0;
+  async function loadViews(){
+    const suffix=attempt?'&retry='+attempt:'';
+    attempt++;
     const style=node('link');
     style.rel='stylesheet';
-    style.href='/assistant-views.css?v=ae9c039c51c6b3a7';
-    document.head.append(style);
-    viewLoad=import('/assistant-views.js?v=0fbd04220c819662').then(v=>views=v).catch(()=>{viewLoad=null;});
+    style.href='/assistant-views.css?v=1ebeda70dc3c8e49'+suffix;
+    const css=new Promise((resolve,reject)=>{
+      style.onload=resolve;
+      style.onerror=reject;
+      document.head.append(style);
+    });
+    let timer;
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
+    try {
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=6ec898b8fa2dd196'+suffix),css])]);
+    } catch(error){
+      style.remove();
+      throw error;
+    } finally {clearTimeout(timer);}
+  }
+  function prepareViews(){
+    // A failed module URL can stay failed for the whole lifetime of a tab.
+    return viewLoad??=loadViews().catch(loadViews).catch(()=>{});
   }
   function display(open) {
     if (expanded === open) return;
@@ -464,9 +480,24 @@
         }});
       } catch { /* Keep the original text and links when a visual is unavailable. */ }
     }
-    if(views)enhance();
-    else viewLoad?.then(()=>{enhance();requestAnimationFrame(updateJump);});
     const actions=node('div','assistant-reply-actions');
+    if(views)enhance();
+    else {
+      const retry=node('button','assistant-copy','重新加载图表');
+      retry.type='button';
+      async function paint(){
+        retry.hidden=true;
+        await prepareViews();
+        if(views){
+          retry.remove();
+          enhance();
+          requestAnimationFrame(updateJump);
+        }else retry.hidden=false;
+      }
+      retry.onclick=()=>{if(!views)viewLoad=null;paint();};
+      if(view)actions.append(retry);
+      paint();
+    }
     if(navigator.clipboard?.writeText){
       const copy=node('button','assistant-copy','复制回答');
       copy.type='button';
@@ -836,7 +867,7 @@
   }
   function post(path, body, signal) {
     return fetch(api + path, {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+      method:'POST', headers:{'Content-Type':'application/json','X-Guanlan-Views':views?'1':'pending'}, body:JSON.stringify(body),
       signal, credentials:'same-origin',priority:path==='chat'?'high':'low',
     });
   }
