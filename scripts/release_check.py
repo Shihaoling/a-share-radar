@@ -36,7 +36,7 @@ ESSENTIAL = {
     "funds": ("funds","otc_funds","listed_directory","fund_nav_cache","fund_valuation","research_fund_lookup",
               "daily_valuations"),
     "assistant": ("research_assistant","research_compass","research_briefs_sources","research_reports","research_valuation",
-                  "research_intraday","research_panel_reading"),
+                  "research_intraday","research_panel_reading","research_metric_answers","research_native"),
     "news": ("cloud_news","news_incremental","document_queue","disclosure_queue",
              "disclosure_validation","model_plan"),
     "ui": ("frontend","workbench_build","admin_account_dom"),

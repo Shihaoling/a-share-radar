@@ -12,6 +12,8 @@ from research_fast import fields_of, fund_alias, instrument_request, plain
 CODE = re.compile(r"[0-9]{6}\.(?:OF|SZ|SH)")
 NAME = re.compile(r"[\w.·&()\-]{2,60}")
 FAMILY = re.compile(r"(富时(?:中国)?|中证|国证|msci(?:中国)?)?a(50|500)(?![0-9])")
+INTERNET_50 = re.compile(r"(?:易方达)?(?:中概互联(?:网)?(?:50)?|(?:中证海外)?中国互联网50)(?:etf)?(?:联接)?(?:易方达)?"
+                         r"(?:(人民币|美元|cny|usd)?([ac])(?:类)?)?")
 A50_GROUPS = ("富时中国", "中证", "MSCI中国", "国证")
 DETAILS = ("key","label","unit","value","as_of","basis","report_date","ann_date",
            "coverage_pct","stock_count","disclosed_stock_count","percentile",
@@ -200,8 +202,7 @@ def matches(store, subject, context, *, venue=None, limit=8):
         return []
     # Mirror the fund search's published short name. Restrict it to the
     # overseas China Internet *50* product and actual catalogued share classes.
-    alias=re.fullmatch(r"(?:易方达)?(?:中概互联(?:网)?(?:50)?|中国互联网50)(?:etf)?(?:联接)?(?:易方达)?"
-                       r"(?:(人民币|美元|cny|usd)?([ac])(?:类)?)?",term)
+    alias=INTERNET_50.fullmatch(term)
     if alias:
         if alias[2] or "联接" in term:
             if "场内" in subject:

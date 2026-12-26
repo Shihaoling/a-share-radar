@@ -12,6 +12,7 @@
       <header class="assistant-header">
         <span class="assistant-orb" aria-hidden="true"></span>
         <div><h2 id="assistant-title">研究助手</h2><p id="assistant-page-context" hidden></p></div>
+        <button id="assistant-latest" type="button" class="assistant-control" title="回到最新消息" aria-label="回到最新消息" hidden>↓</button>
         <button id="assistant-history-toggle" class="assistant-control" type="button" title="历史对话" aria-label="历史对话" aria-expanded="false" aria-controls="assistant-history-menu" hidden>↺</button>
         <button id="assistant-new" class="assistant-control" type="button" title="新对话" aria-label="新对话">＋</button>
         <button id="assistant-close" class="assistant-control" type="button" title="收起助手" aria-label="收起助手">×</button>
@@ -29,7 +30,6 @@
         </div>
         <button id="assistant-older" class="assistant-older" type="button" hidden>加载更早的对话</button>
         <div id="assistant-turns" role="log" aria-label="研究对话" aria-live="polite"></div>
-        <button id="assistant-latest" type="button" class="assistant-control" title="回到最新消息" aria-label="回到最新消息" hidden>↓</button>
       </div>
       <form id="assistant-form" class="assistant-form">
         <div class="assistant-effort-row">
@@ -315,6 +315,15 @@
       .replace(/(^|[。！？\n])\s*(?:以上(?:内容|分析|信息|研判|结论)?仅供参考|(?:以上(?:内容|分析|信息|研判|结论)?|本回答|本分析)不构成(?:任何)?投资建议|投资有风险[，、,]\s*入市需谨慎)[。！! ]*(?=\n|$)/g, '$1').trim();
   }
   let expanded = false, reveal = null;
+  let views, viewLoad;
+  function prepareViews(){
+    if(viewLoad)return;
+    const style=node('link');
+    style.rel='stylesheet';
+    style.href='/assistant-views.css?v=ae9c039c51c6b3a7';
+    document.head.append(style);
+    viewLoad=import('/assistant-views.js?v=123e1b06598581a5').then(v=>views=v).catch(()=>{viewLoad=null;});
+  }
   function display(open) {
     if (expanded === open) return;
     expanded = open;
@@ -324,6 +333,7 @@
     const animate = typeof dock.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     toggle.hidden = dock.hidden = false;
     if (open) {
+      prepareViews();
       paintEffort();
       syncPage();
       if (request) close.focus({preventScroll:true});
@@ -394,20 +404,19 @@
         setComplete(turn,'分析过程 '+turn.steps.children.length+' 步',
           item.progress.display_ms??item.progress.elapsed_ms,item.progress.local?'local':item.progress.display_ms==null?'saved':'screen');
       } else turn.progress.hidden = true;
-      renderAnswer(turn.response,item.answer,item.sources);
+      renderAnswer(turn.response,item.answer,item.sources,item.progress?.visuals);
       showSources(turn.response, item.sources, item.progress?.items);
     }
   }
   // Only plain text, emphasis and numbered references. Never interpret HTML
   // or destinations supplied in the prose as markup.
-  function renderAnswer(container,answer,sources){
+  function renderAnswer(container,answer,sources,view){
     const plain=answerText(answer);
     const message=node('div','assistant-message assistant-answer');
     const report=pageContext()?.report_id;
     const documents=sources?.filter(r=>/^\/reports\/\?id=[a-f0-9]{24}$/.test(r.href))||[];
     const pinned=report&&documents.length===1&&documents[0].href==='/reports/?id='+report;
-    for(const paragraph of plain.split(/\n\s*\n/)){
-      const p=node('p');
+    function inline(p,paragraph){
       for(const token of paragraph.split(/(\*\*[^*\n]{1,120}\*\*|\[\d{1,2}\]|第\s*\d{1,5}\s*页)/g)){
         const match=pinned&&/^第\s*(\d{1,4})\s*页$/.exec(token);
         const page=match&&Number(match[1]);
@@ -440,9 +449,23 @@
           link.target='_blank';link.rel='noopener noreferrer';p.append(link);
         }else p.append(document.createTextNode(token));
       }
+    }
+    for(const paragraph of plain.split(/\n\s*\n/)){
+      const p=node('p');
+      inline(p,paragraph);
       message.append(p);
     }
     container.append(message);
+    function enhance(){
+      if(!views||!container.contains(message))return;
+      try {
+        views.enhance({message,plain,view,inline,node,choose:q=>{
+          if(!request&&!loading&&mode&&turns.lastElementChild?.contains(message))submit(q,undefined,true);
+        }});
+      } catch { /* Keep the original text and links when a visual is unavailable. */ }
+    }
+    if(views)enhance();
+    else viewLoad?.then(()=>{enhance();requestAnimationFrame(updateJump);});
     const actions=node('div','assistant-reply-actions');
     if(navigator.clipboard?.writeText){
       const copy=node('button','assistant-copy','复制回答');
@@ -655,7 +678,7 @@
     } else if (event.type === 'answer') {
       turn.readout?.remove();
       turn.preview?.remove();
-      renderAnswer(turn.response,event.answer,event.sources);
+      renderAnswer(turn.response,event.answer,event.sources,event.progress?.visuals);
       showSources(turn.response, event.sources, event.items);
       finishAnswer(turn,event);
       openRequestedPages(event.open);
@@ -861,7 +884,7 @@
     }
   }
 
-  async function submit(question, skill) {
+  async function submit(question, skill, keepDraft=false) {
     question = question.trim();
     if (!question || !mode || request || loading) return;
     const started=performance.now();
@@ -878,7 +901,7 @@
       if(seconds>=3&&!turn.steps.children.length)turn.stage.textContent=turn.preview?'等待服务器核对并保存':'等待服务器响应';
     }, 1000);
     scroll();
-    input.value = '';
+    if(!keepDraft)input.value = '';
     sync();
     try {
       const context = mode === 'account' ? {save_history:true, viewer, conversation_id:current || null} : guestContext();

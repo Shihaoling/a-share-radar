@@ -170,9 +170,11 @@ class Toolbox:
         self.ops=[]
         self.calls=0
         self.errors=[]
+        self.unavailable={}
 
     def execute(self,name,args):
         self.calls+=1
+        explicit=None
         try:
             if self.calls>12 or monotonic()>=self.deadline-1:
                 return {"error":"本轮工具预算已到，请基于已有证据回答"}
@@ -180,13 +182,25 @@ class Toolbox:
             key=_cache_key(name,args)
             if key in self.cache:
                 return {**self.cache[key],"repeated":True}
+            if name in ("read_series","resolve_asset"):
+                term=args.get("subject","").strip()
+                if (re.fullmatch(r"[\w&.·\-()（） ]{2,42}",term) and normalized(term) in normalized(self.question)
+                        and normalized(term) not in series.MARKETS|set(series.FLOWS)):
+                    explicit=(normalized(term),args.get("metric",""))
             if name=="read_series":
                 r=self._series(args)
+                if explicit:
+                    self.unavailable.pop(explicit,None)
+                    self.unavailable.pop((explicit[0],""),None)
             elif name=="calculate":
                 r=self._calculate(args)
             elif name=="resolve_asset":
                 choices=series.resolve(self.store,args.get("kind","auto"),args["subject"],self.context)
                 r={"choices":[dict(kind=c.kind,name=c.name,code=c.code) for c in choices]}
+                if explicit and not choices:
+                    self.unavailable[explicit]=(term,"未匹配到标的")
+                elif explicit:
+                    self.unavailable.pop(explicit,None)
                 self.emit("step",label="核对标的名称与代码",detail=f"{len(choices)} 个匹配")
             else:
                 r=self._lookup(args)
@@ -199,6 +213,8 @@ class Toolbox:
             if not re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9，。 /、（）： ·%+.=_\-至]{1,146}",reason) or not re.search("[\u3400-\u9fff]",reason):
                 reason="没有取得所需观测值，请检查工具参数和可查范围"
             self.errors.append(reason)
+            if explicit and name=="read_series":
+                self.unavailable[explicit]=(term,reason)
             self.emit("step",label="核对查询范围",detail=reason[:90])
             return {"error":reason}
 

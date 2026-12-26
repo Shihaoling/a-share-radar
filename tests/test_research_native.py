@@ -99,6 +99,19 @@ class NativeTests(unittest.TestCase):
         self.assertIn("14.00",r["answer"])
         self.assertIn("22 个交易日",r["answer"])
         self.assertEqual(len(r["sources"]),1)
+        v=r["progress"]["visuals"]
+        self.assertEqual(v["layout"],"flow")
+        self.assertEqual([p[1] for p in v["charts"][0]["points"]],self.x)
+
+    def test_unanswered_named_asset_survives_native_fallback(self):
+        q="分析近一个月上证指数、无此指数的市盈率和变化原因"
+        result=self.ask(q,[functions(("read_series",dict(INDEX,metric="pe")),
+                                      ("resolve_asset",dict(subject="无此指数"))),
+                           transport.ModelFailure("assistant_timeout",0)])
+        self.assertIn("无此指数",result["answer"])
+        self.assertIn("未匹配",result["answer"])
+        self.assertEqual(len(result["sources"]),1)
+        self.assertEqual(result["progress"]["visuals"]["charts"][0]["code"],"000001.SH")
 
     def test_incomplete_month_uses_subtotal(self):
         self.book["history"].pop(4)

@@ -6,8 +6,10 @@ import re
 
 from pipeline.calendar import KNOWN_YEARS, is_trading_day, previous_trading_day, shanghai_now
 from global_indices import CALENDAR_YEARS, last_completed, session
+from benchmark_sessions import UNIONS
 
 YEARS={"CN":KNOWN_YEARS,**CALENDAR_YEARS}
+YEARS.update({key:frozenset.intersection(*(YEARS[v] for v in venues)) for key,venues in UNIONS.items()})
 
 NUM=r"(?:[1-9]\d{0,3}|[一二两三四五六七八九十]{1,3})"
 DURATION=re.compile(r"(?:最近|过去|近|这|连续)("+NUM+r")(?:个)?(交易日|工作日|自然日|个月|月|周|年|季度|天|日)")
@@ -45,11 +47,24 @@ def opened(d,venue="CN"):
         return False
     if venue=="CN":
         return is_trading_day(d) is True
+    if venue in UNIONS:
+        return any(opened(d,v) for v in UNIONS[venue])
     return bool(session(venue,d)) if venue in ("HK","US") else False
 
 
 def latest(now,venue="CN",*,live=False):
     now=shanghai_now(now)
+    if venue in UNIONS:
+        # A date is complete only after every market open that day closed.
+        # In particular an HK-only day needn't wait for a US session.
+        closed={v:latest(now,v) for v in UNIONS[venue]}
+        day=max(d for d in closed.values() if d is not None)
+        while day.year in YEARS[venue]:
+            active=[v for v in closed if opened(day,v)]
+            if active and all(closed[v] and day<=closed[v] for v in active):
+                return day
+            day-=ONE
+        return None
     if venue in ("HK","US"):
         return last_completed(venue,now).date()
     threshold="09:30" if live else "15:00"

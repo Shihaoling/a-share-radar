@@ -19,6 +19,7 @@ import time
 
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from global_indices import session as overseas_session, last_completed
+from benchmark_sessions import market_for, UNIONS
 from relay_common import STATE
 from relay_quotes import publish
 from research_valuation import read_packet
@@ -52,19 +53,6 @@ def stamp(value):
         return ""
 
 
-def market_for(info):
-    # Currency alone cannot identify the market. These RMB benchmarks
-    # include listings on both Hong Kong and overseas exchanges.
-    if info.get("code") in ("H30533","930604","H11136"):
-        return "CROSS"
-    if info.get("code")=="930796":
-        return "GLOBAL"
-    if (info.get("currency") in ("HKD","CNY") and
-            (info.get("full") or "").startswith(("中证港股通","中证香港","中证国新港股通"))):
-        return "HK"
-    return "CN"
-
-
 def session(d,market="CN"):
     if d<FIRST:
         return False
@@ -73,9 +61,8 @@ def session(d,market="CN"):
     if market=="CN":
         return is_trading_day(d) is True
     day=date.fromisoformat(d)
-    if market in ("CROSS","GLOBAL"):
-        return bool(overseas_session("HK",day) or overseas_session("US",day)
-                    or market=="GLOBAL" and is_trading_day(day))
+    if market in UNIONS:
+        return any(session(d, venue) for venue in UNIONS[market])
     return bool(overseas_session(market,day))
 
 

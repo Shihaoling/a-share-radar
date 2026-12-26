@@ -565,8 +565,9 @@ def _format(q,data):
     return text.replace("元","港元") if q.scope=="south" else text
 
 
-def evidence(store,q):
-    values=_read(store,q)
+def evidence(store,q,*,values=None):
+    if values is None:
+        values=_read(store,q)
     message=_format(q,values)
     facts={"fund_flow":message,"scope":SOURCE_NAMES[q.scope],
            "basis":"累计净额，流入减流出。主力为超大单与大单之和，不能再次相加。分档不代表实际投资者身份。"

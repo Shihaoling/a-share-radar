@@ -388,7 +388,7 @@ def partial(box,packet):
     rows=[r for r in box.results if r.get("series")]
     if rows:
         relevant={i for r in box.ops[-3:] for i in r["refs"]}
-        chosen=[r for r in rows if r["ref"] in relevant] or rows[:3]
+        chosen=[r for r in rows if r["ref"] in relevant] or rows
         pairs={(v.get("a"),v.get("b"),v.get("settings",{}).get("lag",0)) for v in box.ops if v["op"]=="by_sign"}
         ops=[v for v in box.ops if not (v["op"]=="correlation" and (v["a"],v.get("b"),v.get("settings",{}).get("lag",0)) in pairs)]
         sections=[_calculation(box,r) for r in ops[-3:]]
@@ -396,7 +396,7 @@ def partial(box,packet):
             start,end=chosen[0]["requested"]
             sections.insert(0,start+" 至 "+end)
         else:
-            sections.extend(_summary(box,r) for r in chosen[:4])
+            sections.extend(_summary(box,r) for r in chosen)
         answer="\n\n".join(v for v in sections if v)
         return {"answer":answer[:2380]}
     for hit in reversed(box.cache.values()):

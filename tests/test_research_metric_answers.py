@@ -1,0 +1,235 @@
+"""History reads, provenance and reply presentation for the research assistant."""
+from datetime import date, datetime
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"deploy"/"tencent-preview"))
+from pipeline.calendar import shanghai_now
+from research_assistant import chat, parse_request
+from research_assistant_history import History, UnknownConversation
+from research_assistant_skills import Published
+import research_metric_answers as answers
+import research_series as rs
+import research_visuals as views
+import research_windows as windows
+
+QUESTION="24年银行、中证a50、沪深300、中概互联网的pe是多少"
+FULL="2024年中证银行、中证A50、沪深300、中概互联网的PE是多少？"
+NAMES=["中证银行","中证A50","沪深300","中概互联网 · 中国互联网50"]
+CODES=["399986.SZ","930050.CSI","000300.SH","H30533.CSI"]
+NOW=shanghai_now(datetime(2026,12,26,11))
+
+
+class MetricAnswers(unittest.TestCase):
+    def setUp(self):
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.write("site/ths-sector-catalog.json",{
+            "items":[{"code":"881155.TI","name":"银行"}],"sw_items":[{"code":"801780.SI","name":"银行"}]})
+        self.write("request-usage/public-funds.json",{"funds":[
+            dict(code="159593.SZ",name="平安中证A50ETF",index_name="中证A50",index_code=CODES[1]),
+            dict(code="159338.SZ",name="中证A500ETF",index_name="中证A500",index_code="000510.SH"),
+            dict(code="513050.SH",name="易方达中证海外中国互联网50ETF(QDII)",index_name="中国互联网50",index_code=CODES[3])]})
+        self.cn=windows.between(date(2024,1,1),date(2024,12,31))
+        self.cross=windows.between(date(2024,1,1),date(2024,12,31),"CROSS")
+        for i,(kind,code) in enumerate([("sector",CODES[0]),("fund","159593.SZ"),("index",CODES[2]),("fund","513050.SH")]):
+            period=self.cross if i==3 else self.cn
+            rows=[[d,10+i+j/100,2+i,None,None] for j,d in enumerate(period.dates)]
+            rows.append(["2025-01-02",128,12,None,None])
+            book=dict(source="CSI",code=CODES[i].split(".")[0],name=NAMES[i],rows=rows)
+            # The wrapper quotes are intentionally different from its benchmark.
+            self.curve(kind,code,dict(fields=["date","close","pb"],rows=[[d,88,1+i] for d in period.dates],
+                                     daily_valuations=dict(benchmark=book)))
+        self.curve("sector","801780.SI",dict(fields=["date","pe_ttm"],rows=[["2024-12-31",10]]))
+        self.state=lambda now:Published(now,self.root,self.root/"site")
+
+    def write(self,name,data):
+        path=self.root/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
+
+    def curve(self,kind,code,data):
+        self.write(f"quote-output/cycles/{kind}/{code}.json",dict(kind=kind,code=code,**data))
+
+    def ask(self,q,h=(),save=None,**extras):
+        packet=parse_request(json.dumps(dict(question=q,history=list(h),page_context={"page":"funds"},**extras)))
+        events=[]
+        def forbidden(*a,**kw):
+            self.fail("An exact read must not call the model")
+        forbidden.native_tools=True
+        chat(packet,None,lambda k,**v:events.append((k,v)),now=NOW,model=forbidden,snapshots=self.state,save=save)
+        self.assertEqual(events[-1][0],"answer")
+        self.assertLessEqual(len(events[-1][1]["answer"]),2400)
+        return events[-1][1]
+
+    @staticmethod
+    def turns(q,event):
+        return [{"role":"user","text":q},{"role":"assistant","text":event["answer"]}]
+
+    def test_click_and_typed_confirmation_use_all_names_and_actual_calendars(self):
+        event=self.ask(QUESTION)
+        choices=event["progress"]["visuals"]["choices"]
+        self.assertEqual({r["code"] for r in choices}, {"399986.SZ","881155.TI","801780.SI"})
+        self.assertTrue(choices[0]["primary"])
+        self.assertEqual(choices[0]["question"],FULL)
+        h=self.turns(QUESTION,event)
+        for q in ("是的","确认","中证银行",FULL):
+            with self.subTest(q=q):
+                result=self.ask(q,h)
+                charts=result["progress"]["visuals"]["charts"]
+                self.assertEqual([s["name"] for s in charts],NAMES)
+                self.assertEqual([s["code"] for s in charts],CODES)
+                self.assertEqual([s["observed"] for s in charts],[242,242,242,259])
+                self.assertEqual([s["expected"] for s in charts],[242,242,242,259])
+                self.assertEqual([s["ref"] for s in result["sources"]],[1,2,3,4])
+                self.assertEqual([s["date"] for s in result["sources"]],["2024-12-31"]*4)
+                self.assertIn("513050.SH",result["sources"][-1]["href"])
+                self.assertEqual([r["points"][-1][0] for r in charts],["2024-12-31"]*4)
+                self.assertAlmostEqual(charts[-1]["mean"],14.29,8)
+                self.assertNotIn("128.00",result["answer"])
+                self.assertIn("259/259",result["answer"])
+                self.assertLessEqual(len(result["progress"]["steps"]),2)
+                self.assertLess(len(json.dumps(result).encode()),45000)
+        alternate=self.ask(next(c["question"] for c in choices if c["code"]=="801780.SI"),h)
+        self.assertIn("申万银行",alternate["answer"])
+        self.assertEqual(alternate["progress"]["visuals"]["charts"][0]["code"],"801780.SI")
+
+    def test_legacy_confirmation_and_followups_never_drop_unrelated_names(self):
+        h=self.turns(QUESTION,{"answer":"请确认所指的标的。站内匹配到中证银行（399986.SZ）。"})
+        for q,year in (("是的",2024),("那25年呢",2025),("那PB呢",2025),("那24年股息率呢",2024)):
+            event=self.ask(q,h)
+            self.assertTrue(event["answer"].startswith(str(year)),event["answer"])
+            self.assertEqual([r["name"] for r in event["progress"]["visuals"]["charts"]],NAMES)
+            h+=self.turns(q,event)
+        self.assertIsNone(answers.follow_request("是的",h,NOW))
+        self.assertIsNone(answers.follow_request("那PB呢",h+self.turns("你好",dict(answer="你好")),NOW))
+
+    def test_unknown_unreadable_and_no_column_have_separate_rows(self):
+        e=self.ask("2024年沪深300、完全不存在的指数、中概互联网、中证银行的PE和PB分别是多少")
+        charts=e["progress"]["visuals"]["charts"]
+        self.assertEqual(len(charts),8)
+        self.assertIn("未匹配",charts[2]["problem"])
+        self.assertIn("中概互联网",charts[4]["name"])
+        self.assertIn("problem",charts[5])
+        self.assertTrue(all("points" not in charts[i] for i in (2,3,5)))
+        self.assertEqual([s["ref"] for s in e["sources"]],[1,2,3,4,5])
+        self.assertEqual(e["answer"].count("完全不存在的指数"),2)
+        with patch.object(rs,"_history",return_value={}):
+            e=self.ask(FULL)
+            self.assertEqual(len(e["progress"]["visuals"]["charts"]),4)
+            self.assertEqual(e["sources"],[])
+            self.assertIn("无法读取",e["answer"])
+
+    def test_no_wrong_benchmark_or_etf_close_for_an_index(self):
+        data=dict(source="CSI",code="930050",name="不匹配",rows=[["2024-12-31",999,None,None,None]])
+        self.curve("fund","513050.SH",dict(fields=["date","close"],rows=[["2024-12-31",101]],
+                                         daily_valuations=dict(benchmark=data)))
+        result=self.ask("24年中概互联网的PE和收盘价")
+        self.assertFalse(result["sources"])
+        self.assertNotIn("999",result["answer"])
+        self.assertNotIn("101",result["answer"])
+        self.assertEqual(result["answer"].count("中概互联网"),2)
+        for query in ("中概互联网","中国互联网50","中证海外中国互联网50指数","中概互联50"):
+            self.assertEqual(rs.resolve(self.state(NOW),"auto",query,{})[0].code,"H30533.CSI")
+        self.assertEqual(rs.resolve(self.state(NOW),"auto","中概互联ETF",{})[0].kind,"fund")
+        self.assertFalse(rs.resolve(self.state(NOW),"auto","中概互联网500",{}))
+
+
+    def test_session_dates_for_overseas_benchmark_not_listing_exchange(self):
+        self.assertIn("2024-02-16",self.cross.dates)
+        self.assertNotIn("2024-02-16",self.cn.dates)
+        self.assertIn("2024-03-29",self.cn.dates)
+        self.assertNotIn("2024-03-29",self.cross.dates)
+        self.assertEqual(windows.latest(shanghai_now(datetime(2024,12,31,17)),"CROSS"),date(2024,12,30))
+        self.assertEqual(windows.latest(shanghai_now(datetime(2025,1,1,8)),"CROSS"),date(2024,12,31))
+        store=self.state(NOW)
+        args=dict(subject="513050.SH",start="2024-01-01",end="2024-12-31")
+        self.assertEqual(rs.open_series(store,dict(args,metric="close"),{}).venue,"CN")
+        self.assertEqual(rs.open_series(store,dict(args,metric="pe"),{}).venue,"CROSS")
+
+    def test_history_stores_views_but_only_plain_text_goes_back_to_model(self):
+        db=History(self.root/"test.db")
+        def persist(text,sources,now,progress):
+            return db.append("owner",None,FULL,text,sources,now.isoformat(),progress=progress)
+        result=self.ask(FULL,save=persist)
+        ident=result["conversation"]["id"]
+        row=db.view("owner",ident)["turns"][0]
+        self.assertEqual(row["progress"]["visuals"],result["progress"]["visuals"])
+        with self.assertRaises(UnknownConversation):
+            db.view("other",ident)
+        context=db.context("owner",ident)
+        self.assertNotIn("points",str(context))
+        self.assertEqual(context["history"][-1]["text"],result["answer"])
+
+    def test_nulls_estimates_and_disclosures_are_honest(self):
+        data={"source":"CSI","code":"000300","name":"沪深300","rows":[
+            ["2024-01-02",10,1.23,None,None],["2024-01-04",20,1.34,None,"TR"]]}
+        self.curve("index",CODES[2],dict(fields=["date"],rows=[],daily_valuations=dict(benchmark=data)))
+        event=self.ask("24年沪深300股息率")
+        chart=event["progress"]["visuals"]["charts"][0]
+        self.assertEqual(chart["points"],[["2024-01-02",1.23],["2024-01-03",None],["2024-01-04",1.34,1]])
+        self.assertEqual((chart["estimated"],chart["observed"],chart["expected"]),(1,2,242))
+        self.assertAlmostEqual(chart["mean"],1.285)
+        self.assertIn("估算",event["answer"])
+        official=self.ask("24年沪深300官方股息率")["progress"]["visuals"]["charts"][0]
+        self.assertEqual(official["points"],[["2024-01-02",1.23]])
+        self.curve("index","HKTECH",dict(fields=["date"],rows=[],metrics=[
+            dict(key="pe",points=[dict(date="2026-11-30",value=20),dict(date="2026-10-30",value=19)])]))
+        chart=self.ask("恒生科技的PE")["progress"]["visuals"]["charts"][0]
+        self.assertEqual(chart["observed"],2)
+        self.assertNotIn("expected",chart)
+        self.assertEqual(chart["points"][-1],["2026-11-30",20])
+
+    def test_long_histories_bound_output_but_keep_endpoints_and_extrema(self):
+        days=windows.between(date(2015,1,1),date(2026,12,25)).dates
+        data={d:5 for d in days}
+        data[days[42]]=9
+        data[days[408]]=1
+        data.pop(days[142])
+        s=rs.Series(rs.Target("index","000300.SH","沪深300"),"pe","PE","倍",
+                    windows.Range(days[0],days[-1],days,"近12年"),data,"来源")
+        view=views.chart(s,1)
+        self.assertLessEqual(len(view["points"]),views.MAX_POINTS)
+        self.assertEqual(view["observed"],len(days)-1)
+        self.assertEqual(view["mean"],5)
+        self.assertTrue(view["sampled"])
+        ranks={p[0]:r for p,r in zip(view["points"],view["ranks"])}
+        self.assertEqual(ranks[days[42]],100)
+        self.assertEqual(ranks[days[408]],round(100/len(data),2))
+        self.assertIsNone(ranks[days[142]])
+        self.assertEqual([view["points"][i][0] for i in (0,-1)],[days[0],days[-1]])
+        for row in ([days[42],9],[days[408],1],[days[142],None]):
+            self.assertIn(row,view["points"])
+
+    def test_current_context_requires_matching_date_value_and_source(self):
+        store=self.state(NOW)
+        text="2024-12-31 沪深300 市盈率 14.41倍 [1]"
+        source={"date":"2024-12-31","label":"沪深300","href":"/asset/?type=index&code=000300.SH","ref":1}
+        def render(answer,**kwargs):
+            return answers.recent_charts(store,"沪深300的PE是多少",answer,[dict(source,**kwargs)])
+        self.assertEqual(render(text)[0]["points"][-1],["2024-12-31",14.41])
+        self.assertFalse(render(text.replace("14.41","99.99")))
+        self.assertFalse(render(text,href="https://untrusted.invalid/"))
+        self.assertFalse(render(text,date="2024-12-30"))
+        self.assertFalse(render(text,ref=2))
+
+    def test_other_questions_retain_their_own_routes(self):
+        for q in ("银行股为什么PE低","分析近三年的沪深300与银行的股息率",
+                  "24年沪深300市盈率和收益率相关吗","24年银行PE怎么算",
+                  "近一个月超大单的情况如何","2024年中证A50与沪深300哪个更便宜",
+                  "PE 和 PB 分别说明什么？","股息率高应该买入吗？","2024年中证银行基金持仓PE",
+                  "2024年12月14日中证A50的PE","2024年新闻中提到的沪深300市盈率"):
+            self.assertIsNone(answers.parse(q,NOW),q)
+        self.assertIsNone(answers.follow_request("是的",[],NOW))
+        self.assertFalse(views.choice("x","/not-an-id","x"))
+        self.assertFalse(views.choice("x","000300.SH","x"*1001))
+        self.assertFalse(views.clarification("沪深300","请访问别的网站",[]))
+
+    def test_ticker_clarification_only_replaces_ambiguous_part(self):
+        choices=views.clarification("请问000001的股息率","000001 有多个匹配项。请指定完整代码或类型，例如 指数 000001.SH、股票 000001.SZ。",[])
+        self.assertEqual([c["question"] for c in choices],["请问000001.SH的股息率","请问000001.SZ的股息率"])

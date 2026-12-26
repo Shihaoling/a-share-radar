@@ -12,11 +12,12 @@ import json
 import re
 
 import benchmark_comparison
+from benchmark_sessions import market_for
 from global_indices import INDICES
 from pipeline.calendar import shanghai_now
 from research_assistant_skills import ResearchConnection, STATE, normalized
 from research_metric_catalog import valid_subject
-from research_fund_lookup import CODE, canonical, directory, fund_href
+from research_fund_lookup import CODE, INTERNET_50, canonical, directory, fund_href, matches as fund_matches
 from research_calculations import finite
 import research_windows as windows
 import research_flows as flows
@@ -183,6 +184,13 @@ def _resolve(store,kind,subject,context):
     code=ALIASES.get(term,term.upper())
     if code in INDICES:
         return [Target("index",code,INDICES[code][0])] if kind in ("auto","index") else []
+    alias=INTERNET_50.fullmatch(term.removesuffix("指数").removesuffix("基金"))
+    if alias and kind in ("auto","index","fund"):
+        if kind=="fund" or kind=="auto" and (alias[2] or re.search("基金|联接|etf",term)):
+            return [Target("fund",r["code"],r["name"]) for r in fund_matches(store,term,{},limit=6)]
+        # A product is only an entry point to the verified benchmark series.
+        # _valuation checks the index code again before using any observation.
+        return _fund_targets(store,"H30533.CSI",index=True)
     if kind=="fund" or (kind=="auto" and CODE.fullmatch(code) and code.endswith(".OF")):
         return _fund_targets(store,term)
     if (term in ALIASES or code in benchmark_comparison.NAMES or code=="399986.SZ") and kind in ("auto","index","sector"):
@@ -382,7 +390,11 @@ def _valuation(target,packet,metric,official):
     return None
 
 
-def _venue(target,packet):
+def _venue(target,packet,metric=None):
+    if metric in ("pe","pe_ttm","dv_ttm","dividend_yield"):
+        benchmark=(packet.get("daily_valuations") or {}).get("benchmark") or {}
+        if benchmark.get("source")=="CSI" and (venue:=market_for(benchmark))!="CN":
+            return venue
     if target.code in INDICES:
         return INDICES[target.code][1]
     if target.code.endswith(".HK") or packet.get("daily_valuations",{}).get("hsi"):
@@ -403,6 +415,8 @@ def _raw(target,key,packet,official):
             entries,est,title,basis,daily=book
             return entries,est,title,"倍" if "pe" in key else "%",basis,daily
     if target.via:
+        if key in ("pe","pe_ttm","dv_ttm","pb","ps_ttm"):
+            raise ValueError("该跟踪指数暂无可核对的"+ASSET[key][0]+"历史数据")
         raise ValueError("该跟踪产品只可核对它的指数估值，不能拿基金价格代替指数")
     if key in ("holding_pe","holding_yield"):
         raise ValueError("尚无该产品可用的持仓估算")
@@ -489,21 +503,29 @@ def _plan(store,args,context):
         raise ValueError("未找到精确匹配，请查询标的全称或代码")
     if len(matches)!=1:
         raise ValueError("同名标的，请指定代码或类别："+"、".join(t.name+" "+t.code for t in matches[:4]))
-    target=matches[0]
+    return matches[0],key
+
+
+def _inputs(store,target,key,args):
     if target.kind=="flow":
         return target,key,_period(args,store,"CN",True),None,"CN"
     packet=_history(store,target)
     if not packet:
         raise ValueError("该标的的历史曲线暂时无法读取")
-    venue=_venue(target,packet) if target.kind!="fund" or key in ("pe","pe_ttm","dv_ttm","dividend_yield") else "CN"
+    venue=_venue(target,packet,key) if target.kind!="fund" or key in ("pe","pe_ttm","dv_ttm","dividend_yield") else "CN"
     interval=_period(args,store,venue,False)
     return target,key,interval,packet,venue
 
 
 def open_series(store,args,context,*,memo=None):
     """Use the resolved code, source policy and exact interval, never a spelling as identity."""
-    target,key,interval,packet,venue=_plan(store,args,context)
-    official=args.get("official",False)
+    target,key=_plan(store,args,context)
+    return read_target(store,target,key,args,official=args.get("official",False),memo=memo)
+
+
+def read_target(store,target,key,args,*,official=False,memo=None):
+    """Read an already resolved, local target without searching by spelling a second time."""
+    target,key,interval,packet,venue=_inputs(store,target,key,args)
     identity=(target.kind,target.code,target.via,key,interval.start,interval.end,official)
     if memo is not None and identity in memo:
         return memo[identity]
