@@ -122,7 +122,9 @@ def reader_shell(out, web, policy, node=None):
         stripped = TAGS.sub(replace, source)
         if sorted(seen) != sorted(READER_STYLES + READER_SCRIPTS):
             raise ValueError("Reader source files and bundle have diverged")
-        source = stripped.replace("</head>", '<style id="reader-style">' + css + '</style>\n</head>')
+        # The same comment-only pass used by the workbench keeps the reader
+        # under budget when optional page modules change their version hash.
+        source = stripped.replace("</head>", '<style id="reader-style">' + compact_style(css) + '</style>\n</head>')
         source = source.replace("</body>", '<script id="reader-start">' + script.decode() + "</script>\n</body>")
     payload = source.encode("utf-8")
     packed = len(gzip.compress(payload, compresslevel=5, mtime=0))
