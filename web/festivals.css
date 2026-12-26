@@ -1,0 +1,294 @@
+/* 观澜 · 岁时. Ornament stays in the masthead, brand and the empty
+   section of the sidebar. Do not recolour quote, sector or chart tokens. */
+:root {
+  --fest-serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
+}
+#app .brand {position:relative}
+#app .festival-seal,#app .festival-small {
+  cursor:pointer;box-sizing:border-box;padding:0;border:1px solid #cbebf456;
+  border-radius:6px;background:#99ddef0c;color:#bcdaed;
+  font:600 12px/1.15 var(--fest-serif);letter-spacing:.06em
+}
+#app .festival-seal {position:absolute;top:0;right:1px;width:27px;height:42px;writing-mode:vertical-rl;
+  display:grid;place-items:center;letter-spacing:.17em;padding-top:2px}
+#app .festival-small {display:none}
+#app :is(.festival-seal,.festival-small)[aria-busy=true] {cursor:progress}
+#app .festival-seal:hover,#app .festival-small:hover {border-color:currentColor}
+#app .festival-view,.festival-album .festival-view {
+  display:block;position:relative;overflow:hidden;pointer-events:none;user-select:none
+}
+.festival-view>img,.festival-view>.festival-effect {
+  width:100%;height:100%;position:absolute;inset:0;object-fit:contain;object-position:center;max-width:none;display:block
+}
+[data-festival] #app .sidebar {
+  background:radial-gradient(ellipse 305px 325px at var(--glass-light-x,48%) -110px,color-mix(in srgb,var(--fest-mist) 45%,transparent),transparent),
+    linear-gradient(165deg,color-mix(in srgb,var(--fest-sky) 72%,#11243e) 0%,var(--fest-ink) 35%,color-mix(in srgb,var(--fest-ink) 79%,#001331) 66%,var(--fest-ink) 100%);
+  box-shadow:inset -1px 0 0 color-mix(in srgb,var(--fest-gilt) 17%,transparent)
+}
+[data-festival] #app .brand h1 {font:700 23px/1.1 var(--fest-serif);letter-spacing:.18em;color:#fffaeb}
+[data-festival] #app .brand small {color:color-mix(in srgb,var(--fest-gilt) 73%,white)}
+[data-festival] #app .brand-symbol {border-radius:14px;background:var(--fest-sky);
+  box-shadow:0 4px 11px #02061740,0 0 17px color-mix(in srgb,var(--fest-mist) 18%,transparent)}
+#app .brand-symbol:has(.festival-logo)>svg {display:none}
+#app .festival-logo {width:100%;height:100%;border-radius:inherit}
+[data-festival] #app .brand-symbol::before {content:"";position:absolute;inset:0;pointer-events:none;
+  border-radius:inherit;box-shadow:inset 0 2px 5px #fff4,inset 0 -2px 9px #9ddaee6b;
+  background:linear-gradient(160deg,#fff3,transparent 45%)}
+[data-festival] #app .festival-seal {
+  top:-6px;right:0;height:47px;width:27px;
+  background:linear-gradient(142deg,#ffdb881a,transparent 42%),color-mix(in srgb,var(--fest-ink) 62%,#991f1c);
+  border:1px solid color-mix(in srgb,var(--fest-gilt) 85%,transparent);
+  border-radius:4px 4px 9px 9px;color:var(--fest-gilt);font-size:13px;letter-spacing:.14em;
+  box-shadow:inset 0 0 0 2px #431d2633,inset 0 0 0 3px #ffe5a834,0 4px 12px #180c162e;
+  transform-origin:50% -14px
+}
+[data-festival] #app .festival-seal::before,[data-festival] #app .festival-seal::after {
+  content:"";position:absolute;left:50%;width:1px;transform:translateX(-50%);pointer-events:none;
+  background:linear-gradient(transparent,var(--fest-gilt));bottom:100%;height:20px
+}
+[data-festival] #app .festival-seal::after {
+  left:50%;top:100%;height:12px;width:6px;
+  background:var(--fest-gilt);
+  clip-path:polygon(40% 0,60% 0,60% 35%,100% 57%,50% 100%,0 57%,40% 35%)
+}
+[data-festival] #app .sidebar .nav :is(button,.nav-external) {color:#d3dfef}
+[data-festival] #app .nav .glass-nav-lens {
+  --glass-lens-rim:color-mix(in srgb,var(--fest-gilt) 75%,transparent);
+  --glass-lens-shine:#fff7ddcc;
+  background:radial-gradient(ellipse at var(--glass-light-x,50%) -60%,#fffcdd8c,transparent 65%),
+    linear-gradient(135deg,color-mix(in srgb,var(--fest-gilt) 24%,var(--fest-sky)),color-mix(in srgb,var(--fest-bay) 69%,var(--fest-ink)) 46%,var(--fest-sky) 77%,color-mix(in srgb,var(--fest-mist) 41%,var(--fest-ink)));
+  box-shadow:0 4px 13px -5px #000d22b0,inset 0 -1px 6px #fae9ab3a
+}
+[data-festival] #app .sidebar .nav :is(.active,.glass-nav-copy) {color:white}
+[data-festival] #app .sidebar .nav :is(.active,.glass-nav-copy) svg {color:var(--fest-gilt)}
+[data-festival] #app .sidebar .small-divider {background:linear-gradient(90deg,color-mix(in srgb,var(--fest-gilt) 56%,transparent),#ffe6b01c)}
+#app .shore:has(.festival-shore)>svg {display:none}
+#app .shore .festival-shore {position:absolute;inset:0;margin:auto;height:min(100%,238px);
+  mask-image:linear-gradient(transparent,#000 19%,#000 74%,transparent)}
+#app .festival-shore>img {object-fit:cover;object-position:49% 51%}
+#app .festival-shore>.festival-effect {height:auto;aspect-ratio:363/330;top:50%;transform:translateY(-50%)}
+#app .topbar>.festival-wide {
+  flex:1 1 0;width:0;min-width:0;height:100%;margin-inline:-7px;container-type:inline-size;
+  mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)
+}
+#app .topbar>.festival-wide>img {
+  top:0;left:50%;transform:translateX(-50%);width:clamp(162px,100%,265px);height:auto;aspect-ratio:240/64;
+  mask-image:linear-gradient(90deg,transparent,#000 20%,#000 80%,transparent)
+}
+@container (width < 84px) {#app .topbar>.festival-wide>* {display:none}}
+#app .market-search .festival-compact {display:none}
+[data-festival] #app .topbar {border-color:color-mix(in srgb,var(--fest-mist) 23%,var(--workspace-edge))}
+@media(min-width:761px){
+  #app .topbar:has(.festival-wide) .market-search {flex-grow:10}
+  #app .topbar:not(:has(.market-search))>.festival-wide {max-width:300px}
+}
+@media(min-width:981px) and (max-height:779px){
+  [data-festival] #app .festival-seal {height:40px;top:-2px}
+  [data-festival] #app .festival-seal::after {height:8px}
+}
+@media(min-width:761px) and (max-width:980px){
+  #app .brand .festival-seal {display:none}
+  #app .topbar>.festival-wide {max-width:152px}
+}
+@media(max-width:980px){
+  #app .breadcrumb .festival-small {
+    display:block;width:36px;height:31px;flex:none;letter-spacing:.03em;font-size:13px;
+    color:var(--workspace-accent);border-color:var(--workspace-edge)
+  }
+  [data-festival] #app .breadcrumb .festival-small {
+    color:var(--fest-gilt);border-color:var(--fest-gilt);background:linear-gradient(140deg,var(--fest-sky),var(--fest-ink));
+    box-shadow:inset 0 0 0 2px #fff2,0 1px 3px #1112
+  }
+}
+@media(max-width:760px){
+  #app .topbar>.festival-wide {display:none}
+  #app .breadcrumb .festival-small {position:relative;height:26px;width:32px;font-size:12px;border-radius:6px}
+  #app .breadcrumb .festival-small::after {content:"";position:absolute;inset:-7px -1px}
+  [data-festival] #app .topbar .mast-wordmark {font-family:var(--fest-serif)}
+  #app .breadcrumb:has([data-go-back]) .mast-wordmark {display:none}
+  #app .market-search:has(input:placeholder-shown):not(:focus-within) .festival-compact {
+    display:block;position:absolute;right:0;top:0;bottom:0;width:min(29%,94px);
+    border-radius:0 11px 11px 0;mask-image:linear-gradient(90deg,transparent,#000 36%);opacity:.96
+  }
+  #app .festival-compact>img {object-fit:cover;object-position:center 58%}
+}
+@media(max-width:426px) {
+  #app .breadcrumb:has(.festival-small) {gap:5px}
+  #app .breadcrumb:has(.festival-small) .mast-session {padding-inline:0;background:none}
+  #app .breadcrumb:has(.fest-long) .mast-wordmark {display:none}
+}
+@media(max-width:365px){
+  #app .breadcrumb .festival-small {width:30px;height:29px;font-size:11px}
+  #app .breadcrumb:has([data-go-back]) .festival-small {display:none}
+  #app .breadcrumb:has(.fest-long) .mast-session {font-size:10px;gap:3px}
+  #app .breadcrumb:has(.fest-long) #overview-jump {font-size:13px;gap:4px}
+  #app .topbar:has(.fest-long) .top-actions .outline-button {padding-inline:5px}
+}
+@media(max-width:340px){
+  #app .market-search .festival-compact {max-width:78px}
+}
+.festival-wordmark {
+  position:relative;font-family:var(--fest-serif)!important;
+  text-decoration:underline var(--fest-accent) 2px!important;text-underline-offset:.35em
+}
+.festival-wordmark::after {
+  content:"";position:absolute;right:-7px;top:-3px;width:9px;height:11px;background:var(--fest-accent);
+  clip-path:polygon(50% 0,63% 38%,100% 50%,63% 62%,50% 100%,37% 62%,0 50%,37% 38%)
+}
+.festival-charm {display:none}
+@media(min-width:761px){
+  :is(.masthead,.mast)>div:has(>.festival-charm),.reader-topbar:has(>.festival-charm) {position:relative}
+  header button.festival-charm {
+    display:block;position:absolute;top:0;left:50%;transform:translateX(-50%);cursor:pointer;
+    width:min(24%,220px);height:100%;max-height:60px;
+    padding:0;margin:0;background:none;border:none;border-radius:6px;box-shadow:none
+  }
+  .festival-charm .festival-view {position:absolute;inset:0;overflow:hidden;pointer-events:none;
+    mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
+  .festival-charm .festival-view>img {object-position:top}
+}
+
+/* A small illustrated almanac. No scroll listener on the document. */
+html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
+#festival-album {
+  --paper:#fffdf7;--text:#24354a;--secondary:#536478;--edge:#26415e21;
+  --chosen:var(--fest-sky);--tint:color-mix(in srgb,var(--chosen) 9%,var(--paper));
+  width:min(642px,calc(100vw - 28px));max-width:none;max-height:90vh;max-height:90dvh;
+  margin:auto;padding:0;color:var(--text);background:var(--paper);
+  border:1px solid var(--edge);border-radius:22px;box-shadow:0 28px 96px #00092760;
+  overscroll-behavior:contain;overflow:auto;scrollbar-width:thin;
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;text-align:left
+}
+:is([data-market-theme=night],[data-market-theme=dusk]) #festival-album {
+  --paper:#122337;--text:#eff5ff;--secondary:#afc2d9;--edge:#b1d6ec26;--chosen:var(--fest-gilt);color-scheme:dark
+}
+#festival-album::backdrop {background:#030e20a6}
+#festival-album * {box-sizing:border-box}
+#festival-album button {
+  cursor:pointer;font:inherit;line-height:1.3;margin:0;padding:0;border:0;background:none;
+  border-radius:9px;color:inherit;box-shadow:none;outline-offset:2px;-webkit-tap-highlight-color:transparent
+}
+#festival-album button:focus-visible {outline:2px solid var(--chosen)}
+#festival-album .fest-hero {position:relative;isolation:isolate;aspect-ratio:680/245;overflow:hidden;
+  color:#fff9e8;background:var(--fest-ink)}
+#festival-album .festival-card {position:absolute;inset:0;z-index:-2}
+#festival-album .festival-card>img {object-fit:cover}
+#festival-album .fest-hero::before {
+  content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(90deg,var(--fest-ink),color-mix(in srgb,var(--fest-ink) 93%,transparent) 19%,color-mix(in srgb,var(--fest-ink) 76%,transparent) 32%,transparent 54%)
+}
+#festival-album .fest-copy {position:absolute;top:13%;left:5%;width:41%}
+#festival-album .fest-meta {display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px;
+  color:var(--fest-gilt);font-size:12px;letter-spacing:.08em}
+#festival-album .fest-date {font-size:11px;letter-spacing:.04em;line-height:1.2;color:#fffcf0;
+  border-left:1px solid #fffcf05e;padding-left:12px}
+#festival-album .fest-title {margin:16px 0 9px;color:#fff9e8;letter-spacing:.1em;
+  font:700 39px/1.18 var(--fest-serif);text-shadow:0 2px 5px #16203633}
+#festival-album .fest-poem {margin:0;font:500 15px/1.6 var(--fest-serif);color:#fff9ec}
+#festival-album .fest-poem span+span::before {content:"，"}
+#festival-album .fest-close {
+  position:absolute;top:13px;right:14px;border-radius:50%;width:32px;height:32px;
+  background:#102031a6;color:#fff;border:1px solid #fff4;font:300 23px/1 Arial,sans-serif
+}
+#festival-album .fest-close::after {content:"";position:absolute;inset:-5px}
+#festival-album .fest-play {position:absolute;bottom:13%;left:5%;font-size:12px;
+  padding:7px 13px;display:flex;align-items:center;gap:7px;
+  color:var(--fest-gilt);border:1px solid #fff4;background:#ffffff0c;border-radius:24px}
+#festival-album .fest-play::before {
+  content:"";width:11px;height:13px;background:currentColor;
+  clip-path:polygon(50% 0,64% 37%,100% 50%,64% 62%,50% 100%,36% 62%,0 50%,36% 37%)
+}
+#festival-album .fest-hero button:hover {background:#192535d4}
+#festival-album .fest-hero button:focus-visible {outline-color:#fff}
+#festival-album .fest-categories {
+  display:flex;justify-content:flex-start;gap:25px;margin:0 24px 14px;
+  border-bottom:1px solid var(--edge)
+}
+#festival-album .fest-group {
+  height:49px;position:relative;border-radius:0;color:var(--secondary);font-weight:500;
+  font-size:14px;letter-spacing:.03em
+}
+#festival-album .fest-group[aria-pressed=true] {color:var(--chosen);font-weight:650}
+#festival-album .fest-group[aria-pressed=true]::after {
+  content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;border-radius:4px;background:currentColor
+}
+#festival-album .fest-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 20px;min-height:190px}
+#festival-album .fest-grid:has(>:nth-child(16)) {grid-template-columns:repeat(6,minmax(0,1fr))}
+#festival-album .fest-grid:has(>:nth-child(16)) .fest-option {min-height:41px}
+#festival-album .fest-grid:has(>:last-child:nth-child(8)) {grid-template-columns:repeat(4,minmax(0,1fr));align-content:space-evenly}
+#festival-album .fest-option {position:relative;min-height:52px;padding:4px 1px;display:flex;align-items:center;
+  justify-content:center;flex-direction:column;gap:4px;letter-spacing:.02em;font-weight:550}
+#festival-album .fest-option small {font:400 11px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
+  color:var(--secondary);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+#festival-album .fest-option.fest-today span::after {content:"";width:4px;height:4px;border-radius:50%;background:var(--chosen);position:absolute;margin:1px 0 0 3px}
+#festival-album .fest-option[aria-pressed=true] {
+  background:var(--tint);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chosen) 55%,transparent);
+  color:var(--chosen)
+}
+#festival-album .fest-controls {display:flex;align-items:center;gap:8px;
+  margin:14px 24px 0;padding:16px 0 20px;border-top:1px solid var(--edge)}
+#festival-album .fest-controls button {padding:9px 13px;color:var(--secondary);font-size:13px;min-height:37px}
+#festival-album .fest-controls button[aria-pressed=true] {color:var(--chosen);background:var(--tint);font-weight:600}
+#festival-album .fest-controls button[aria-pressed=true]::before {content:"✓";font-size:12px;margin-right:5px}
+#festival-album .fest-controls .fest-apply {margin-left:auto;background:var(--chosen);color:var(--paper);font-weight:650;padding-inline:19px}
+#festival-album .fest-controls .fest-apply:disabled {cursor:default;color:var(--secondary);background:transparent;padding-right:0;font-weight:400;opacity:1}
+@media(hover:hover){
+  #festival-album :is(.fest-option,.fest-auto,.fest-off):hover {background:var(--tint)}
+  #festival-album .fest-group:hover {color:var(--chosen)}
+  #festival-album .fest-apply:hover:not(:disabled) {filter:brightness(1.12)}
+}
+@media(max-width:604px) {
+  #festival-album {max-height:94dvh;border-radius:18px}
+  #festival-album .fest-hero {aspect-ratio:auto;height:192px}
+  #festival-album .festival-card {inset:0 -13% 0 -20%}
+  #festival-album .festival-card>img {object-position:70% 50%}
+  #festival-album .fest-hero::before {background:linear-gradient(90deg,var(--fest-ink),
+    color-mix(in srgb,var(--fest-ink) 85%,transparent) 27%,transparent 63%)}
+  #festival-album .fest-copy {top:9%;width:49%;left:5%}
+  #festival-album .fest-meta {font-size:11px;gap:5px;flex-direction:column;align-items:start}
+  #festival-album .fest-date {border:none;padding:0;font-size:10px}
+  #festival-album .fest-title {font-size:clamp(21px,6.8vw,30px);margin:8px 0 5px}
+  #festival-album .fest-poem {font-size:13px;line-height:1.4;text-shadow:0 1px 4px #11193466}
+  #festival-album .fest-poem span {display:block}
+  #festival-album .fest-poem span+span::before {content:none}
+  #festival-album .fest-play {bottom:9%}
+  #festival-album .fest-close {top:10px;right:10px}
+  #festival-album .fest-categories {margin:0 14px 10px;gap:3px;justify-content:space-between}
+  #festival-album .fest-group {font-size:13px;letter-spacing:0;height:44px}
+  #festival-album .fest-grid,#festival-album .fest-grid:has(>:nth-child(16)) {
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 10px;min-height:208px
+  }
+  #festival-album .fest-option {font-size:13px;min-height:49px;letter-spacing:0}
+  #festival-album .fest-option small {font-size:10px}
+  #festival-album .fest-controls {gap:3px;margin:11px 14px 0;padding:12px 0}
+  #festival-album .fest-controls button,#festival-album .fest-controls .fest-apply {font-size:12px;padding-inline:9px}
+}
+@media(min-width:366px) and (max-width:604px) {
+  #festival-album .fest-grid:has(>:nth-child(16)) {grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(max-width:365px) {
+  #festival-album .fest-grid:has(>:last-child:nth-child(8)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #festival-album .fest-group {font-size:12px}
+  #festival-album .fest-date {letter-spacing:0}
+  #festival-album .fest-poem {font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  #festival-album .fest-play {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  [data-festival] #app .festival-seal:hover {animation:fest-swing .88s ease-out}
+  #festival-album[open] {animation:fest-open .21s ease-out}
+  #festival-album .fest-option {transition:background-color .12s}
+  .festival-effect>g {opacity:0;transform-origin:center;transform-box:fill-box;
+    animation:fest-drift 2.2s ease-in-out}
+  .festival-effect.bloom>g {animation-name:fest-bloom;animation-duration:1.55s}
+  .festival-effect.rise>g {animation-name:fest-rise}
+  .festival-effect.twinkle>g {animation-name:fest-twinkle;animation-duration:1.6s}
+}
+@keyframes fest-open {from {opacity:.1;transform:translateY(7px) scale(.985)}}
+@keyframes fest-swing {24% {transform:rotate(-6deg)}61% {transform:rotate(4deg)}83% {transform:rotate(-2deg)}}
+@keyframes fest-drift {0% {transform:translate(8px,-54px)}32%,65% {opacity:1}100% {transform:translate(-25px,83px) rotate(80deg)}}
+@keyframes fest-bloom {0% {transform:scale(.05)}26% {opacity:1}65% {opacity:.82}100% {transform:scale(1.37);opacity:0}}
+@keyframes fest-rise {0% {transform:translateY(114px) scale(.75)}25%,68% {opacity:1}100% {transform:translate(12px,-47px)}}
+@keyframes fest-twinkle {0%,100% {transform:scale(.25)}50% {opacity:1;transform:scale(1.25)}}
