@@ -86,6 +86,23 @@ class ResearchGuide(unittest.TestCase):
             with self.subTest(q=q):
                 self.assertFalse(guide.intent(q))
 
+    def test_conversational_requests(self):
+        self.write("quote-output/stock-quotes.json",dict(stocks=[dict(code="600519.SH",name="贵州茅台")]))
+        for q,spot in [("定位至重要经济指标日历","calendar"),("点开主力资金","order_main"),("前往板块雷达","page"),("请跳转至政策资讯","page"),
+                       ("打开贵州茅台并标注今天的涨跌幅","change"),
+                       ("我想看贵州茅台的股价，你帮我打开并标注一下","price"),
+                       ("我要查看主力资金，请直接帮我打开","order_main"),
+                       ("我想看看2024年创业板指的PE，帮我打开一下","chart")]:
+            with self.subTest(q=q):
+                a=self.ask(q)
+                self.assertTrue(a["progress"]["guide"]["auto"])
+                self.assertEqual(a["progress"]["guide"]["targets"][0]["spot"],spot)
+                if "今天" in q:
+                    self.assertIn("交易日期",a["answer"])
+        for q in ("我想看贵州茅台的股价，不要打开","我想看市盈率，你帮我打开账户管理",
+                  "我想看市盈率，如果打开会怎样","我想看主力资金，帮我解释一下"):
+            self.assertFalse(guide.intent(q),q)
+
     def test_no_actions_from_untrusted_sources(self):
         for href in ("/admin/","/account/","javascript:open()","//www.gov.cn","/../admin/","/#overview?x=1",
                      "/asset/?type=index&code=000300.SH#private","https://www.gov.cn"):

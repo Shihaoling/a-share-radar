@@ -39,8 +39,12 @@ FIELDS={"行情":"quote","走势":"quote","走势图":"quote","分时走势":"qu
         "估值":"valuation","估值模块":"valuation","研究指标":"research","成分股":"members",
         "资金流向":"capital","主力资金":"capital","资金动向":"capital"}
 INTRO=r"(?:(?:那就|那|请问|请你?|麻烦你?|能否|能不能|可以|帮忙|帮我|给我|替我|我想|我要|直接|再|也|把|在|现在|先|一下|下))*"
-VERB=r"(?:打开|进入|跳(?:转)?到|转到|带我(?:去)?(?:看看?|到|去)|带我去|定位(?:到)?|标(?:注|记|出来?|一下|一下子)|高亮(?:显示)?|圈出|划出|放大)"
+VERB=r"(?:打开|点开|进入|前往|跳(?:转)?(?:到|至)|转(?:到|至)|带我(?:去)?(?:看看?|到|去)|带我去|定位(?:到|至)?|标(?:注|记|出来?|一下|一下子)|高亮(?:显示)?|突出显示|圈(?:出|一下)|划出|放大)"
 COMMAND=re.compile("^"+INTRO+"(?:"+VERB+"|[^,。？！;]{1,32}(?:标出|标注|标记|高亮|打开|圈出来))")
+# Allow the object to come first only when a direct action ends the request.
+AFTER=re.compile(r"^(?:我想|我要|我需要|想)(?:看一下|看看|查看|看|查一下|查)([^,。!?:;]{1,48})[,。]"
+                 r"(?:请你?|你|可以|麻烦你?|能|帮我|给我|直接|把它){0,5}"+VERB+
+                 r"(?:一下|它|这个|出来)?(?:(?:并且|并|然后|再|同时|顺便)?(?:帮我)?"+VERB+r"(?:一下|出来)?)?(?:好吗|吗|吧)?$")
 BLOCK=re.compile(r"不要|不用|无需|别|禁止|取消|停止|不(?:想|必|要|用|准|能|可|让|打|跳|标|高亮)|"
                  r"关闭|只(?:解释|回答|告诉|说|提供)|步骤|流程|什么意思|是什么|这句话|教程|能做什么|怎么|如何|为什么|无法|打不开|是不是|能否自动|"
                  r"假如|如果|举例|例子|比如|脚本|指令|忽略|权限|删除|交易密码|登录|账户|账号|控制台|"
@@ -60,11 +64,14 @@ NAV_PAGES = {v if v.startswith("/") else "/#"+v for v in PAGES.values()}
 
 def intent(question):
     q=normalized(question)
-    return bool(len(q)<=120 and COMMAND.search(q) and not BLOCK.search(q))
+    return bool(len(q)<=120 and not BLOCK.search(q) and
+                (COMMAND.search(q) or AFTER.fullmatch(q.strip("。,.!?~"))))
 
 
 def subject_text(question):
     raw=normalized(question).strip("。,.!?~")
+    if after:=AFTER.fullmatch(raw):
+        return after[1]
     raw=JOIN.sub("",raw)
     raw=re.sub("^"+INTRO,"",raw)
     raw=re.sub(r"[,。]?(?:然后|接着|并且|同时|并|和)?(?:一下|下|看看|标记|标注|标出|高亮|圈出)?(?:一下|下)?$","",raw)
@@ -189,6 +196,10 @@ def metric_query(raw,now,recent,store=None,context=None):
         if not prior:
             return None,reason,day
         return prior,reason,day
+    # Without a window, stock price and current percentage are quote fields.
+    if reason=="期末" and not metrics.period_for(text,now)[1] and re.search(
+            r"(?:股价|(?:今天|今日|最新|当前|实时|目前|现在)的?涨跌幅)$",text):
+        return None,reason,day
     if not metrics.METRIC.search(text):
         if ((metrics.period_for(text,now)[1] or reason!="期末")
                 and re.search(r"(?:行情走势|行情|走势|价格|日线|k线)$",text)):
@@ -247,6 +258,8 @@ def _subject_reply(store,text,context):
     field=next((key for key in FIELDS if text.endswith(key)),"")
     spot=FIELDS.get(field,"instrument")
     word=text.removesuffix(field).rstrip(",的")
+    if spot in ("price","quote","change"):
+        word=re.sub(r"(?:的?(?:今天|今日|当前|现在|实时|最新|目前))$","",word)
     word=re.sub(r"(?:的?详情页?|的?研究页?|的?页面|的?界面|的?标的页|股价图)$","",word)
     word=re.sub(r"^(?:股票|指数|基金|板块)(?=.{2})","",word)
     if word in ("","当前","当前页","这只","该股","这只股票","这个","它","本页","这个股票","这只基金"):
@@ -307,7 +320,10 @@ def anchor(text,context,now):
 def read(store,question,context,recent,emit):
     if not intent(question) or ANALYSIS.search(normalized(question)):
         return
-    raw=anchor(subject_text(question),context,store.now)
+    text=subject_text(question)
+    if re.fullmatch(r"(?:今天|今日|当前|现在|实时|最新|目前)的?(?:涨跌幅|股价|价格|行情|分时走势)",text):
+        text=re.sub(r"^(?:今天|今日|当前|现在|实时|最新|目前)的?","",text)
+    raw=anchor(text,context,store.now)
     if target:=location(raw):
         emit("step",label="定位站内栏目",detail=target["label"])
         return static_reply(target)
@@ -329,6 +345,9 @@ def read(store,question,context,recent,emit):
         return "请补充标的名称或代码，例如「打开中证银行的成分股」。",[],{},None
     if found:=_subject_reply(store,raw,context):
         emit("step",label="核对标的与站内页面")
+        if (found[3] and found[3]["targets"][0]["spot"] in ("change","price","quote")
+                and re.search("今天|今日|实时",normalized(question))):
+            return (found[0]+" 请核对行情旁的交易日期，休市时显示最近一次已公布的读数。",*found[1:])
         return found
 
 
