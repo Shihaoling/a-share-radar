@@ -97,6 +97,17 @@ class OwnershipData(unittest.TestCase):
         self.assertTrue(row["daily"])
         self.assertEqual((row["change"],row["estimated"]),(1499100,674595.0))
 
+    def test_directory_dates_are_trading_dates_not_recent_disclosure_dates(self):
+        p=self.packet()
+        event=p["events"][0]
+        p["events"].extend([dict(event,start="2025-12-01",end="2025-12-01"),
+                            dict(event,kind="rights"),dict(event,daily=False,start="2026-11-21"),
+                            dict(event,kind="reported")])
+        row,=list(publish_cards.daily_trades(p,TODAY))
+        self.assertEqual((row["rank"],row["currency"],row["estimated"]),(2,"CNY",674595))
+        self.assertEqual((row["date"],row["filed"]),("2026-12-24","2026-12-25"))
+        self.assertFalse(list(publish_cards.daily_trades(p,date(2027,5,1))))
+
     def test_exchange_shares_not_lots_price_conflict_suppresses_money(self):
         record = dict(STOCK_TYPE="A股",CURRENCY_TYPE="人民币",NAME="张三",COMPANY_CODE="600001",
                       CHANGE_DATE="2026-12-10",FORM_DATE="2026-12-11",CHANGE_NUM="-5000",
@@ -373,6 +384,7 @@ class OwnershipData(unittest.TestCase):
     def test_only_public_files_mounted_and_refresh_off_quote_loop(self):
         nginx=(DEPLOY/"nginx.conf").read_text()
         self.assertEqual(nginx.count("alias /var/lib/ashare-radar-preview/quote-output/ownership/$1.json;"),2)
+        self.assertEqual(nginx.count("/data/ownership/(catalog|activity|stock/"),2)
         self.assertNotIn("asset-research/ownership/",nginx)
         service=(DEPLOY/"ashare-ownership.service").read_text()
         self.assertIn("NoNewPrivileges=yes",service)

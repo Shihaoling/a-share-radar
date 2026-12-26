@@ -96,6 +96,13 @@
 .ow .ow-column.ow-up i{top:auto;bottom:50%;border-radius:3px 3px 0 0}
 .ow .ow-column:not(.ow-up):not(.ow-down):not(.ow-missing) i{height:2px!important;background:var(--ow-muted)}
 .ow .ow-missing::after{content:'·';position:absolute;top:0;left:0;right:0;color:var(--ow-muted)}
+.ow .ow-directory-feed{margin:10px 0}
+.ow .ow-activity{display:grid;grid-template-columns:minmax(90px,1fr) minmax(90px,2fr) minmax(140px,1fr);text-decoration:none;align-items:center;gap:6px 16px;border-bottom:1px solid var(--ow-line);padding:10px 0;color:var(--ow-ink);font-size:14px}
+.ow .ow-activity:hover>div:first-child b{text-decoration:underline}
+.ow .ow-activity>div:first-child b{color:var(--ow-accent)}
+.ow .ow-activity>div:last-child{text-align:right}
+.ow .ow-activity small{display:block}
+.ow .ow-directory-feed .ow-more{margin-top:10px}
 .ow-position,.ow-coverage{padding:10px 0;border-top:1px solid var(--ow-line);align-items:center;font-size:13px}
 .ow-position{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:6px 12px}
 .ow-position>div{display:grid;gap:1px}
@@ -129,6 +136,9 @@
   .ow .ow-controls label,.ow .ow-search{width:100%}
   .ow .ow-pick,.ow .ow-search{font-size:16px}
   .ow-position{grid-template-columns:1fr 1fr}
+  .ow .ow-activity{grid-template-columns:1fr 1fr;gap:6px 10px}
+  .ow .ow-activity>div:nth-child(2){grid-row:2;grid-column:1/-1;font-size:13px}
+  .ow .ow-activity>div:last-child{grid-column:2;grid-row:1}
   .ow-position>div:first-child{grid-column:1/-1}
   .ow-position>div:nth-child(2){text-align:left}
   .ow .ow-value b{font-size:19px}

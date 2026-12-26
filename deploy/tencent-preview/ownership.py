@@ -1,6 +1,7 @@
 """Publish small read-only per-symbol ownership or index-fund cards, independent of prices."""
 import argparse
 from collections import Counter
+from datetime import timedelta
 import fcntl
 from pathlib import Path
 
@@ -47,6 +48,18 @@ def update(cache, state, now):
     return healthy
 
 
+def daily_trades(packet, today):
+    """Only trading dates, never the filing date of an interval. One row per trade."""
+    first = (today-timedelta(days=119)).isoformat()
+    for event in packet["events"]:
+        if not (event["daily"] and event["kind"]=="trade" and first<=event["end"]<=today.isoformat()):
+            continue
+        yield {"code":packet["code"],"company":packet["name"],"period":packet["period"],
+               "date":event["end"],"filed":event.get("filed") or event.get("notice"),
+               "rank":event["rank"],"holder":event["name"],"change":event["change"],
+               "estimated":event.get("estimated"),"currency":event.get("currency","CNY") if event.get("estimated") else None}
+
+
 def stocks(cache, state, output, today):
     catalog = read(state/"quote-output/equities/catalog.json")
     names = {x[0]:x[1] for region in ("CN","HK") for x in catalog.get(region,())}
@@ -56,6 +69,7 @@ def stocks(cache, state, output, today):
     events, last = activities(cache,names,today)
     reports, notices = filings(cache,state,today)
     counts = Counter()
+    trades_by_day = []
     for code, name in names.items():
         if "/" in code or ".." in code or "\\" in code:
             continue
@@ -78,14 +92,21 @@ def stocks(cache, state, output, today):
             counts[region] += 1
         if packet["events"]:
             counts["with_events"] += 1
-        if any(r["daily"] and r["kind"]=="trade" for r in packet["events"]):
+        daily = list(daily_trades(packet,today))
+        if daily:
             counts["daily_trade"] += 1
+            trades_by_day.extend(daily)
         if packet.get("report"):
             counts["linked"] += 1
         publish(path, packet)
     print("ownership",dict(counts),flush=True)
     if counts["CN"] < 4000 or counts["HK"]<1000:
         raise ValueError("register cache incomplete")
+    trades_by_day.sort(key=lambda r:(r["code"],r["rank"],r["holder"]))
+    trades_by_day.sort(key=lambda r:r["date"],reverse=True)
+    if not trades_by_day and read(output/"activity.json").get("items"):
+        raise ValueError("unexpected empty daily activity")
+    publish(output/"activity.json",{"schema":1,"through":today.isoformat(),"checked":last,"items":trades_by_day})
 
 
 def indices(cache, state, output, today):

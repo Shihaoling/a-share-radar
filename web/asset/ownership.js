@@ -109,16 +109,19 @@
     main.append(title('大股东动向',(p.older_register?'较早名册 · ':'')+meta,div('ow-links',p.report?external('查看定期报告',p.report,true):null,ask(p))),
       el('p','ow-story',p.analysis));
     const nav=div('ow-holders'),buttons=[], section=div('ow-events'), feed=div('ow-list');
-    let holder='', view='all', size=3;
+    let holder='', view='all', size=3, day='';
+    const request=new URLSearchParams(location.search);
+    const picked=p.events.find(x=>x.kind==='trade'&&x.daily&&x.end===request.get('trade')&&String(x.rank)===request.get('rank'));
+    if(picked){day=picked.end;holder=picked.name;view='day';}
     const selected=small('');
-    const all=btn('ow-filter','全部',()=>{holder='';view='all';show();});
-    const singles=btn('ow-filter','单日买卖',()=>{view='day';show();});
-    const spans=btn('ow-filter','区间买卖',()=>{view='range';show();});
+    const all=btn('ow-filter','全部',()=>{holder='';day='';view='all';show();});
+    const singles=btn('ow-filter','单日买卖',()=>{day='';view='day';show();});
+    const spans=btn('ow-filter','区间买卖',()=>{day='';view='range';show();});
     function show(reset=true) {
       if(reset)size=3;
-      const rows=p.events.filter(x=>(!holder||x.name===holder)&&
+      const rows=p.events.filter(x=>(!holder||x.name===holder)&&(!day||x.end===day)&&
         (view==='all'||(x.kind==='trade'&&x.daily===(view==='day'))));
-      selected.textContent=(holder?holder+' · ':'')+rows.length+' 条';
+      selected.textContent=(day?day+' · ':'')+(holder?holder+' · ':'')+rows.length+' 条';
       buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(holder===p.holders[i].name)));
       [all,singles,spans].forEach((b,i)=>b.setAttribute('aria-pressed',String(view===['all','day','range'][i])));
       feed.replaceChildren(...rows.slice(0,size).map(activity));
@@ -130,7 +133,7 @@
     for(const h of p.holders){
       const delta=Number.isFinite(h.delta)?h.delta===0?'持平':unit(h.delta,'股',true):p.previous?'上期未列示或不可比':'暂无可比期';
       const n=btn('ow-person',div('ow-who',el('span','ow-rank',h.rank),el('strong','',h.name)),
-        ()=>{holder=holder===h.name?'':h.name;view='all';show();});
+        ()=>{holder=holder===h.name?'':h.name;day='';view='all';show();});
       n.setAttribute('aria-label',h.name+'，筛选该股东动向');
       const bar=el('progress','ow-bar');
       bar.max=100;bar.value=Math.min(100,h.pct||0);bar.setAttribute('aria-label','持股占比');
@@ -417,7 +420,55 @@
     return {focus(code){open(code);sheet.scrollIntoView({block:'start'});},
       selected(){return sheet.open?target.dataset.code:null;}};
   }
-  window.GuanlanOwnership={mount,explorer};
+  async function directory(target,selection) {
+    const data=await load('activity');
+    if(!Array.isArray(data.items))throw Error('missing trade list');
+    const date=el('select','ow-pick');
+    date.setAttribute('aria-label','按股东交易日筛选');
+    const list=div('ow-directory-feed'),filters=div('ow-filters'),count=small('');
+    count.setAttribute('aria-live','polite');
+    const buttons=[];
+    let records=[], limit=5;
+    const days=[...new Set(data.items.map(x=>x.date))];
+    date.replaceChildren(...['',...days].map(day=>{
+      const option=el('option','',day||'全部交易日');option.value=day;return option;
+    }));
+    if(days.includes(selection.day))date.value=selection.day;
+    function show(reset=true){
+      const side=selection.side;
+      if(reset)limit=5;
+      const rows=records.filter(x=>(!date.value||x.date===date.value)&&(!side||Math.sign(x.change)===side));
+      buttons.forEach(([sign,b])=>b.setAttribute('aria-pressed',String(sign===side)));
+      count.textContent=new Set(rows.map(row=>row.code)).size+' 只股票 · '+rows.length+' 条';
+      list.replaceChildren();
+      for(const row of rows.slice(0,limit)){
+        const detail=row.filed?'披露 '+row.filed:'按事件日';
+        const action=row.change>0?'买入':'卖出';
+        const cash=row.estimated?'约 '+unit(row.estimated,row.currency==='HKD'?'港元':'元'):'金额未核实';
+        const link=el('a','ow-activity',
+          div('',el('b','',row.company+' ↗'),small(row.date)),
+          div('',el('span','',row.holder),small(row.period+' 名册 · 第 '+row.rank+' 名')),
+          div('',el('b',tone(row.change),action+' '+unit(Math.abs(row.change))),small(cash)));
+        link.href='/asset/?type=stock&code='+encodeURIComponent(row.code)+'&trade='+encodeURIComponent(row.date)+
+          '&rank='+encodeURIComponent(row.rank)+'#ownership';
+        link.title=row.company+' · '+detail+' · 查看该笔披露及股东名册';
+        list.append(link);
+      }
+      if(!rows.length)list.append(text('筛选范围内没有可核实的单日买卖，未披露不代表没有交易。'));
+      if(rows.length>limit)list.append(btn('ow-more','再看 '+Math.min(rows.length-limit,10)+' 条',()=>{limit+=10;show(false);}));
+    }
+    for(const [sign,label] of [[0,'全部'],[1,'买入'],[-1,'卖出']]){
+      const b=btn('ow-filter',label,()=>{selection.side=sign;show();});filters.append(b);buttons.push([sign,b]);
+    }
+    date.addEventListener('change',()=>{selection.day=date.value;show();});
+    target.replaceChildren(div('ow-head ow-sub',date,filters,count),list,
+      small('截至 '+data.through+' 近 120 天 · 按交易日排列。仅列最近名册前三名的已披露单日买卖，金额按披露均价估算。'));
+    return (market,allowed)=>{
+      records=data.items.filter(x=>safe(x.code)&&x.code.endsWith('.HK')===(market==='HK')&&(!allowed||allowed.has(x.code)));
+      show();
+    };
+  }
+  window.GuanlanOwnership={mount,explorer,directory};
   const host=document.getElementById('ownership');
   if(host){
     const params=new URLSearchParams(location.search);

@@ -106,6 +106,8 @@ journalctl -u ashare-minute-recovery.service --since today --no-pager
 
 ### 个股与指数持仓动向
 
+[股票目录](https://mystockmarket.online/#stocks)的“前三大股东动向”按实际交易日筛选近 120 天记录。按市场、股票搜索词、买入与卖出筛选，点选一笔可定位到对应股东和交易日期。区间披露及更早交易的新公告仍在个股页展示。
+
 个股研究页的“大股东动向”使用最近可核实的一期名册，按股数取前三名，同名股东向上期完整名册追溯。上期没有列示时不填零。并列第三按原表顺序保留三人。A 股优先使用主源 `top10_holders` 总股本口径，冲突或新上市时核对独立的股东排名和报告类型。港股按最近披露的主要股东权益列示，名册不足三人时按实际人数展示。控制关系可能重复披露，同一持有人不同普通股类别才合并，比例分母存疑时不合计。名义持股账户不追溯实际买卖人。
 
 近期变动按披露日期或可得的事件日期取近 120 天，交易时点与披露日期分列。核对主源 `stk_holdertrade`、[股东增减持](https://data.eastmoney.com/executive/gdzjc.html)、[上交所](https://www.sse.com.cn/regulation/supervision/change/)与[深交所](https://www.szse.cn/disclosure/supervision/change/index.html)人员变动表及公司公告。交易所人员表覆盖有限，只取能对应到前三名的本人买卖。相同股东、起止日、方向和数量去重，价格冲突不估算。增减持区间不摊入每日，期末股数差、更名及非交易过户不计为市场成交。港股从公开权益汇总回查[港交所申报表](https://di.hkex.com.hk/di/NSSelectCorp.aspx?src=MAIN&lang=ZH)，仅在核实实益拥有人、证券、方向、交易日、股数、港币和均价后计算港元金额。金额均为股数乘披露均价，未计费用。没有披露时不能推断未发生交易。
@@ -120,7 +122,7 @@ journalctl -u ashare-ownership.service --since today --no-pager
 python3 -B -m unittest discover -s tests -p test_ownership.py
 ```
 
-私有缓存位于状态目录的 `asset-research/ownership`。公开输出为 `quote-output/ownership/{catalog.json,stock/<代码>.json,index/<基准>.json}`，Nginx 仅提供相应的 `/data/ownership/` JSON 路径。使用服务同一 Python 环境运行 `ownership.py --cached` 可以离线重建。验证时用 `--private` 和 `--output` 指向隔离目录。研究助手只读取已发布卡片，简单问题直接返回股数变化图或 ETF 日序列，复合问题通过标的查询读取披露资料。
+私有缓存位于状态目录的 `asset-research/ownership`。公开输出为 `quote-output/ownership/{activity.json,catalog.json,stock/<代码>.json,index/<基准>.json}`，Nginx 仅提供相应的 `/data/ownership/` JSON 路径。使用服务同一 Python 环境运行 `ownership.py --cached` 可以离线重建。验证时用 `--private` 和 `--output` 指向隔离目录。研究助手只读取已发布卡片，简单问题直接返回股数变化图或 ETF 日序列，复合问题通过标的查询读取披露资料。
 
 ### 沪深分时资金
 

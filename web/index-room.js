@@ -227,8 +227,8 @@
     room.ready=true;
     read(tab);directory(false);draw();paint(d);
     // A slow disclosure request must never delay the quotes or index table.
-    if(typeof fundAsset==='function')Promise.all([fundAsset('/asset/ownership.js?v=6cfdc8d4e47ce232'),
-      fundAsset('/asset/ownership.css?v=0c6d5d0d82dcaa01',true)]).then(()=>{
+    if(typeof fundAsset==='function')Promise.all([fundAsset('/asset/ownership.js?v=3b2f2d0e3b9d365c'),
+      fundAsset('/asset/ownership.css?v=dbaa10ff6f958dd6',true)]).then(()=>{
         explorer=window.GuanlanOwnership.explorer(funds);
         funds.hidden=false;
         draw();

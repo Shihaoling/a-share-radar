@@ -1088,7 +1088,7 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=a6fb3163dfc6da7c'),fundAsset('/market-directory.css?v=42b5829e56e83ca4',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=8774c97e91ac9f33'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
@@ -1126,7 +1126,7 @@ function indicesPage(d){
  if(window.GuanlanIndices?.ready)window.GuanlanIndices.paint(d);
  else if(!indexPanel.firstChild){
   indexPanel.append(h('div',{class:'panel section-loading',role:'status'},'正在打开指数行情',h('div',{class:'opening-track'})));
-  Promise.all([fundAsset('/index-room.js?v=c616c678c7b103ea'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=a6fb3163dfc6da7c')])
+  Promise.all([fundAsset('/index-room.js?v=5ac7554018154afb'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=8774c97e91ac9f33')])
    .then(()=>window.GuanlanIndices.start(indexPanel,data()))
    .catch(()=>indexPanel.replaceChildren(h('section',{class:'panel section-loading'},'指数目录暂时无法打开',
     button('重新加载',()=>{indexPanel.replaceChildren();indicesPage(data());}))));

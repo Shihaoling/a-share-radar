@@ -35,6 +35,11 @@
 .stock-breadth rect.up {fill:var(--up)}
 .stock-breadth rect.down {fill:var(--down)}
 #app .stock-results {margin:8px 0 12px}
+#app .stock-owners{border-block:1px solid var(--market-border,#d6e2ed);margin-top:12px}
+#app .stock-owners>summary{padding:12px 0;cursor:pointer;font-weight:620;color:var(--market-link,#2662a2);font-size:14px}
+#app .stock-owners>summary small{color:var(--muted);font-size:12px;margin-left:12px;font-weight:400}
+#app .stock-owners>.ow{padding-bottom:16px}
+#app .stock-owners .ow-pick{width:min(100%,190px)}
 .stock-frame {position:relative;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;border-top:1px solid var(--workspace-edge)}
 #app .stock-table {border-collapse:separate;border-spacing:0;background:var(--dir-fill);width:100%;color:var(--ink);font-size:13px}
 #app .stock-table :is(th,td) {text-align:right;padding:10px 12px;border:0;border-bottom:1px solid var(--workspace-edge);

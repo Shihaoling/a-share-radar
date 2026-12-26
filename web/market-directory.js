@@ -295,8 +295,36 @@
     label.append(icon('search',17),search);controls.append(tabs,label);name.append(title,status);
     bar.append(name,controls);
     table.append(head,body);frame.append(table);
-    panel.append(bar,breadth,summary,frame,notice,pages,source);host.replaceChildren(panel);
+    const owners=el('details','stock-owners'),ownerTarget=el('div','ow');
+    const headline=el('summary','','前三大股东动向');
+    headline.append(el('small','','按交易日查看买入和卖出'));
+    owners.append(headline,ownerTarget);
+    panel.append(bar,breadth,owners,summary,frame,notice,pages,source);host.replaceChildren(panel);
     const market=()=>scope==='CN'?'CN':'HK';
+    let ownerReading=false,renderOwners,ownerKey='',validUntil=0;
+    const selection={day:'',side:0};
+    async function displayOwners(){
+      if(!owners.open||!host.isConnected||ownerReading)return;
+      if(!renderOwners||Date.now()>=validUntil){
+        ownerReading=true;
+        if(!renderOwners)ownerTarget.textContent='正在读取股东披露…';
+        try{
+          await Promise.all([fundAsset('/asset/ownership.js?v=3b2f2d0e3b9d365c'),
+            fundAsset('/asset/ownership.css?v=dbaa10ff6f958dd6',true)]);
+          renderOwners=await window.GuanlanOwnership.directory(ownerTarget,selection);
+          validUntil=Date.now()+600000;ownerKey='';
+        }catch{
+          if(!renderOwners)ownerTarget.replaceChildren(button('暂时无法读取，点击重试',displayOwners));
+          validUntil=Date.now()+60000;
+        }finally{ownerReading=false;}
+      }
+      const id=scope+'|'+norm(query)+'|'+Boolean(norm(query)&&directory);
+      if(renderOwners&&id!==ownerKey&&host.isConnected&&owners.open){
+        ownerKey=id;
+        renderOwners(market(),norm(query)?new Set(filter().map(r=>r.code)):scope==='internet'?internet:null);
+      }
+    }
+    owners.addEventListener('toggle',displayOwners);
     function save(){
       history.replaceState({...history.state,equities:{scope,sort,direction,page,query,explicitSort}},'');
     }
@@ -384,6 +412,7 @@
     function paint(){
       if(!host.isConnected)return;
       const mk=market(),day=expected(mk),latest=quotes[mk];
+      if(owners.open)displayOwners();
       const preview=(!directory||!latest||day&&day!==latest.day)
         ?previewFor(previews[mk],mk,scope,day,{sort,direction,page,query}):null;
       const feed=preview?previews[mk]:latest,usable=!!feed&&(!day||day===feed.day);
