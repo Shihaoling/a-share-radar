@@ -70,7 +70,7 @@ const solar = {
   newyear:[1,1,3], love:[2,14], women:[3,8], tree:[3,12], earth:[4,22],
   labor:[5,1,3], youth:[5,4], children:[6,1], ocean:[6,8], july:[7,1], army:[8,1],
   teacher:[9,10], national:[10,1,7], halloween:[10,31],
-  silent:[12,24], christmas:[12,25], yearend:[12,26,5], countdown:[12,31]
+  silent:[12,24], christmas:[12,25], yearend:[12,28,3], countdown:[12,31]
 };
 const lunar = {
   laba:[12,8], little:[12,23,2], eve:[1,0], spring:[1,1,7], yuanxiao:[1,15],
@@ -124,4 +124,17 @@ export function almanac(year,calendar){
     if(i!==6)add('term'+i,Date.UTC(year,Math.floor(i/2),+terms.slice(i*2,i*2+2)));
   }
   return {dates,events};
+}
+
+// Extend the decorations only. Album dates and the "today" marker still
+// refer to the festival itself. The two eves have their own matching scenes.
+export function themeForDay({dates,events},day){
+  const actual=events.get(day)?.[0];
+  if(actual==='eve'||actual==='silent')return actual;
+  for(const id of ['spring','christmas']){
+    const anchor=dates.get(id)?.[0];
+    if(anchor!==undefined&&Math.abs(day-anchor)<=2*DAY)return id;
+  }
+  // In particular, the usual Spring Festival theme runs through day seven.
+  return actual;
 }

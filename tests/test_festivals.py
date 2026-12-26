@@ -21,7 +21,7 @@ def js(program):
 import fs from 'node:fs';
 const load=file=>import('data:text/javascript;base64,'+fs.readFileSync(file).toString('base64'));
 const {calendar}=await load('festival-calendar.js');
-const {festivals,byId,beijingDate,DAY,almanac}=await load('festival-days.js');
+const {festivals,byId,beijingDate,DAY,almanac,themeForDay}=await load('festival-days.js');
 const {badge,illustration}=await load('festival-scenes.js');
 """
     result = subprocess.run([node, '--input-type=module', '-'], input=prefix + program,
@@ -44,7 +44,7 @@ class FestivalCalendar(unittest.TestCase):
             '2026-06-19': ['boat'], '2026-06-21': ['dad', 'term11'],
             '2026-09-25': ['autumn'], '2026-11-26': ['thanks'],
             '2026-12-22': ['term23'], '2026-12-23': [], '2026-12-24': ['silent'],
-            '2026-12-25': ['christmas'], '2026-12-26': ['yearend'],
+            '2026-12-25': ['christmas'], '2026-12-26': [], '2026-12-28': ['yearend'],
             '2026-12-31': ['countdown'], '2027-01-01': ['newyear'],
             '2027-01-30': ['little'], '2027-01-31': ['little'],
             '2027-02-05': ['eve'], '2027-02-06': ['spring'], '2027-02-13': [],
@@ -60,6 +60,27 @@ console.log(JSON.stringify(Object.fromEntries(days.map(d=>
   [d,almanac(Number(d.slice(0,4)),calendar).events.get(Date.parse(d))||[]]))));
 """.replace('DATE_LIST', json.dumps(list(samples))))
         self.assertEqual(data, samples)
+
+    def test_decorations_extend_without_moving_dates_or_replacing_eves(self):
+        data = js("""
+const results=[];
+for(const year of Object.keys(calendar).map(Number).slice(1)){
+  const book=almanac(year,calendar);
+  const first=book.dates.get('spring')[0], xmas=Date.UTC(year,11,25);
+  const around=(start,n)=>Array.from({length:n},(_,i)=>themeForDay(book,start+(i-2)*DAY));
+  results.push([year,around(first,9),around(xmas,6),
+    themeForDay(book,first-3*DAY)!=='spring'&&themeForDay(book,first+7*DAY)!=='spring',
+    themeForDay(book,xmas-3*DAY)!=='christmas',book.dates.get('christmas').length,
+    book.dates.get('christmas')[0]===xmas]);
+}
+console.log(JSON.stringify(results));
+""")
+        self.assertEqual(len(data), LAST-FIRST+1)
+        for year, spring, winter, *bounds in data:
+            with self.subTest(year=year):
+                self.assertEqual(spring, ['spring', 'eve'] + ['spring']*7)
+                self.assertEqual(winter, ['christmas', 'silent'] + ['christmas']*3 + ['yearend'])
+                self.assertEqual(bounds, [True, True, 1, True])
 
     def test_all_terms_and_civil_day_boundary(self):
         info = js("""

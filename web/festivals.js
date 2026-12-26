@@ -1,7 +1,7 @@
 // 岁时 is an optional layer. No market feed, account, navigation or trading
 // calendar is read or written. A blocked storage API only affects persistence.
 import {calendar} from './festival-calendar.js?v=5541748916eb6a83';
-import {DAY,beijingDate,almanac,categories,festivals,byId} from './festival-days.js?v=8802e00817748138';
+import {DAY,beijingDate,almanac,themeForDay,categories,festivals,byId} from './festival-days.js?v=21ac7e380ec9c02e';
 
 const root=document.documentElement, app=document.getElementById('app');
 const optOut='guanlan.seasons.off', preview='guanlan.seasons.preview';
@@ -163,7 +163,7 @@ async function refresh(){
   if(!selected&&sample){
     sample=null;write('sessionStorage',preview,null);
   }
-  const fest=selected||(!disabled&&byId.get(todays[0]))||null;
+  const fest=selected||(!disabled&&byId.get(themeForDay(book,date)))||null;
   clearTimeout(rollover);
   rollover=setTimeout(refresh,Math.max(50,date+DAY-(now+DAY/3)+40));
   if(!fest&&!isWorkbench&&!active)return;
@@ -260,7 +260,8 @@ async function openAlbum(ev){
       item.title=f.name+' · '+period(f.id);
       grid.append(item);
     }
-    select(initial||options.find(f=>todays.includes(f.id))||options.find(f=>book.dates.get(f.id)?.some(d=>d>=today))||options[0]);
+    select(initial||options.find(f=>f===active)||options.find(f=>todays.includes(f.id))||
+      options.find(f=>book.dates.get(f.id)?.some(d=>d>=today))||options[0]);
   }
   categories.forEach((name,i)=>tabs.append(button('fest-group',name,()=>group(i))));
   group(selected.group,selected);
