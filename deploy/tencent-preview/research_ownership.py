@@ -147,7 +147,16 @@ def shareholder(p, q):
         out.append("近 120 天未匹配到"+subject+"，不能据此断定没有交易。")
     charts=[]
     if p.get("previous") and amounts:
-        charts.append(dict(name=p["name"],metric="期末股数变化",unit="万股",day=p["period"],amounts=amounts,ref=1,
+        # Preserve small changes while keeping large values readable in the narrow assistant panel.
+        nonzero = [abs(n) for _,n in amounts if n]
+        unit = "万股"
+        if nonzero and min(nonzero)>=100 and max(nonzero)>=10000:
+            unit = "亿股"
+            amounts = [[label,value/10000] for label,value in amounts]
+        elif nonzero and max(nonzero)<1:
+            unit = "股"
+            amounts = [[label,round(value*10000)] for label,value in amounts]
+        charts.append(dict(name=p["name"],metric="期末股数变化",unit=unit,day=p["period"],amounts=amounts,ref=1,
                            basis="与 "+p["previous"]+" 同名股东比较。期末持股差额不能直接等同交易量。"))
     return "\n\n".join(out),charts,p["period"]
 

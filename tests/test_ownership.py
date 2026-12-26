@@ -332,7 +332,8 @@ class OwnershipData(unittest.TestCase):
         self.assertIn("2026-12-24",text)
         self.assertIn("2026-12-25",text)
         self.assertIn("67.46万",text)
-        self.assertEqual(view["charts"][0]["amounts"],[["第 2 名",0.03]])
+        self.assertEqual(view["charts"][0]["amounts"],[["第 2 名",300]])
+        self.assertEqual(view["charts"][0]["unit"],"股")
         self.assertTrue(refs[0]["href"].endswith(STOCK+"#ownership"))
         self.assertIsNone(answers.answer(self.store,"大股东的动向说明什么，为什么？",context))
         self.assertIsNone(answers.answer(self.store,"大股东动向和估值对比",context))
@@ -361,6 +362,15 @@ class OwnershipData(unittest.TestCase):
         text=question("请分析 930050.CSI 的 ETF 申赎及公募、社保和养老持仓。")
         self.assertIn("120万",text)
         self.assertNotIn("股东",text)
+
+    def test_assistant_chart_rescales_only_when_small_changes_remain_visible(self):
+        data=self.packet()
+        data["holders"][1]["delta"]=-132490000
+        view=answers.shareholder(data,"大股东动向")[1][0]
+        self.assertEqual(view["unit"],"亿股")
+        self.assertAlmostEqual(view["amounts"][1][1],-1.3249)
+        data["holders"][0]["delta"]=200
+        self.assertEqual(answers.shareholder(data,"大股东动向")[1][0]["unit"],"万股")
 
     def test_compound_questions_keep_named_records_ahead_of_long_price_history(self):
         import research_toolbox as tools
