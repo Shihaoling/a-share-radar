@@ -1141,7 +1141,9 @@ async function runRefreshChecks(source) {
     querySelectorAll: () => [],
     getElementById: () => null,
   };
-  const viewport={addEventListener(){}};
+  const events=new Map();
+  const viewport={addEventListener(type,fn){events.set(type,fn);}};
+  let clock;
   let renders=0, simulateLayout=null;
   const json = (body, status = 200, headers = {}) => ({
     status, ok:status >= 200 && status < 300, headers:new Headers(headers), json:async () => body,
@@ -1156,10 +1158,12 @@ async function runRefreshChecks(source) {
     return {refresh,refreshFeed,pollFeed,scheduledFeed,quietQuoteSession,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
   `;
   const followups=[];
-  const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout', program)(
+  const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout','performance',program)(
     doc,{hash:'#news'},{},{getItem:k=>k==='guanlan.preferences'?'{"autoRefresh":false}':null},
     viewport,(fn,ms)=>intervals.push({fn,ms}),fetcher,()=>{renders++;simulateLayout?.();},
-    (fn,ms)=>[12000,25000,30000,60000].includes(ms)?followups.push({fn,ms}):setTimeout(fn,ms));
+    (fn,ms)=>clock?clock.pending.push({fn,at:clock.now+ms}):
+      [12000,25000,30000,60000].includes(ms)?followups.push({fn,ms}):setTimeout(fn,ms),
+    {now:()=>clock?.now??performance.now()});
   const fs=require('node:fs');
   for(const file of ['sector-catalog','ths-sector-catalog']){
     const feed=api.feeds.find(f=>f.file===file);
@@ -1410,6 +1414,51 @@ async function runRefreshChecks(source) {
   api.renderPublicationChange();
   await new Promise(resolve=>setTimeout(resolve,35));
   assert.equal(viewport.scrollY,0);
+
+  // Bursts delivered while a trackpad is coasting perform one DOM swap.
+  // Advance only the publication timer, without sleeping for the watchdog.
+  simulateLayout=null;
+  const beforeScroll=renders;
+  clock={now:100,pending:[]};
+  const nextPaint=()=>{
+    assert.equal(clock.pending.length,1);
+    const {fn,at}=clock.pending.shift();
+    assert.ok(at>clock.now);
+    clock.now=at;
+    fn();
+  };
+  events.get('scroll')();
+  api.renderPublicationChange('liveQuotes');
+  api.renderPublicationChange('sectorQuotes');
+  nextPaint();
+  assert.equal(renders,beforeScroll);
+  clock.now=200;
+  events.get('scroll')();
+  api.renderPublicationChange('liveQuotes');
+  nextPaint();
+  assert.equal(renders,beforeScroll);
+  nextPaint();
+  assert.equal(clock.now,360);
+  assert.equal(renders,beforeScroll+1);
+  assert.equal(clock.pending.length,0);
+  const start=clock.now;
+  events.get('scroll')();
+  api.renderPublicationChange('liveQuotes');
+  for(let i=0;i<30&&clock.pending.length;i++){
+    clock.now=clock.pending[0].at-1;
+    events.get('scroll')();
+    nextPaint();
+  }
+  assert.equal(clock.now-start,3000);
+  assert.equal(renders,beforeScroll+2);
+  assert.equal(clock.pending.length,0);
+  api.renderPublicationChange('liveQuotes');
+  nextPaint();
+  api.state.page='sectors';
+  nextPaint();
+  assert.equal(renders,beforeScroll+2);
+  assert.equal(clock.pending.length,0);
+  clock=null;
 
   // A slower digest gets a bounded revalidation window. Follow-ups cannot
   // wake a hidden tab, bypass retries, switch pages or restart themselves.

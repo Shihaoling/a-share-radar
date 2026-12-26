@@ -148,7 +148,9 @@ function h(tag, props = {}, ...children) {
 function s(tag, attrs={}) { const el=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,String(v)));return el; }
 function icon(name,size=17) { const el=s('svg',{viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':1.55,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});el.append(s('path',{d:svgPaths[name]||svgPaths.grid}));return el; }
 const finite = v => v!==null && v!==undefined && v!=='' && Number.isFinite(Number(v));
-const num = (v,d=2) => finite(v)?Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+// A quote refresh formats hundreds of readings at a small set of precisions.
+const quoteFormats=[];
+const num=(v,d=2)=>finite(v)?(quoteFormats[d]??=new Intl.NumberFormat('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})).format(Number(v)):'—';
 const pct = (v,d=2) => finite(v)?`${Number(v)>0?'+':''}${num(v,d)}%`:'—';
 const accuracy = v => finite(v)?`${num(Number(v)*100,1)}%`:'—';
 const sign = v => !finite(v)?'neutral':Number(v)>0?'up':Number(v)<0?'down':'neutral';
@@ -240,7 +242,9 @@ function readOpeningSnapshot(){
      if(extra.cards)packet.cards=extra.cards;
      if(extra.quick&&packet.quick)packet.quick={...extra.quick,...packet.quick};
     }
-   }catch{/* Missing optional publications use the normal dated feeds. */}
+   }catch{
+    // Missing optional publications use the normal dated feeds.
+   }
   }
   return {...packet,trade_date:today,sectors:[],collector:{session:packet.session}};
  }catch{return null;}
@@ -263,7 +267,9 @@ function hydrateOpeningCards(){
    state[key]=packet;
    const lifetime=key==='marketReading'&&opening.session!=='closed'?30000:900000;
    if(age>=-60000&&age<=lifetime)seeded.add(key);
-  }catch{/* The primary JSON feed can still load this individual card. */}
+  }catch{
+   // The primary JSON feed can still load this individual card.
+  }
  }
  delete opening.cards;
  return seeded;
@@ -2426,6 +2432,7 @@ async function loadVisibleAnnouncementAnalyses(){
 // A shorter result (or a loading state) can clamp scrollY before focus is
 // restored. Reserve only the visible bottom and let the reader scroll away.
 let searchFloor=0,searchChange=0;
+let overviewScrollUntil=0;
 function setSearchFloor(y=0){
  const next=Math.max(0,Math.ceil(y));
  if(next===searchFloor)return;
@@ -2442,10 +2449,12 @@ function trackSearch(e){
 }
 for(const event of ['compositionend','input'])document.addEventListener(event,trackSearch,true);
 window.addEventListener('scroll',()=>{
+ if(state.page==='overview')overviewScrollUntil=performance.now()+160;
  if(searchFloor&&window.scrollY<searchFloor)setSearchFloor(window.scrollY);
 },{passive:true});
 for(const event of ['hashchange','radar:navigate','pagehide'])window.addEventListener(event,()=>{
  composingSearch=null;
+ overviewScrollUntil=0;
  setSearchFloor();
 });
 // A blur while picking an IME candidate can rebuild the navigation between
@@ -3026,7 +3035,9 @@ async function saveOverviewSnapshot(spec,packet,startedAt){
    if(previous&&(previous.startedAt>startedAt||olderOverviewSnapshot(packet,previous.packet)))return;
    store.put({key:spec.key,startedAt,packet});
   };
- }catch{/* Private browsing and storage limits leave the network path available. */}
+ }catch{
+  // Private browsing and storage limits leave the network path available.
+ }
 }
 // Only the same public packets as the visible tab. Read in parallel with
 // revalidation, never store search terms or use an old edition as today's.
@@ -3059,7 +3070,9 @@ async function restoreNewsDesk(){
    state[spec.key]=packet;loaded=true;
   });
   if(loaded)renderPublicationChange();
- }catch{/* Revalidation is already running. */}
+ }catch{
+  // Revalidation is already running.
+ }
  finally{selected.forEach(spec=>restoringDesk.delete(spec.key));}
 }
 let restoringReports=false;
@@ -3081,7 +3094,9 @@ async function restoreReportCatalog(){
   state.reportIndex=packet;
   renderPublicationChange();
   loadReportPage();
- }catch{/* A cache failure never delays the public directory. */}
+ }catch{
+  // A cache failure never delays the public directory.
+ }
  finally{restoringReports=false;}
 }
 async function restoreOverviewCache(){
@@ -3112,21 +3127,32 @@ async function restoreOverviewCache(){
   }
   const available=feeds.filter(spec=>overviewCacheKeys.has(spec.key));
   if(await hydrate(available.filter(overviewCoreFeed)))await hydrate(available.filter(spec=>!overviewCoreFeed(spec)));
- }catch{/* An empty, blocked or unavailable cache never delays initial fetches. */}
+ }catch{
+  // An empty, blocked or unavailable cache never delays initial fetches.
+ }
 }
 let overviewRefreshTimer=null;
 function renderPublicationChange(key){
  if(state.page==='indices'&&indexPanel?.isConnected&&(key!=='connectedSources'||indexPanel.contains(document.activeElement))){indicesPage(data());return;}
  if(state.page!=='overview'){renderAfterRefresh();return;}
  if(overviewRefreshTimer!==null)return;
- // Keep batched updates independent of whether the browser schedules a paint.
+ // Packets are already in state. Let momentum scrolling finish before
+ // replacing the page, without rearming a timer on each wheel event or
+ // allowing a continuous scroll to postpone quotes indefinitely.
+ const deadline=performance.now()+3000;
  overviewRefreshTimer=setTimeout(function paint(){
+  overviewRefreshTimer=null;
+  if(state.page!=='overview')return;
   if(document.getElementById('index-rail')?.deferUntil>Date.now()){
    overviewRefreshTimer=setTimeout(paint,80);
    return;
   }
-  overviewRefreshTimer=null;
-  if(state.page==='overview')renderAfterRefresh();
+  const delay=Math.min(overviewScrollUntil,deadline)-performance.now();
+  if(delay>0){
+   overviewRefreshTimer=setTimeout(paint,Math.ceil(delay));
+   return;
+  }
+  renderAfterRefresh();
  },16);
 }
 // A month packet is complete for Beijing time only. A user paging away

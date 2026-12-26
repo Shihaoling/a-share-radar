@@ -91,7 +91,16 @@ python3 scripts/check_index_navigation.py "$PREVIEW_URL" --width 320 390 768 144
 python3 scripts/check_benchmark_ui.py "$PREVIEW_URL" --width 320 390 1440
 python3 scripts/check_slow_assets.py "$PREVIEW_URL"
 python3 scripts/measure_workbench.py "$PREVIEW_URL" --latency 80 --mbps 5 --runs 3 --width 1440 390
+python3 scripts/check_desktop_scroll.py "$PREVIEW_URL" --rounds 2
 ~~~
+
+### 桌面滚动与更新
+
+总览收到行情后照常更新内存。滚动期间会合并整页重绘，停滚 160 毫秒后执行。长时间连续滚动时，从首条待显示的更新起最多等 3 秒。触摸查看曲线、滑动指数条时，原有手势保护仍然有效。手动切换栏目、选择指数无需等待。
+
+`check_desktop_scroll.py` 使用独立的 Chromium 窗口，在 1350 × 780、两倍像素密度下交替测试暂停动效、飘雪和烟花。请保持窗口可见。它在每段滚动中用已读取的数据触发三次更新，检查是否只在停手后替换一次页面、保留背景层和行情图。测试时间最好避开频繁发版的时段，以免额外的真实更新混入样本。
+
+输出按轮次列出滚动中的帧率、帧间隔中位数、95 分位、最长间隔与不短于 50 毫秒的次数。`paints` 记录最后一次滚轮输入到页面节点替换的毫秒数。帧率来自浏览器动画回调，受屏幕刷新率和系统负载影响。比较同一设备、相同环境下的多轮结果。无头模式适合检查行为，桌面流畅度以可见窗口为准。
 
 ## 12 月 12 日白天的早期抽测
 

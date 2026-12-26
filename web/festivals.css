@@ -4,8 +4,8 @@
 }
 #app .brand {position:relative}
 #app .festival-seal,#app .festival-small {
-  cursor:pointer;box-sizing:border-box;padding:0;border:1px solid #cbebf456;
-  border-radius:6px;background:#99ddef0c;color:#bcdaed;
+  cursor:pointer;box-sizing:border-box;padding:0;border:1px solid var(--workspace-edge);
+  border-radius:6px;background:var(--nav-hover);color:var(--nav-link);
   font:600 12px/1.15 var(--fest-serif);letter-spacing:.06em
 }
 #app .festival-seal {position:absolute;top:0;right:1px;width:27px;height:42px;writing-mode:vertical-rl;
@@ -19,13 +19,7 @@
 .festival-view>img,.festival-view>.festival-effect {
   width:100%;height:100%;position:absolute;inset:0;object-fit:contain;object-position:center;max-width:none;display:block
 }
-[data-festival] #app .sidebar {
-  background:radial-gradient(ellipse 305px 325px at var(--glass-light-x,48%) -110px,color-mix(in srgb,var(--fest-mist) 45%,transparent),transparent),
-    linear-gradient(165deg,color-mix(in srgb,var(--fest-sky) 72%,#11243e) 0%,var(--fest-ink) 35%,color-mix(in srgb,var(--fest-ink) 79%,#001331) 66%,var(--fest-ink) 100%);
-  box-shadow:inset -1px 0 0 color-mix(in srgb,var(--fest-gilt) 17%,transparent)
-}
-[data-festival] #app .brand h1 {font:700 23px/1.1 var(--fest-serif);letter-spacing:.18em;color:#fffaeb}
-[data-festival] #app .brand small {color:color-mix(in srgb,var(--fest-gilt) 73%,white)}
+[data-festival] #app .brand h1 {font:700 23px/1.1 var(--fest-serif);letter-spacing:.18em}
 [data-festival] #app .brand-symbol {border-radius:14px;background:var(--fest-sky);
   box-shadow:0 4px 11px #02061740,0 0 17px color-mix(in srgb,var(--fest-mist) 18%,transparent)}
 #app .brand-symbol:has(.festival-logo)>svg {display:none}
@@ -50,17 +44,14 @@
   background:var(--fest-gilt);
   clip-path:polygon(40% 0,60% 0,60% 35%,100% 57%,50% 100%,0 57%,40% 35%)
 }
-[data-festival] #app .sidebar .nav :is(button,.nav-external) {color:#d3dfef}
 [data-festival] #app .nav .glass-nav-lens {
   --glass-lens-rim:color-mix(in srgb,var(--fest-gilt) 75%,transparent);
   --glass-lens-shine:#fff7ddcc;
   background:radial-gradient(ellipse at var(--glass-light-x,50%) -60%,#fffcdd8c,transparent 65%),
     linear-gradient(135deg,color-mix(in srgb,var(--fest-gilt) 24%,var(--fest-sky)),color-mix(in srgb,var(--fest-bay) 69%,var(--fest-ink)) 46%,var(--fest-sky) 77%,color-mix(in srgb,var(--fest-mist) 41%,var(--fest-ink)));
-  box-shadow:0 4px 13px -5px #000d22b0,inset 0 -1px 6px #fae9ab3a
+  box-shadow:0 4px 13px -6px #01274773,inset 0 -1px 6px #fae9ab3a
 }
-[data-festival] #app .sidebar .nav :is(.active,.glass-nav-copy) {color:white}
-[data-festival] #app .sidebar .nav :is(.active,.glass-nav-copy) svg {color:var(--fest-gilt)}
-[data-festival] #app .sidebar .small-divider {background:linear-gradient(90deg,color-mix(in srgb,var(--fest-gilt) 56%,transparent),#ffe6b01c)}
+[data-festival] #app .sidebar .nav .glass-nav-copy svg {color:var(--fest-gilt)}
 #app .shore:has(.festival-shore)>svg {display:none}
 #app .shore .festival-shore {position:absolute;inset:0;margin:auto;height:min(100%,238px);
   mask-image:linear-gradient(transparent,#000 19%,#000 74%,transparent)}
@@ -76,7 +67,6 @@
 }
 @container (width < 84px) {#app .topbar>.festival-wide>* {display:none}}
 #app .market-search .festival-compact {display:none}
-[data-festival] #app .topbar {border-color:color-mix(in srgb,var(--fest-mist) 23%,var(--workspace-edge))}
 @media(min-width:761px){
   #app .topbar:has(.festival-wide) .market-search {flex-grow:10}
   #app .topbar:not(:has(.market-search))>.festival-wide {max-width:300px}
@@ -92,7 +82,7 @@
 @media(max-width:980px){
   #app .breadcrumb .festival-small {
     display:block;width:36px;height:31px;flex:none;letter-spacing:.03em;font-size:13px;
-    color:var(--workspace-accent);border-color:var(--workspace-edge)
+    color:var(--nav-link);border-color:var(--workspace-edge)
   }
   [data-festival] #app .breadcrumb .festival-small {
     color:var(--fest-gilt);border-color:var(--fest-gilt);background:linear-gradient(140deg,var(--fest-sky),var(--fest-ink));

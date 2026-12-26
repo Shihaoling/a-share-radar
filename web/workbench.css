@@ -32,7 +32,8 @@
   --workspace-radius:16px;
   --workspace-gap:18px;
   --workspace-gutter:clamp(20px,2.45vw,44px);
-  --twilight-sheet:color-mix(in srgb,var(--market-surface) calc(52% * max(0,1 - 10 * abs(var(--market-daylight) - .58))),transparent);
+  --midlight:max(0,1 - 10 * abs(var(--market-daylight) - .58));
+  --twilight-sheet:color-mix(in srgb,var(--market-surface) calc(52% * var(--midlight)),transparent);
   --up:#bf3746;
   --down:#00765d;
 }
@@ -53,51 +54,69 @@
 #app {font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
 #app .sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 #app :is(button,a,summary,input,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--workspace-accent);outline-offset:2px}
+/* The desktop rail looks through to the fixed sky. Only a sticky bar over
+   scrolling content needs an opaque, viewport-aligned copy of that sky. */
+@property --sky-tone {syntax:"<color>";inherits:false;initial-value:transparent}
+:root[data-market-theme] body::before,#app .sidebar,#app .topbar {
+  --sky-tone:var(--market-surface);
+  --sky-veil:color-mix(in srgb,var(--sky-tone) calc(52% * var(--midlight)),transparent);
+  --sky-layers:linear-gradient(var(--sky-veil),var(--sky-veil)),var(--market-backdrop)
+}
+:root[data-market-theme] body::before {background:var(--sky-layers)}
+/* Only the non-inherited tone changes at the light/dark boundary. */
+@media(prefers-reduced-motion:no-preference) {
+  :root[data-market-theme] body::before,#app .sidebar,#app .topbar {transition:--sky-tone .85s ease}
+}
+#app .sidebar,#app .topbar {
+  --nav-secondary:color-mix(in srgb,var(--muted) calc(63% - 60% * var(--midlight)),var(--ink));
+  --nav-link:color-mix(in srgb,var(--workspace-accent) calc(95% - 95% * var(--midlight)),var(--ink))
+}
 #app .sidebar {
-  background:radial-gradient(ellipse 320px 260px at var(--glass-light-x,50%) -84px,#67e3f93d,transparent),
-    linear-gradient(167deg,#113557,#0c213c 58%,#0a1d35 75%,#0d2f49);
-  color:#b9cce0;box-shadow:inset -1px 0 0 #7eacdc26
+  --nav-ink:color-mix(in srgb,var(--ink) 78%,var(--muted));
+  --nav-hover:color-mix(in srgb,var(--workspace-accent) 10%,transparent);
+  background:transparent;color:var(--nav-ink);box-shadow:inset -1px 0 var(--workspace-edge)
 }
 #app .brand {padding-bottom:30px;gap:13px}
 #app .brand-symbol {width:42px;height:42px;color:white;border-radius:15px;
-  background:linear-gradient(151deg,#74f2e5ad 1%,#1183af66 41%,#1150915c 67%,#7dbaff7a);
-  box-shadow:inset 1px 1px 1px #e2fffaab,inset -1px -1px 1px #a1e9ff75,inset 2px 2px 9px #81e2ff52,0 5px 12px #00152a59}
+  background:linear-gradient(151deg,#50cfcd 1%,#1183af 41%,#115091 72%,#548ac2);
+  box-shadow:inset 1px 1px 1px #e2fffaab,inset -1px -1px 1px #a1e9ff75,inset 2px 2px 9px #81e2ff52,0 5px 12px #12365f26}
 #app .brand-symbol svg {width:27px;height:27px}
-#app .brand h1 {font-size:22px;line-height:1.15;letter-spacing:.21em}
-#app .brand small {font-size:10px;line-height:1;color:#acd2eb;letter-spacing:.29em;margin-top:6px}
-#app .nav :is(button,.nav-external) {font:inherit;line-height:1.45;gap:13px;border-radius:12px;text-decoration:none;font-weight:500;color:#b9cce0}
+#app .brand h1 {font-size:22px;line-height:1.15;letter-spacing:.21em;color:var(--ink)}
+#app .brand small {font-size:10px;line-height:1;color:var(--nav-secondary);letter-spacing:.29em;margin-top:6px}
+#app .nav :is(button,.nav-external) {font:inherit;line-height:1.45;gap:13px;border-radius:12px;text-decoration:none;font-weight:500;color:var(--nav-ink)}
 #app .nav :is(.active,.glass-nav-copy) {color:white}
+#app .nav.glass-nav-ready>button.active {color:var(--workspace-accent)}
 #app .nav .nav-external {padding:13px 15px}
-#app .nav :is(button:not(.active,.glass-nav-copy),.nav-external):is(:hover,:focus-visible) {background:#90cfff18;color:white}
+#app .nav :is(button:not(.active,.glass-nav-copy),.nav-external):is(:hover,:focus-visible) {background:var(--nav-hover);color:var(--ink)}
 #app .nav .glass-nav-lens {
   --glass-lens-rim:#9ad9ff70;--glass-lens-shine:#effcff93;
   background:radial-gradient(ellipse at var(--glass-light-x,50%) -42%,#e3ffff96,transparent 50%),
     linear-gradient(130deg,#347ca5 0%,#1e537f 30%,#174879 66%,#237c98);
-  box-shadow:0 6px 18px -5px #000f26b0,inset 0 -1px 6px #83e6f849
+  box-shadow:0 5px 13px -6px #0c32527a,inset 0 -1px 6px #83e6f849
 }
 #app .nav .glass-nav-copy svg {color:#bbf9ff}
-#app .side-label,#app .side-caption {color:#a8c0d9;font-size:12px}
+#app .side-label,#app .side-caption {color:var(--nav-secondary);font-size:12px}
 #app .side-status,#app .training-progress-link {font-size:12px}
-#app .side-source {display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap;margin:9px 0;color:#d2e2f3}
-#app .side-source span {margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;color:#b8d0e6}
+#app .training-progress-link {color:var(--nav-link)}
+#app .side-source {display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap;margin:9px 0;color:var(--nav-ink)}
+#app .side-source span {margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;color:var(--nav-secondary)}
 #app .side-source i {flex:none;margin:0}
 #app .side-source:last-of-type {margin-bottom:15px}
 #app .topbar {height:65px;padding:0 var(--workspace-gutter);
-  background:var(--workspace-light),color-mix(in srgb,var(--market-surface) calc(52% + 35% * var(--market-twilight,0)),transparent);
-  border-color:var(--workspace-edge);box-shadow:inset 0 -1px 0 #ffffff17}
+  background:transparent;border-color:var(--workspace-edge)}
 #app .breadcrumb {display:flex;flex:none;align-items:center;white-space:nowrap;gap:14px;font-size:17px}
 #app .breadcrumb strong {color:var(--ink);font-weight:650;letter-spacing:.04em}
-#app .breadcrumb .mast-session {display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;letter-spacing:.015em}
+#app .breadcrumb .mast-session {display:inline-flex;align-items:center;gap:7px;color:var(--nav-secondary);font-size:12px;letter-spacing:.015em}
 #app .breadcrumb .mast-wordmark {display:none}
 @media(min-width:366px) {
   #app .breadcrumb .mast-session {border-radius:20px;padding:3px 10px;background:color-mix(in srgb,var(--muted) 8%,transparent)}
-  #app .breadcrumb .mast-session:has(.live) {color:var(--sea);background:color-mix(in srgb,var(--sea) 10%,transparent)}
+  #app .breadcrumb .mast-session:has(.live) {color:color-mix(in srgb,var(--sea) calc(91% - 85% * var(--midlight)),var(--ink));background:color-mix(in srgb,var(--sea) 8%,transparent)}
 }
 #app .clock:not(:empty) {display:inline-flex;align-items:center;gap:8px;margin-right:4px}
 #app .clock:not(:empty)::before {content:"";width:12px;height:12px;border-radius:50%;border:1.3px solid currentColor;
   background:linear-gradient(currentColor 0 0) center 2px/1px 5px no-repeat,linear-gradient(currentColor 0 0) 6px 6px/4px 1px no-repeat}
 @media(max-width:980px){#app .clock:not(:empty) {display:none}}
-#app .clock {color:var(--muted);font:inherit;font-size:12px}
+#app .clock {color:var(--nav-secondary);font:inherit;font-size:12px}
 #app .top-actions {gap:10px;flex:none}
 #app .outline-button {font-size:13px;min-height:34px;border-radius:10px;color:var(--market-ink);border-color:var(--line);background:var(--workspace-base)}
 #app .outline-button:hover {background:var(--market-hover)}
@@ -268,7 +287,8 @@
 }
 @media(max-width:760px) {
   :root[data-market-theme] {--workspace-gutter:14px;--workspace-radius:14px;--workspace-gap:14px}
-  #app .sidebar {padding:7px 10px}
+  #app .sidebar {padding:7px 10px;background:var(--sky-layers);background-size:100vw 100vh;
+    box-shadow:inset 0 -1px var(--workspace-edge)}
   #app .sidebar .nav {gap:5px;scrollbar-width:none}
   #app .sidebar .nav :is(button,.nav-external) {min-width:59px;padding:7px 9px;gap:5px}
   #app .sidebar .nav :is(button,.nav-external) span {font-size:12px}
@@ -566,9 +586,9 @@
   #app .sidebar .nav .nav-full-name {display:none}
   #app .sidebar .nav .nav-short-name {display:block}
   #nav-picker-trigger {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    gap:5px;color:#d8ecff;background:transparent;border:0;cursor:pointer;font:inherit;font-size:12px;border-radius:12px}
-  #nav-picker-trigger::before {position:absolute;left:-3px;top:17%;height:66%;width:1px;content:"";background:#9dbddb45}
-  #nav-picker-trigger:is(:hover,:focus-visible) {background:#9bbde11f;color:#fff}
+    gap:5px;color:var(--nav-ink);background:transparent;border:0;cursor:pointer;font:inherit;font-size:12px;border-radius:12px}
+  #nav-picker-trigger::before {position:absolute;left:-3px;top:17%;height:66%;width:1px;content:"";background:var(--workspace-edge)}
+  #nav-picker-trigger:is(:hover,:focus-visible) {background:var(--nav-hover);color:var(--ink)}
   #app .fund-workbench>.page-heading {display:none}
 }
 @media(max-width:659px){#app .sidebar .nav {--nav-count:9}}
@@ -1052,15 +1072,13 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
 #app .brand-symbol {position:relative;overflow:hidden}
 #app .brand-symbol::after {content:"";position:absolute;inset:-15%;
   background:linear-gradient(125deg,transparent 36%,#edffff78,transparent 63%);transform:translateX(-105%)}
-#app .sidebar {background:radial-gradient(ellipse 305px 370px at var(--glass-light-x,48%) -165px,#64f9ed3b,transparent),
- linear-gradient(169deg,#103454,#0c2846 26%,#0b213c 57%,#0c253f 87%,#102f49);box-shadow:inset -1px 0 0 #6bd7ed29}
 @media(min-width:981px){
   #app .sidebar>.nav {flex:none;gap:4px}
   #app .brand {padding-bottom:24px;flex:none}
   #app .sidebar .nav :is(button,.nav-external) {padding:11px 15px;min-height:43px;letter-spacing:.028em}
   #app .nav :is(button,.nav-external) svg {flex:none}
   #app .side-bottom {position:relative;padding:0 10px}
-  #app .side-bottom .small-divider {margin-bottom:13px;background:linear-gradient(90deg,#59cbde66,#bbddff26)}
+  #app .side-bottom .small-divider {margin-bottom:13px;background:linear-gradient(90deg,var(--workspace-edge),transparent)}
   .shore {display:block;position:relative;flex:1 1 auto;overflow:hidden;min-height:0;pointer-events:none;
     margin-inline:-15px;mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent)}
   .shore>svg {width:100%;height:auto;position:absolute;top:61%;transform:translateY(-62%);
@@ -1154,8 +1172,7 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
 .market-overview :is(#overview-indices,#market-glance,[data-overview-section]) {scroll-margin-top:80px}
 @media(min-width:761px){
  #app .topbar:has(#overview-jump) {position:sticky;top:0;z-index:22;
-   background:var(--workspace-light),linear-gradient(114deg,var(--market-surface),var(--market-raised));
-   box-shadow:inset 0 -1px #ffffff1f,0 6px 18px -12px #09294d24}
+   background:var(--sky-layers);background-size:100vw 100vh;background-position:right top}
  html[data-tide] #app .market-search:has(input:placeholder-shown):not(:focus-within):after {
   content:"/";display:grid;place-items:center;margin:0 9px 0 0;width:22px;height:21px;border-radius:6px;flex:none;
   border:1px solid var(--line);font-size:12px;font-weight:500;color:var(--muted);background:var(--market-raised)}
@@ -1230,7 +1247,7 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
  #app .market-commentary.has-news {grid-template-columns:1fr;gap:11px}
 }
 @media(min-width:761px){
- #app .nav button:not(.glass-nav-copy):hover svg,#app .nav a:hover svg {color:#99ebe0}
+ #app .nav button:not(.glass-nav-copy):hover svg,#app .nav a:hover svg {color:var(--workspace-accent)}
  #app :is(.side-source,.side-label) {font-size:12px}
  #app:has(.fund-workbench,.stock-directory) .side-bottom:not(:has(.side-source[title])) :is(.side-label,.side-source) {display:none}
 }
