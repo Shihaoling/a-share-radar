@@ -41,11 +41,11 @@ const context={
   document:{createElement:tag=>new Element(tag)},performance:{now:()=>310},
   input:{},thread:{scrollTop:100,scrollHeight:600,clientHeight:500},
   requestAnimationFrame:fn=>fn(),updateJump(){},scroll(){scrolls++},
-  renderAnswer:(_,text)=>rendered.push(text),openRequestedPages(){},showSources(){},TextDecoder,
+  renderAnswer:(_,text)=>rendered.push(text),openRequestedPages(){},showSources(){},TextDecoder,URL,
 };
 vm.runInNewContext([
   fragment('const sourceLinks =','const titles ='),
-  fragment('function sourceHref(','let request,'),
+  fragment('const webOrigins=','let request,'),
   fragment('function node(','async function loadCatalog('),
   fragment('function addStep(','function setHistoryMenu('),
 ].join('\n'),context);
@@ -100,6 +100,23 @@ for(const change of [{href:'/admin/'},{href:'https://example.invalid'},{href:'ja
   context.update(unsafe,{type:'evidence',items:[{...report,...change}]});
   assert.equal(unsafe.preview,undefined);
 }
+const official={kind:'web',title:'政策说明',publisher:'中国证监会',basis:'页面正文',
+  href:'https://www.csrc.gov.cn/some/article.htm'};
+assert.equal(context.referenceHref(official),official.href);
+assert.ok(!context.sourceHref(official.href)); // Auto-open remains restricted to local pages.
+for(const href of ['https://www.csrc.gov.cn.fake.org/test','http://www.csrc.gov.cn/test',
+  'https://www.csrc.gov.cn/redirect','https://www.csrc.gov.cn/@example.com',
+  'https://www.csrc.gov.cn/../test','https://www.csrc.gov.cn/test?url=https://example.com',
+  'https://www.csrc.gov.cn/anything.js','https://user@www.csrc.gov.cn/test','javascript:test']){
+  assert.equal(context.referenceHref({...official,href}),null,href);
+}
+const network=fresh();
+context.update(network,{type:'evidence',items:[official,{...official,href:'https://fake.example/test'}]});
+assert.equal(network.preview.children.length,1);
+assert.equal(network.online,true);
+assert.equal(network.preview.children[0].children[0].rel,'noopener noreferrer');
+context.update(network,{type:'error',message:'中断'});
+assert.ok(network.preview.removed);
 const failed=fresh();
 context.update(failed,proof);
 context.update(failed,{type:'error',message:'服务中断'});

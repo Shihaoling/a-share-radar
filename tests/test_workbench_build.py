@@ -100,7 +100,11 @@ class WorkbenchBuild(unittest.TestCase):
             self.assertLess(html.index('id="opening-readings"'),html.index('rel="stylesheet"'))
             self.assertLess(html.index('rel="stylesheet"'),html.index('</body>'))
             self.assertEqual(html.count(first["assets"]["style"]["path"]),2)
-            self.assertIn("quick-reads.js",first["assets"]["tools"]["inputs"])
+            # Fast answers have only one consumer. Load on assistant open,
+            # leaving the initial page independent of this optional feature.
+            self.assertNotIn("quick-reads.js",first["assets"]["tools"]["inputs"])
+            quick=hashlib.sha256((WEB/"quick-reads.js").read_bytes()).hexdigest()[:16]
+            self.assertIn("import('/quick-reads.js?v="+quick+"')",(WEB/"research-assistant.js").read_text())
             early=first["assets"]["early"]
             self.assertTrue(early["embedded"])
             self.assertEqual((root/early["path"]).read_text(),

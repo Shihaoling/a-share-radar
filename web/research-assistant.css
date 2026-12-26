@@ -168,7 +168,21 @@
 .assistant-form textarea:focus {outline:none}
 .assistant-form:focus-within {border-color:#448895}
 .assistant-form-bar {display:flex;align-items:center;justify-content:space-between;gap:7px;padding:2px 0 0 5px}
-.assistant-form-bar>span {font-size:11px;color:var(--assistant-soft)}
+.assistant-form-bar>span {font-size:11px;color:var(--assistant-soft);min-width:0;line-height:1.4}
+.assistant-search-mode {display:flex;align-items:center;flex:none;color:var(--assistant-key);
+  border:1px solid var(--assistant-edge);padding:0 5px 0 8px;border-radius:16px;gap:2px;
+  background:color-mix(in srgb,var(--assistant-key) 5%,transparent)}
+.assistant-search-mode select {font:inherit;font-size:12px;min-height:30px;color:inherit;
+  padding-inline:2px;cursor:pointer;background:transparent;border:0}
+.assistant-search-mode:focus-within {outline:2px solid currentColor;outline-offset:2px}
+.assistant-search-mode:has([value=on]:checked){background:var(--assistant-key);color:var(--assistant-sheet)}
+.assistant-search-mode option {color:var(--assistant-ink);background:var(--assistant-sheet)}
+.assistant-web-ref::after {content:"↗";font-size:10px;padding-left:1px}
+.assistant-web-detail small {display:block;color:var(--assistant-soft);font-size:11px}
+@media(max-width:375px){
+  #research-assistant .assistant-form-bar{padding-left:0;gap:4px}
+  .assistant-search-mode svg{display:none}
+}
 .assistant-form-bar button {padding:6px 9px;border:0;border-radius:9px;background:#165464;color:#fff;font:inherit;font-size:12px;cursor:pointer}
 .assistant-form-bar button:disabled {opacity:.5;cursor:default}
 .assistant-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -259,7 +273,7 @@
 #research-assistant .assistant-form:focus-within {border-color:var(--assistant-key)}
 #research-assistant .assistant-form textarea {font:inherit;font-size:15px;line-height:1.5;min-height:62px;max-height:min(22dvh,160px);color:var(--assistant-ink);resize:none}
 #research-assistant .assistant-form textarea::placeholder {color:var(--assistant-soft);opacity:.85}
-#research-assistant .assistant-form-bar button {min-height:34px;min-width:54px;font-size:13px;padding:7px 12px}
+#research-assistant .assistant-form-bar button {flex:none;white-space:nowrap;min-height:34px;min-width:54px;font-size:13px;padding:7px 12px}
 #research-assistant .assistant-form-bar>span {font-size:12px}
 #research-assistant .assistant-effort-row>span {font-size:12px}
 #research-assistant .assistant-effort button {font-size:12px}

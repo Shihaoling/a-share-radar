@@ -441,7 +441,8 @@ def _infer_article(article, config, key, *, prompt=None, validator=None, stage=N
     focused=config.get("focused_valuation") is True and stage in (ANSWER_STAGE,REVIEW_STAGE)
     instructions, effort = request_settings(stage, prompt or system_prompt(), config.get('reasoning_effort', 'max'),
                                            answer_effort=config.get('answer_effort'),focused_valuation=focused,
-                                           routine_digest=config.get('routine_digest') is True)
+                                           routine_digest=config.get('routine_digest') is True,
+                                           public_research=config.get('public_research') is True)
     limit=output_ceiling(stage,effort,config.get('max_completion_tokens',32768),
                          weekly_retry=config.get("weekly_retry") is True)
     if focused and stage==ANSWER_STAGE and effort in ("low","medium"):

@@ -148,6 +148,7 @@
     let body=item?.focused_prompt?
       '简短基金估值\n'+item.focused_prompt+'\n\n通用研究\n'+item.system_prompt:item?.system_prompt||'';
     if(item?.tool_prompt)body+='\n\n多轮工具调用\n'+item.tool_prompt;
+    if(item?.public_prompt)body+='\n\n联网检索（自动档短答和独立核验用低档）\n'+item.public_prompt;
     if(item?.computed_prompt)body+='\n\n已有完整计算结果\n'+item.computed_prompt;
     if(item?.retry_prompt)body+='\n\n周报精简重试\n'+item.retry_prompt;
     if(item?.corrections?.length)body+='\n\n单条复核时按失败原因追加一条\n'+item.corrections.map(s=>'· '+s).join('\n');

@@ -41,7 +41,12 @@
         </div>
         <label for="assistant-input" class="assistant-sr">向研究助手提问</label>
         <textarea id="assistant-input" rows="2" maxlength="1000" placeholder="提问，或选择上方问题…"></textarea>
-        <div class="assistant-form-bar"><span id="assistant-history-note" role="status">仅分析本站已有数据</span><button id="assistant-reconnect" type="button" hidden>重新连接</button><button id="assistant-send" type="submit" disabled>发送 <span aria-hidden="true">↑</span></button><button id="assistant-stop" type="button" hidden>停止等待</button></div>
+        <div class="assistant-form-bar">
+          <label class="assistant-search-mode" title="只提交公开主题词。自动搜索会在需要时联网，本轮联网只生效一次。">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/></svg>
+            <select id="assistant-web-mode" aria-label="资料搜索范围"><option value="auto">自动搜索</option><option value="on">本轮联网</option><option value="off">仅站内</option></select>
+          </label>
+          <span id="assistant-history-note" role="status">正在确认会话</span><button id="assistant-reconnect" type="button" hidden>重新连接</button><button id="assistant-send" type="submit" disabled>发送 <span aria-hidden="true">↑</span></button><button id="assistant-stop" type="button" hidden>停止等待</button></div>
       </form>
     </aside>
   </div>`);
@@ -68,6 +73,18 @@
   const suggestions = get('assistant-suggestions'), focusName=get('assistant-focus-name');
   const shade = get('assistant-shade');
   let suggestionKey='', contextFrame;
+  const searchMode=get('assistant-web-mode'), searchKey='guanlan.assistant.localOnly';
+  const privatePage=['admin','account','settings','training-progress','training-monitor'].includes(page);
+  let localOnly=privatePage;
+  try {localOnly ||= localStorage.getItem(searchKey)==='1';} catch {}
+  function restoreSearch(){searchMode.value=localOnly?'off':'auto';}
+  restoreSearch();
+  if(privatePage) searchMode.closest('label').hidden=true;
+  searchMode.addEventListener('change',()=>{
+    if(searchMode.value==='on') return;
+    localOnly=searchMode.value==='off';
+    try {localStorage.setItem(searchKey, localOnly?'1':'0');} catch {}
+  });
   const effortControl = get('assistant-effort');
   const effortButtons = [...effortControl.querySelectorAll('[data-glass-value]')];
   const effortKey = 'guanlan.assistant.answer-effort';
@@ -224,6 +241,25 @@
       return u.href;
     }catch{return null;}
   }
+  // Keep in sync with the server's exact publisher list. Never use these
+  // links for automatic navigation, prefetching, or model-provided prose.
+  const webOrigins=new Set('abc.xyz apnews.com bea.gov bis.org blog.google blogs.nvidia.com bls.gov commission.europa.eu cs.com.cn csindex.com.cn csrc.gov.cn data.stats.gov.cn data.worldbank.org developer.nvidia.com ec.europa.eu edu.sse.com.cn english.sse.com.cn english.www.gov.cn eur-lex.europa.eu federalreserve.gov finance.cctv.com finance.ce.cn finance.people.com.cn fiscaldata.treasury.gov fred.stlouisfed.org gks.mof.gov.cn home.treasury.gov hsi.com.hk imf.org indexes.nasdaqomx.com investor.amac.org.cn investor.apple.com investor.nvidia.com investor.szse.cn investor.tsmc.com investors.broadcom.com investors.micron.com ir.amd.com ir.tesla.com m.cnfin.com neris.csrc.gov.cn news.cctv.cn news.cctv.com news.cnstock.com news.microsoft.com news.samsung.com newsroom.intel.com nvidia.com nvidianews.nvidia.com openai.com openstd.samr.gov.cn paper.people.com.cn pbc.gov.cn pr.tsmc.com research.google reuters.com sec.gov semiconductor.samsung.com spectrum.ieee.org sse.com.cn standards.ieee.org star.sse.com.cn static.cninfo.com.cn stcn.com szs.mof.gov.cn szse.cn ustr.gov whitehouse.gov www.alibabagroup.com www.amac.org.cn www.amd.com www.apple.com www.asml.com www.bankofcanada.ca www.bankofengland.co.uk www.bea.gov www.bis.gov www.bis.org www.blackrock.com www.bls.gov www.boj.or.jp www.broadcom.com www.bse.cn www.caict.ac.cn www.cas.ac.cn www.cas.cn www.cboe.com www.ce.cn www.censtatd.gov.hk www.census.gov www.cfachina.org www.cffex.com.cn www.chinaamc.com www.chinabond.com.cn www.chinaclear.cn www.chinamoney.com.cn www.chinanews.com www.chinanews.com.cn www.chnfund.com www.cls.cn www.cmegroup.com www.cnfin.com www.cnindex.com.cn www.cninfo.com.cn www.cnstock.com www.commerce.gov www.cs.com.cn www.csindex.com.cn www.csrc.gov.cn www.customs.gov.cn www.ecb.europa.eu www.efunds.com.cn www.eia.gov www.federalreserve.gov www.fmprc.gov.cn www.fullgoal.com.cn www.gffunds.com.cn www.gold.org www.gov.cn www.hkex.com.hk www.hkexnews.hk www.hkma.gov.hk www.hsi.com.hk www.huatai-pb.com www.huawei.com www.iea.org www.imf.org www.info.gov.hk www.intel.com www.investor.gov www.ishares.com www.itu.int www.kepuchina.cn www.lseg.com www.mfa.gov.cn www.micron.com www.microsoft.com www.miit.gov.cn www.mof.gov.cn www.mofcom.gov.cn www.most.gov.cn www.msci.com www.nasdaq.com www.ndrc.gov.cn www.nea.gov.cn www.news.cn www.newyorkfed.org www.nffund.com www.nfra.gov.cn www.nhsa.gov.cn www.npc.gov.cn www.nvidia.cn www.nvidia.com www.oecd.org www.oiforum.com www.pbc.gov.cn www.pboc.gov.cn www.people.com.cn www.reuters.com www.sac.net.cn www.safe.gov.cn www.samr.gov.cn www.sasac.gov.cn www.sec.gov www.sfc.hk www.spglobal.com www.sse.com.cn www.stat.go.jp www.stats.gov.cn www.stcn.com www.stlouisfed.org www.szse.cn www.tencent.com www.tesla.com www.tsmc.com www.whitehouse.gov www.worldbank.org www.xinhuanet.com www.yicai.com www1.hkexnews.hk www2.hkexnews.hk yss.mof.gov.cn'.split(' '));
+  function webHref(source){
+    if(source?.kind!=='web'||!['页面正文','检索摘录'].includes(source.basis))return null;
+    const s=source.href;
+    if(typeof s!=='string'||s.length>530||!/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_/.,~+()-]{2,435}(?:\?[A-Za-z0-9=&_]+)?$/.test(s))return null;
+    try {
+      const u=new URL(s);
+      if(!webOrigins.has(u.hostname)||s!==u.href||u.pathname.includes('//')||
+         /(?:^|[\/_.-])(?:redirect|shareurl|url|jump|login|logout|link|proxy|go|download|callback|oauth|forward|out|user|account|search|redirector)(?:$|[\/_.-])/i.test(u.pathname)||
+         /\.(?:js|m?si|exe|zip|docx?|xls[xm]?|pptx?|svg|rar|json|xml|gz|mp[34]|png|jpe?g|apk)$/i.test(u.pathname))return null;
+      if(u.search&&!/^https:\/\/(?:neris\.csrc\.gov\.cn\/falvfagui\/rdqsHeader\/mainbody\?secFutrsLawId=[a-f0-9]{24,64}|www\.kepuchina\.cn\/article\/articleinfo\?ar_id=\d{1,12}&business_type=\d{1,4})$/.test(s))return null;
+      return s;
+    }catch{return null;}
+  }
+  function referenceHref(source){
+    return source?.kind==='web'?webHref(source):sourceHref(source?.href);
+  }
   function sourceHref(href) {
     if (sourceLinks.has(href)) return href.replace(/^\.\//, '/');
     if (/^\/asset\/\?type=stock&code=(?:\d{6}\.(?:SH|SZ|BJ)|\d{5}\.HK)#ownership$/.test(href)) return href;
@@ -298,7 +334,7 @@
     older.hidden = !before || turns.hidden;
     historyToggle.hidden = mode !== 'account';
     historyNote.textContent = notice || (mode === 'account' ? (summarized ? '已压缩前 ' + summarized + ' 轮 · 原文已保存' : '历史保存到当前账号') :
-      mode === 'guest' ? '未登录 · 历史仅在当前标签页' : '正在确认会话');
+      mode === 'guest' ? '未登录 · 仅当前标签页' : '正在确认会话');
   }
   const latest=get('assistant-latest');
   function updateJump(){
@@ -352,6 +388,7 @@
     toggle.hidden = dock.hidden = false;
     if (open) {
       prepareViews();
+      if(!page&&!window.GuanlanQuickReads) import('/quick-reads.js?v=5a28b09e44a9576c').catch(()=>{});
       paintEffort();
       syncPage();
       if (request) close.focus({preventScroll:true});
@@ -457,12 +494,14 @@
         }
         const ref=/^\[(\d{1,2})\]$/.exec(token);
         const cited=ref&&sources?.find(row=>String(row.ref)===ref[1]);
-        const href=cited&&sourceHref(cited.href);
+        const href=cited&&referenceHref(cited);
+        if(cited?.kind==='web'&&!href)continue;
         if(href){
           const hit=/&page=(\d+)$/.exec(href);
           const link=node('a','assistant-ref',hit?'原文 ↗':token);
           link.href=href;
-          link.title=[cited.label,cited.date].filter(Boolean).join(' · ');
+          if(cited.kind==='web')link.classList.add('assistant-web-ref');
+          link.title=[cited.label,cited.basis,cited.date].filter(Boolean).join(' · ');
           link.setAttribute('aria-label','资料 '+ref[1]+' '+link.title);
           link.target='_blank';link.rel='noopener noreferrer';p.append(link);
         }else p.append(document.createTextNode(token));
@@ -513,11 +552,14 @@
     if(actions.childElementCount)container.append(actions);
   }
   function showSources(response, sources, items) {
+    sources=sources?.filter(s=>s?.kind!=='web'||webHref(s));
     if (!sources?.length && !items?.length) return;
     const section = node('details', 'assistant-sources');
     const unique=new Set((sources||[]).map(r=>r.ref)).size;
     const docs=items?.length||0;
-    const caption=unique?unique+' 个来源'+(docs?' · '+docs+' 份材料':''):'查看引用资料';
+    const online=sources?.filter(s=>webHref(s))||[];
+    const caption=online.length?'联网 · '+online[0].publisher+(unique>1?'等 '+unique+' 个来源':' · '+online[0].basis):
+      unique?unique+' 个来源'+(docs?' · '+docs+' 份材料':''):'查看引用资料';
     const title=node('summary','',caption);
     title.setAttribute('aria-label','查看所用资料与原文，'+caption);
     section.append(title);
@@ -525,11 +567,16 @@
       const list = node('ul');
       for (const source of sources) {
         const item = node('li');
-        const label = '[' + source.ref + '] ' + source.label + (source.date ? ' · ' + source.date : '');
-        const href = sourceHref(source.href);
+        const web=webHref(source);
+        const label = '[' + source.ref + '] ' + source.label + (web?' ↗':source.date?' · '+source.date:'');
+        const href = referenceHref(source);
         const link = node(href ? 'a' : 'span', '', label);
         if (href) { link.href=href;link.target='_blank';link.rel='noopener noreferrer'; }
         item.append(link);
+        if(web){
+          item.className='assistant-web-detail';
+          item.append(node('small','',[source.category,source.basis,source.date?'条目标注 '+source.date:'日期未标注'].filter(Boolean).join(' · ')));
+        }
         list.append(item);
       }
       section.append(list);
@@ -646,6 +693,18 @@
     const catalogs={'公告':'/#news-announcements','快讯':'/#news','政策':'/#news-policy'};
     const text=(s,n)=>typeof s==='string'&&s.trim()&&s.length<=n&&!/[<>\x00-\x1f\u202a-\u202e]/.test(s);
     for(const row of items.slice(0,3)){
+      if(row?.kind==='web'){
+        const href=webHref(row);
+        if(!href||!text(row.publisher,40)||!text(row.title,140))continue;
+        turn.online=true;
+        panel.setAttribute('aria-label','已查到的公开资料');
+        const line=node('div'),link=node('a','',row.publisher+' · '+row.basis+' ↗');
+        link.href=href;link.target='_blank';link.rel='noopener noreferrer';
+        const quote=text(row.quote,110)&&row.basis==='页面正文'&&['政务','市场机构'].includes(row.category);
+        link.title=row.title;
+        line.append(link,node('p','',quote?'“'+row.quote+'”':row.title));panel.append(line);
+        continue;
+      }
       if(!text(row?.title,140)||!text(row.href,96)||!text(row.date,10)||!/^\d{4}-\d{2}-\d{2}$/.test(row.date))continue;
       const {kind,title,date}=row,href=sourceHref(row.href);
       if(!href)continue;
@@ -684,7 +743,7 @@
     if(Number.isFinite(service)&&!local){
       turn.progress.dataset.serviceMs=String(service);
       const explanation=['服务端处理 '+elapsedLabel(service)];
-      if(Number.isFinite(turn.evidenceMs))explanation.unshift('站内资料 '+elapsedLabel(turn.evidenceMs));
+      if(Number.isFinite(turn.evidenceMs))explanation.unshift((turn.online?'公开资料 ':'站内资料 ')+elapsedLabel(turn.evidenceMs));
       if(Number.isFinite(turn.firstEvent))explanation.unshift('首条响应 '+elapsedLabel(turn.firstEvent));
       turn.progress.append(node('p','assistant-duration',explanation.join(' · ')));
     }
@@ -940,8 +999,10 @@
       const context = mode === 'account' ? {save_history:true, viewer, conversation_id:current || null} : guestContext();
       const answer_effort=selectedEffort==='auto'?undefined:selectedEffort;
       const page_context=syncPage();
+      const web_mode=privatePage?'off':searchMode.value;
+      if(web_mode==='on')restoreSearch();
       let shortcut;
-      try { if(!skill)shortcut=window.GuanlanQuickReads?.read(question,page_context); }catch{/* use the regular query */}
+      try { if(!skill&&web_mode!=='on')shortcut=window.GuanlanQuickReads?.read(question,page_context); }catch{/* use the regular query */}
       if(shortcut&&mode==='guest'){
         for(const step of shortcut.progress.steps)update(turn,{type:'step',...step});
         update(turn,shortcut);
@@ -958,7 +1019,7 @@
         turn.progress.after(turn.preview);
         scroll();
       }
-      const response = await post('chat', {question,skill,page_context,answer_effort,...context},controller.signal);
+      const response = await post('chat', {question,skill,page_context,answer_effort,web_mode,...context},controller.signal);
       if (response.status === 401) throw new Error('登录已过期，请重新登录后继续这段对话。');
       if (response.status === 409) throw new Error('当前登录账号已切换，请收起后重新打开助手。');
       await receive(response, event => {
@@ -1023,6 +1084,7 @@
     clearView();
     if (!guest) storedId(null);
     setHistoryMenu(false);
+    restoreSearch();
     notice = '';
     input.value = '';
     delete input.dataset.suggested;

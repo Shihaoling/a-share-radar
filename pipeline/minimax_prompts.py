@@ -131,7 +131,7 @@ def automatic_effort(stage, fallback="max"):
 
 
 def request_settings(stage, base, fallback="max", *, answer_effort=None, focused_valuation=False,
-                     routine_digest=False):
+                     routine_digest=False, public_research=False):
     try:
         row = stage_settings(read_settings(settings_path()), stage)
     except (OSError, ValueError):
@@ -141,7 +141,10 @@ def request_settings(stage, base, fallback="max", *, answer_effort=None, focused
     selected = answer_effort if stage == ANSWER_STAGE and answer_effort in EFFORTS else None
     focused = {ANSWER_STAGE:"medium",REVIEW_STAGE:"low"}.get(stage) if focused_valuation else None
     compact = "low" if routine_digest and stage=="news_digest" else None
-    return prompt, selected or effort_override(row) or focused or compact or automatic_effort(stage, fallback)
+    # Web drafts and independent proof checks have short, structured output.
+    # Explicit reader and administrator choices retain their usual priority.
+    public = "low" if public_research and stage in (ANSWER_STAGE,REVIEW_STAGE) else None
+    return prompt, selected or effort_override(row) or public or focused or compact or automatic_effort(stage, fallback)
 
 
 def effective_prompt(stage, base):

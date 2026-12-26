@@ -47,6 +47,10 @@ def prompt_item(stage,row):
         prompt={PLAN_STAGE:native.PLAN_PROMPT,ANSWER_STAGE:native.ANSWER_PROMPT,
                 REVIEW_STAGE:native.REVIEW_PROMPT}[stage]
         variants["tool_prompt"]=apply_note(prompt,note)
+        inquiry=native.inquiry
+        web={PLAN_STAGE:prompt+"\n"+inquiry.PLAN+"\n"+inquiry.MUST,
+             ANSWER_STAGE:inquiry.WRITE,REVIEW_STAGE:inquiry.REVIEW}
+        variants["public_prompt"]=apply_note(web[stage],note)
         if stage==ANSWER_STAGE:
             variants["computed_prompt"]=apply_note(native.FINAL_PROMPT,note)
     if stage in (ANSWER_STAGE, REVIEW_STAGE):

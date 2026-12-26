@@ -31,7 +31,8 @@ MINUTE_RETENTION = 8*86400
 HOUR_RETENTION = 366*86400
 MODEL_TRANSITION = 550  # allow already-running pre-deployment model jobs to finish
 STAGES = ("trading","other")
-MODEL_STAGES = {**CONFIGURABLE_MODEL_STAGES, LEGACY_ASSISTANT_STAGE: ("研究助手 · 历史合计", "")}
+MODEL_STAGES = {**CONFIGURABLE_MODEL_STAGES, LEGACY_ASSISTANT_STAGE: ("研究助手 · 历史合计", ""),
+                "research_assistant_search": ("研究助手 · 联网检索", "")}
 KEYS = ("requests","success","failed","usage_responses","input_tokens","output_tokens","total_tokens")
 
 

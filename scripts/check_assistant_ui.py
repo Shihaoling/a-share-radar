@@ -38,6 +38,13 @@ async def check(browser, url, width, directory, at=None):
                     {"type":"answer","answer":f"第 {n} 次核对 · **成交量与估值**\n已按日期核对资料。[1]",
                      "sources":[{"label":"市场风向标","href":"/#overview","ref":1,"count":1}],
                      "progress":{"elapsed_ms":236},"items":[]}]
+            if fields.get("web_mode")=="on":
+                source={"kind":"web","basis":"页面正文","publisher":"中国证监会","category":"政务",
+                        "ref":1,"href":"https://www.csrc.gov.cn/test/article.html","date":"2026-12-24",
+                        "title":"证券市场公开材料示例","label":"中国证监会 · 证券市场公开材料示例","count":1}
+                bad={**source,"ref":2,"href":"https://www.csrc.gov.cn.invalid/fake"}
+                data.insert(1,{"type":"evidence","items":[source,bad]})
+                data[-1].update(answer=f"第 {n} 次核对 · 公开材料。[1][2]",sources=[source,bad])
         await route.fulfill(content_type="application/x-ndjson", body="".join(json.dumps(d)+"\n" for d in data))
 
     await page.route("**/api/research-assistant/**",reply)
@@ -82,7 +89,24 @@ async def check(browser, url, width, directory, at=None):
     assert await page.locator("details.assistant-progress").count()==0
     await send(7)
     assert not messages[-1]["history"] and not messages[-1]["conversation_summary"]
-    print(f"{width}px · passed · compression, references, history and new chat")
+    mode=page.locator("#assistant-web-mode")
+    assert await mode.input_value()=="auto"
+    await mode.select_option("off")
+    await send(8)
+    assert messages[-1]["web_mode"]=="off"
+    await mode.select_option("on")
+    await send(9)
+    assert messages[-1]["web_mode"]=="on" and await mode.input_value()=="off"
+    assert await page.locator(".assistant-web-ref").count()==1
+    assert not await page.locator("#assistant-dock a[href*='invalid']").count()
+    assert not await page.locator("#assistant-dock .assistant-evidence").count()
+    await page.locator(".assistant-sources summary").last.click()
+    details=page.locator("li.assistant-web-detail")
+    assert await details.count()==1 and "页面正文" in await details.inner_text()
+    assert await details.locator("a").get_attribute("rel")=="noopener noreferrer"
+    assert await page.locator(".assistant-form-bar").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+    assert not errors,errors
+    print(f"{width}px · passed · compression, references, history, new chat and public search")
     await page.close()
 
 
@@ -122,6 +146,8 @@ async def quick_reads(browser, url, signed_in, at=None):
     await page.route("**/api/research-assistant/**", respond)
     await page.goto(url,wait_until="domcontentloaded",timeout=60000)
     await page.wait_for_function("() => window.GuanlanFavorites?.confirmedGuest() || window.GuanlanFavorites?.username()==='example'")
+    await page.locator("#assistant-toggle").click()
+    await page.wait_for_function("() => !!window.GuanlanQuickReads")
     checks=await page.evaluate("""() => {
       const day=new Date(Date.now()+28800000).toISOString().slice(0,10);
       const packet={schema_version:1,source:'market_opening',session:'closed',issued_at:new Date().toISOString(),
@@ -150,7 +176,6 @@ async def quick_reads(browser, url, signed_in, at=None):
       return checks;
     }""")
     assert all(checks), checks
-    await page.locator("#assistant-toggle").click()
     await page.locator("#assistant-history-note").filter(has_text="当前账号" if signed_in else "未登录").wait_for()
     box=page.locator("#assistant-input")
     await box.fill("中证银行指数行情")
@@ -204,7 +229,7 @@ async def report_lookup(browser, url, width, directory, at=None):
         await route.fulfill(body=json.dumps(answer, ensure_ascii=False)+"\n", content_type="application/x-ndjson")
 
     await page.route("**/api/research-assistant/**", reply)
-    await page.goto(url.rstrip("/")+"/#reports", wait_until="domcontentloaded", timeout=60000)
+    await page.goto(urlsplit(url)._replace(fragment="reports").geturl(), wait_until="domcontentloaded", timeout=60000)
     box = page.locator("#report-search")
     await box.fill("600519.SH")
     await page.locator(".library-timeline.is-filtered").wait_for()
