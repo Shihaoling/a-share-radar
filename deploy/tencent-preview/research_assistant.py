@@ -37,6 +37,7 @@ import research_flows as flows
 import research_native as native
 import research_search_policy as web_policy
 import research_metric_answers as metric_answers
+import research_guide as guide
 import research_visuals as visuals
 import research_fund_lookup as fund_lookup
 from research_fast import personal_trade_request, overview_brief, report_lookup, TRADE_BOUNDARY, TRADE_DIRECTIVE
@@ -88,13 +89,6 @@ _CALL_TIMEOUT = ContextVar("assistant_timeout_s", default=None)
 _REVIEW_RESERVE = 10
 RESEARCH_SKILLS = {"flows", "compass", "sentiment", "market", "trend", "instrument", "news", "announcements", "reports", "policy", "holdings", "funds", "otc_funds"}
 SOURCE_REF = re.compile(r"\[([0-9]+)\]")
-OPEN_PAGES = (
-    ("股票", "/#stocks"), ("市场总览", "/#overview"), ("板块雷达", "/#sectors"), ("趋势观察室", "/#trend"),
-    ("场外公募", "/funds/otc.html"), ("场内基金", "/funds/"), ("政策", "/#news-policy"), ("国家队持仓", "/#news-holdings"),
-    ("快讯", "/#news"), ("资讯", "/#news"), ("公告", "/#news-announcements"),
-    ("研报", "/#reports"), ("研报目录", "/#reports"), ("指标口径", "/metrics/"),
-    ("账户", "/account/"), ("控制台", "/admin/"), ("采集进度", "/training-progress/"),
-)
 PAGE_TARGET = r"(?:当前的?)?(?:这(?:个|一)?|本|该)?(?:页面|网页|界面|页|控制台)"
 PAGE_SUMMARY = re.compile(
     r"(?:请(?:你)?|帮我)?(?:简要|简单)?(?:总结|概括|介绍|梳理)(?:一下)?"
@@ -1263,9 +1257,9 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         send(kind,**fields)
 
     store=None
-    def finish(answer, used, *, items=None, open_pages=None, view=None):
+    def finish(answer, used, *, items=None, view=None, tour=False):
         items = items or []
-        open_pages = open_pages or []
+        open_pages = []
         if not view and (choices:=visuals.clarification(packet["question"],answer,used)):
             view={"choices":choices}
         if not view and store is not None and used and not summary and page!="admin" and (
@@ -1274,6 +1268,13 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         progress = {"steps":steps,"elapsed_ms":round((monotonic()-started)*1000),"items":items}
         if view:
             progress["visuals"]=view
+        if page not in web_policy.PRIVATE_PAGES and not summary:
+            if tour is False:
+                tour=guide.recommend(packet["question"],used,items,view)
+            if tour:
+                progress["guide"]=tour
+                if tour["auto"] and tour["targets"][0]["spot"]=="page":
+                    open_pages=[tour["targets"][0]["href"]]  # legacy clients
         thread = save(answer, used, now, progress) if save else None
         emit("answer", answer=answer, sources=used, items=items, open=open_pages,
              conversation=thread, progress=progress)
@@ -1282,9 +1283,15 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
     if personal_trade_request(packet["question"]) and not (flow_requests and flows.amount_lookup(packet["question"])):
         emit("step",label="确认研究范围")
         return finish(TRADE_BOUNDARY,[])
+    if (not summary and page not in web_policy.PRIVATE_PAGES and packet.get("web_mode")!="on"
+            and guide.intent(packet["question"])):
+        store=snapshots(now)
+        location=guide.read(store,packet["question"],context,recent,emit)
+        if location:
+            return finish(location[0],location[1],view=location[2],tour=location[3])
     if web_enabled and web_policy.CAPABILITIES.fullmatch(web_policy.flat(packet["question"])):
         emit("step",label="检查可用的研究工具")
-        local="我能读站内行情、公告和研报，计算区间变化、比较估值并画图。"
+        local="我能读站内行情、公告和研报，计算区间变化、比较估值并画图。也可以让我「打开创业板指近五年的市盈率，标出最高点」。"
         if page in web_policy.PRIVATE_PAGES or web_policy.os_disabled():
             return finish(local+" 当前页面只使用站内资料。",[])
         return finish(local+"\n\n「自动」会按需核对公开资料。「本轮联网」只查这一次，「仅站内」会关闭搜索。"
@@ -2079,21 +2086,7 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         if row["id"] not in seen_cards:
             seen_cards.add(row["id"])
             unique_cards.append(row)
-    question = packet["question"]
-    open_pages = []
-    if re.search(r"打开|进入|跳转到|转到", question):
-        for name, href in OPEN_PAGES:
-            if name in question and href not in open_pages:
-                open_pages.append(href)
-        for row in unique_cards:
-            if row["title"] and row["title"] in question and row["href"] not in open_pages:
-                if row["href"].startswith("/?announcement=") and "/#news-announcements" in open_pages:
-                    open_pages.remove("/#news-announcements")
-                if row["href"].startswith("/?story=") and "/#news" in open_pages:
-                    open_pages.remove("/#news")
-                open_pages.append(row["href"])
-        open_pages = open_pages[:2]
-    finish(draft, used_sources, items=unique_cards[:8], open_pages=open_pages)
+    finish(draft, used_sources, items=unique_cards[:8])
 
 
 def peer_key(value):

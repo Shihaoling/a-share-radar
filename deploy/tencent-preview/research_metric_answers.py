@@ -175,6 +175,18 @@ def _near(a, b):
 def suggestions(store, word, context):
     """Suggest public names only. A similar name is never a resolved target."""
     word = normalized(word).removesuffix("指数")
+    if re.fullmatch(r"[\u4e00-\u9fff]{2,5}",word):
+        # A short company name can identify several listings. Always ask the
+        # user to choose, even for a single close match. Never edit a code.
+        from research_stock_board import catalog
+        options={(kind,code):name for (kind,code),name in store.subject_catalog()[0].items()
+                 if kind=="stock" and isinstance(name,str)}
+        for market in ("CN","HK"):
+            options.update({("stock",code):name for code,name in catalog(store,market).items()})
+        matches=[(len(name),name,kind,code) for (kind,code),name in options.items()
+                 if word in normalized(name) and len(name)<=len(word)+5]
+        if 0<len(matches)<=6:
+            return [series.Target(kind,code,name) for _,name,kind,code in sorted(matches)]
     if len(word) < 3 or re.fullmatch(r"\d+(?:\.[a-z]+)?", word):
         return []
     if "metric_names" not in store.cache:
@@ -397,7 +409,7 @@ def error_message(error):
     return "历史数据暂时无法读取"
 
 
-def answer(store, question, context, recent, emit):
+def answer(store, question, context, recent, emit, *, pin_day=None):
     req = parse(question, store.now)
     if is_edit(req, question, recent):
         req = follow_request(question, recent, store.now, store, context) or req
@@ -441,7 +453,7 @@ def answer(store, question, context, recent, emit):
                 try:
                     s = series.read_target(store, target, metric, req.args, official=req.official, memo=memo)
                     ref = len(sources) + 1
-                    view = visuals.chart(s, ref, name=title,
+                    view = visuals.chart(s, ref, name=title, pin_day=pin_day,
                                          detailed=len(req.names) == len(req.metrics) == 1)
                     sources.append(dict(ref=ref, label=title+" · "+s.title, href=target.link(),
                                         date=max(s.data), count=len(s.data)))

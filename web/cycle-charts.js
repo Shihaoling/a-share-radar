@@ -448,15 +448,17 @@
     const filters=el('div','cy-filters');
     const periodsBar=el('div','cy-periods');
     periodsBar.setAttribute('role','group');periodsBar.setAttribute('aria-label','历史区间');
+    const span=view.spec?.evidenceRange||view.reader?.spec?.evidenceRange;
     view.buttons=periods.map(([n,name])=>{
-      const b=button(name,()=>{view.period=n;view.setDates(true);});
+      const b=button(span&&!n?'全区间':name,()=>{view.period=n;view.setDates(true);});
+      if(span&&n&&subtract(span[1],n)<=span[0])b.hidden=true;
       periodsBar.append(b);
       return b;
     });
     const dates=el('div','cy-dates');
     view.from=el('input');view.to=el('input');
     for(const [i,field] of [view.from,view.to].entries()){
-      field.type='date';setRange(field,FLOOR,today());
+      field.type='date';setRange(field,span?.[0]||FLOOR,span?.[1]||today());
       field.setAttribute('aria-label',i?'结束日期':'起始日期');
       field.addEventListener('change',()=>{view.period=null;view.paint();});
     }
@@ -465,6 +467,8 @@
   }
   function dateError(view) {
     const start=view.from.value,end=view.to.value;
+    if((view.spec?.evidenceRange||view.reader?.spec?.evidenceRange)&&(start<view.from.min||end>view.to.max))
+      return '日期超出本次查询区间，请点全区间恢复。';
     view.buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(view.period===periods[i][0])));
     return !valid(start)||!valid(end)?'请选择 2015 年起的日期':end>today()?'结束日期不得晚于今天':start>end?'起始日期不能晚于结束日期':'';
   }
@@ -754,6 +758,12 @@
       plot.append(svg('circle',{cx:x(startPoint.t),cy:y(startPoint.value),fill:'currentColor',r:3}));
     }
     if(band)phaseStrip(plot,view.points,x,bottom+11,x(startPoint.t),x(endPoint.t));
+    for(const i of [view.restIndex,view.secondIndex]){
+      const ref=view.points[i];
+      if(!ref||!N(ref.value))continue;
+      const cx=x(ref.t),cy=y(ref.value);
+      plot.append(svg('circle',{class:'ag-anchor',r:7.5,cx,cy}),svg('circle',{r:3,cx,cy,fill:'currentColor'}));
+    }
     view.guide=svg('line',{class:'cy-hair',y1:top,y2:band?bottom+14:bottom});
     view.dot=svg('circle',{r:4.5,class:'cy-dot'});
     plot.append(view.guide,view.dot);view.graph.replaceChildren(plot);
@@ -925,7 +935,8 @@
     setDates(reset){
       if(reset){
         const end=this.tracks.map(t=>t.field.points.at(-1).date).sort().at(-1);
-        this.from.value=subtract(end,this.period);
+        const start=subtract(end,this.period);
+        this.from.value=this.reader.spec.evidenceRange&&start<this.from.min?this.from.min:start;
         this.to.value=end;
       }
       this.paint();
@@ -1199,6 +1210,7 @@
       });
       this.n=0;this.period=0;this.sample='day';this.metric=spec.metric;
       box.showModal();
+      if(spec.onDismiss)box.addEventListener('close',spec.onDismiss,{once:true});
       this.fetch(false,initial);
     }
     async fetch(force,initial=null){
@@ -1304,7 +1316,7 @@
         if(pinned&&this.report&&e.pointerType==='mouse'&&!e.buttons)return;
         probe(e);
       });
-      graph.addEventListener('pointerleave',()=>{if(!pinned&&document.activeElement!==graph)this.seek(this.points.length-1);});
+      graph.addEventListener('pointerleave',()=>{if(!pinned&&document.activeElement!==graph)this.seek(this.restIndex??this.points.length-1);});
       graph.addEventListener('keydown',e=>keys(e,this.index,this.points.length,i=>this.seek(i)));
       let pending=false;
       // Ignore height changes from rendering the SVG. Reading layout
@@ -1325,12 +1337,15 @@
     setDates(reset){
       const d=this.field.points;
       if(reset){
-        this.from.value=subtract(d.at(-1).date,this.period);
-        this.to.value=d.at(-1).date;
+        const end=this.spec.evidenceRange?.[1]||d.at(-1).date;
+        const start=subtract(end,this.period);
+        this.from.value=this.spec.evidenceRange&&start<this.from.min?this.from.min:start;
+        this.to.value=end;
       }
       this.paint();
     }
     paint() {
+      this.restIndex=this.secondIndex=null;
       const metric=this.field,start=this.from.value,end=this.to.value;
       prepareTrend(metric);
       const error=dateError(this);
@@ -1359,6 +1374,7 @@
       this.graph.setAttribute('aria-label',metric.label+'，用左右方向键切换日期');
       this.graph.setAttribute('aria-valuemin','1');this.graph.setAttribute('aria-valuemax',String(this.points.length));
       overview(this,this.field.points);
+      this.spec.onPlot?.(this);
       this.draw();
     }
     draw() {

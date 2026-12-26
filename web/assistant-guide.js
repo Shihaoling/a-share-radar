@@ -1,0 +1,399 @@
+// The only operations are opening a validated same-origin reader or section,
+// selecting a known read-only display control, and marking published data.
+// Neither a selector nor a URL is ever extracted from prose or a web result.
+const key='guanlan.guide';
+const byId=id=>document.getElementById(id);
+const here=()=>location.pathname+location.search+location.hash;
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const style=document.createElement('link');
+style.rel='stylesheet';
+style.href='/assistant-guide.css?v=6127cbed06718d95';
+document.head.append(style);
+const groups=[
+  ['financing_balance','financing_pct','financing_float_pct','market_cap'],
+  ['trading_volume','trading_amount','advancing_pct','float_market_cap'],
+  ['pe_ttm','pb','below_book_pct','dividend_yield']
+];
+const years=['1','3','5','7','10','30'];
+const details=['instrument','price','change','quote','ownership','valuation','research','members','capital'];
+const overview=['calendar','market','bond','flow','etf','south',...groups.flat(),
+  ...years.map(n=>'bond_'+n),...['main','extra','large','medium','small'].map(n=>'order_'+n)];
+function permitted(href,spot,sourceHref){
+  if(typeof href!=='string'||href.length>125||!href.startsWith('/')||sourceHref(href)!==href||
+      /^\/(?:account|admin|training|settings)/.test(href))return false;
+  if(spot==='page'||spot==='chart')return true;
+  if(overview.includes(spot))return href==='/#overview';
+  return details.includes(spot)&&/^\/(?:asset\/\?|sector\/\?|\?(?:index|code)=)/.test(href);
+}
+function el(tag,cls,text){
+  const node=document.createElement(tag);
+  node.className=cls;
+  if(text)node.textContent=text;
+  return node;
+}
+function button(label,action,cls=''){
+  const node=el('button',cls,label);
+  node.type='button';
+  node.addEventListener('click',action);
+  return node;
+}
+
+function chartOf(target,event,sourceHref){
+  const ref=target.ref;
+  if(!Number.isSafeInteger(ref)||!event.sources?.some(s=>s.ref===ref&&s.kind!=='web'&&sourceHref(s.href)===target.href))return;
+  const row=event.progress.visuals?.charts?.find(c=>c.ref===ref&&!c.problem);
+  if(!row||!Array.isArray(row.points)||!row.points.length||row.points.length>420||
+      !['指定日期','区间最高','区间最低','区间高低点','期末'].includes(target.reason))return;
+  const extra=row.other_days||[];
+  if(!Array.isArray(extra)||extra.length>1500)return;
+  const values=[...row.points,...extra];
+  if(!values.every(p=>Array.isArray(p)&&/^20\d\d-\d\d-\d\d$/.test(p[0])&&
+      (p[1]===null||Number.isFinite(p[1]))&&(!p[2]||p[2]===1)))return;
+  values.sort((a,b)=>a[0].localeCompare(b[0]));
+  if(values.some((p,i)=>i&&p[0]===values[i-1][0]))return;
+  const pin=values.find(p=>p[0]===target.day);
+  if(!Number.isFinite(pin?.[1]))return;
+  const both=target.reason==='区间高低点';
+  const high=target.reason==='区间最高'||both,low=target.reason==='区间最低';
+  if((high||low)&&values.some(p=>p[1]!==null&&(high?p[1]>pin[1]:p[1]<pin[1])))return;
+  const sampled=values.filter(p=>p[1]!==null).length!==row.observed;
+  const second=both&&values.find(p=>p[0]===row.low?.[0]&&p[1]===row.low?.[1]);
+  if(both&&(!Number.isFinite(second?.[1])||values.some(p=>p[1]!==null&&p[1]<second[1])))return;
+  return {row,pin,second,sampled,values,target};
+}
+
+// Reuse the site's history reader with the actual validated answer series.
+// A second fetch could silently change the dates, basis or peak of a chart.
+async function viewChart(charts,display,valid,compare=false){
+  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=55490fbcb18b02e3');
+  if(!valid()||document.querySelector('.cycle-dialog[open]'))return;
+  const start=charts.map(c=>c.values[0][0]).sort()[0];
+  const end=charts.map(c=>c.values.at(-1)[0]).sort().at(-1);
+  const metrics=charts.map(({row,sampled,values,target},i)=>({
+    key:'assistant_series_'+i,label:charts.length===1?row.metric:target.label,
+    unit:String(row.unit||'').slice(0,16),
+    basis:(sampled?'抽样预览，完整区间统计见原回答。':'')+String(row.basis||'').slice(0,280),
+    points:values.map(([date,value,flag])=>({date,value,estimated:!!flag,missing:value===null}))
+  }));
+  const origin=location.href;
+  function onPlot(reader){
+    const {title,box,points}=reader;
+    const {target,pin,sampled,second}=charts[metrics.findIndex(m=>m.key===reader.field.key)];
+    const mark=target.reason+(pin[2]?' · 估算':'');
+    box.classList.add('ag-reader');
+    reader.refresh.hidden=true;
+    reader.toggle.hidden=charts.length<2;
+    const picker=reader.main.querySelector('.cy-controls select');
+    if(charts.length===1&&!picker.hidden){
+      picker.hidden=true;
+      const link=el('a','ag-detail','查看标的详情 ↗');
+      link.href=target.href;
+      link.addEventListener('click',e=>{
+        if(!e.defaultPrevented&&!e.button&&!e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey)beforeNavigation();
+      });
+      picker.before(link);
+    }
+    const i=points.findIndex(r=>r.date===pin[0]&&r.value===pin[1]);
+    const j=second?points.findIndex(r=>r.date===second[0]&&r.value===second[1]):-1;
+    const both=second&&j>=0&&i>=0;
+    title.lastChild.textContent=(sampled?'抽样 · ':'')+(second?'区间高低点':
+      i>=0?mark+' · '+pin[0]:'当前区间或频率不含标注日');
+    const jump=button(both?'切换高低点':'回到标注',()=>{
+      if(both)return reader.seek(reader.index===i?j:i);
+      if(i>=0&&!second)return reader.seek(i);
+      reader.sample='day';
+      reader.main.querySelector('.cy-controls select:last-child').value='day';
+      reader.period=0;reader.setDates(true);
+    },'ag-jump');
+    jump.setAttribute('aria-label',both?'切换高低点':'回到'+mark+' '+pin[0]);
+    reader.status.append(jump);
+    if(i<0)return;
+    reader.restIndex=reader.index=i;
+    if(both)reader.secondIndex=j;
+    for(const card of reader.extremes.children){
+      const day=card.querySelector('time')?.textContent;
+      if(second){
+        if(day===pin[0]&&card.textContent.includes('最高')||day===second[0]&&card.textContent.includes('最低'))
+          card.classList.add('ag-selected');
+        continue;
+      }
+      const matches=day===pin[0];
+      if(matches&&(!target.reason.startsWith('区间')||card.textContent.includes(target.reason.slice(2))))
+        card.classList.add('ag-selected');
+    }
+  }
+  display(false);
+  try{
+    await window.GuanlanCycles.open({
+      kind:'market',code:'CN',name:charts.length===1?charts[0].target.label:'本次查询',local:true,
+      metric:metrics[0].key,metrics,evidenceRange:[start,end],onPlot,compare,
+      onDismiss:()=>{if(location.href===origin)display(true);}
+    });
+    if(!document.querySelector('.cycle-dialog[open]'))throw Error('reader');
+  }catch(e){if(location.href===origin)display(true);throw e;}
+}
+
+function pressed(id,change){
+  const b=byId(id);
+  if(!b||!b.matches('button:not(:disabled)'))return false;
+  if(b.getAttribute('aria-pressed')==='true')return true;
+  if(change&&b.getAttribute('aria-pressed')==='false')b.click();
+  return byId(id)?.getAttribute('aria-pressed')==='true';
+}
+function focusNode(t,change){
+  const {spot,href}=t;
+  if(spot==='page'){
+    if(href.startsWith('/reports/'))return byId('report-title');
+    if(href.startsWith('/#news')||href.startsWith('/#funds'))return byId('section-'+href.slice(2));
+    if(href.startsWith('/?story=')||href.startsWith('/?announcement=')){
+      const query=new URL(href,location.origin).searchParams;
+      return byId(query.has('story')?'news-'+query.get('story'):'announcement-'+query.get('announcement'));
+    }
+    if(href.startsWith('/?'))return document.querySelector('dialog[open] h2,dialog[open] h3,.reader-title,.article-title');
+    return [...document.querySelectorAll('main .page-heading h2,main h1,main h2,main h3,#app .page-heading h2,#app main header')]
+      .find(node=>node.getClientRects().length);
+  }
+  const group=groups.findIndex(row=>row.includes(spot));
+  if(group>=0||spot==='market'){
+    if(!pressed('fundamental-scope-market',change))return;
+    if(spot==='market')return byId('fundamentals-title');
+    if(!pressed('fundamental-group-'+group,change))return;
+    const id='fundamental-'+spot;
+    if(pressed(id,change))return byId(id);
+    return;
+  }
+  if(spot.startsWith('order_')||spot==='south'){
+    const south=spot==='south';
+    if(!pressed(south?'order-close':'order-live',change))return;
+    const id=south?'flow-south':'order-'+spot.slice(6);
+    if(pressed(id,change))return byId(id);
+    return;
+  }
+  if(spot.startsWith('bond_')){
+    const id='bond-tenor-'+years.indexOf(spot.slice(5));
+    if(pressed(id,change))return byId(id);
+    return;
+  }
+  if(spot==='calendar')return byId('economic-month');
+  if(spot==='etf')return document.querySelector('.etf-moves-body')?.closest('section')?.querySelector('h3');
+  if(spot==='flow')return byId('daily-flows')?.querySelector('h3,header');
+  if(spot==='bond')return byId('bond-yields-title');
+  if(href.startsWith('/?index=')){
+    const trend=byId('overview-trend');
+    return trend?.dataset.asset===new URL(href,location.origin).searchParams.get('index')?trend:null;
+  }
+  if(href.startsWith('/?code=')){
+    const title=byId(href.endsWith('-otc')?'otc-detail-title':'fund-detail-title');
+    if(!title?.closest('dialog[open]')||!title.textContent.includes(new URL(href,location.origin).searchParams.get('code')))return;
+    if(spot==='capital')return title.closest('dialog').querySelector('.val-capital h3');
+    return spot==='valuation'?title.closest('dialog').querySelector('.val-valuation h3'):title;
+  }
+  if(spot==='ownership')return byId('ownership')?.querySelector('h2,h3')||byId('ownership');
+  if(spot==='members')return byId('members-title');
+  if(spot==='research')return byId('research-title');
+  if(spot==='valuation')return byId('val-profile')?.querySelector('.val-valuation h3');
+  if(spot==='capital'){
+    const profile=byId('val-profile');
+    const money=profile?.querySelector('.val-capital');
+    if(!profile?.querySelector('.val-valuation h3')||money?.textContent.includes('正在读取'))return;
+    return money?.querySelector('h3');
+  }
+  if(spot==='quote')return byId('asset-chart');
+  if(spot==='price'||spot==='change'){
+    const node=byId('asset-'+spot)||byId('quote-'+spot);
+    return /\d/.test(node?.textContent||'')?node:null;
+  }
+  return byId('asset-title')||byId('sector-title');
+}
+
+let current;
+function stop(){
+  current?.abort();
+  current=null;
+}
+function show(node){
+  if(!node?.isConnected)return false;
+  const details=node.closest('details');
+  if(details&&!details.open)details.open=true;
+  return node.getClientRects().length>0&&node.getBoundingClientRect().height>0;
+}
+async function locate(t,back){
+  stop();
+  current=new AbortController();
+  const signal=current.signal;
+  const on=(object,name,fn)=>object.addEventListener(name,fn,{signal,passive:true});
+  const bar=el('aside','ag-strip');
+  bar.setAttribute('aria-label','研究助手定位');
+  const label=el('span','ag-current','正在定位…');
+  label.setAttribute('role','status');
+  const exit=button('×',stop,'ag-exit');
+  exit.setAttribute('aria-label','取消标注');
+  bar.append(label,button('返回',()=>{stop();back();},'ag-return'),exit);
+  let mark,interacted=false;
+  function touch(e){if(!bar.contains(e.target))interacted=true;}
+  for(const event of ['touchstart','wheel','pointerdown'])on(document,event,touch);
+  on(window,'keydown',e=>{if(e.key==='Escape')stop();else interacted=true;});
+  for(const event of ['hashchange','popstate','pagehide'])on(window,event,stop);
+  signal.addEventListener('abort',()=>{mark?.classList.remove('ag-mark');bar.remove();},{once:true});
+  // Some panels are lazy-loaded. Stop selecting controls once the reader
+  // interacts. Never repeatedly scroll to a new quote during live refreshes.
+  const until=performance.now()+10500;
+  await wait(110);
+  if(signal.aborted)return;
+  document.body.append(bar);
+  while(!signal.aborted&&!interacted&&performance.now()<until){
+    const node=focusNode(t,true);
+    if(show(node)){
+      await wait(120);
+      if(signal.aborted||interacted)return stop();
+      if(!show(node))continue;
+      mark=node;
+      const modal=mark.closest('dialog[open]');
+      if(modal){modal.append(bar);on(modal,'close',stop);}
+      const heading=mark.textContent.trim().split('\n')[0].slice(0,24);
+      label.textContent='已定位 · '+(t.label||heading||'站内资料');
+      mark.classList.add('ag-mark');
+      mark.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      // The first publication may replace a placeholder or alter the height
+      // of charts above it. After any reader gesture, never move the viewport.
+      const observer=new MutationObserver(()=>{
+        if(mark.isConnected){
+          if(mark.getAttribute('aria-pressed')==='false'||mark.closest('[hidden]'))stop();
+          return;
+        }
+        const next=focusNode(t,false);
+        if(!next)return stop();
+        mark=next;
+        mark.classList.add('ag-mark');
+      });
+      observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','hidden']});
+      const expiry=setTimeout(()=>{if(!signal.aborted)stop();},120000);
+      signal.addEventListener('abort',()=>{observer.disconnect();clearTimeout(expiry);},{once:true});
+      for(const ms of [180,290,480,850,1300]){
+        await wait(ms);
+        if(signal.aborted||interacted||!mark.isConnected)return;
+        const r=mark.getBoundingClientRect();
+        if(r.bottom<100||r.top>innerHeight-105)mark.scrollIntoView({block:'center',behavior:'instant'});
+      }
+      return;
+    }
+    await wait(135);
+  }
+  if(signal.aborted)return;
+  if(interacted)return stop();
+  label.textContent='未能定位，已保留当前页面';
+  setTimeout(()=>{if(!signal.aborted)stop();},6000);
+}
+
+function beforeNavigation(){
+  const resume=window.GuanlanPauseOverview?.();
+  if(resume){
+    const retry=setTimeout(resume,4000);
+    window.addEventListener('pagehide',()=>clearTimeout(retry),{once:true});
+  }
+}
+
+async function visit(t,display){
+  stop();
+  const url=new URL(t.href,location.origin);
+  const initial=here(),x=scrollX,y=scrollY;
+  const main=location.pathname==='/'&&url.pathname==='/'&&!url.search&&!location.search;
+  const same=initial===t.href||initial==='/'&&t.href==='/#overview';
+  // A link, not a new window: normal history keeps the original parent.
+  if(!main&&!same){
+    try{sessionStorage.setItem(key,JSON.stringify({href:t.href,spot:t.spot,time:Date.now()}));}catch{}
+    const a=document.createElement('a');
+    a.href=t.href;a.hidden=true;
+    // WebKit may end a request while the next document is still starting.
+    // Drain the view queue before navigation. A cancelled navigation can resume.
+    beforeNavigation();
+    await wait(0);
+    document.body.append(a);a.click();a.remove();
+    return;
+  }
+  display(false);
+  if(!same){
+    location.hash=url.hash;
+    await wait(150);
+    if(here()!==t.href)return;
+  }
+  await locate(t,()=>{
+    if(!same&&here()===t.href)history.back();
+    setTimeout(()=>{if(here()===initial){scrollTo({left:x,top:y,behavior:'instant'});display(true);}},same?0:200);
+  });
+}
+
+export function resume(sourceHref){
+  const raw=sessionStorage.getItem(key);
+  sessionStorage.removeItem(key);
+  if(!raw||raw.length>330)return;
+  const t=JSON.parse(raw);
+  if(!t||!Number.isSafeInteger(t.time)||Math.abs(Date.now()-t.time)>30000||t.spot==='chart'||
+     t.href!==here()||!permitted(t.href,t.spot,sourceHref))return;
+  locate({href:t.href,spot:t.spot},()=>{
+    const prev=document.querySelector('[data-go-back]');
+    if(prev){
+      beforeNavigation();
+      prev.click();
+    }else if(history.length>1&&document.referrer&&new URL(document.referrer).origin===location.origin){
+      beforeNavigation();
+      history.back();
+    }
+  }).catch(stop);
+}
+
+export function attach(turn,event,sourceHref,display,fresh){
+  const guide=event.progress?.guide;
+  if(!Array.isArray(guide?.targets)||guide.targets.length>6||turn.response.querySelector('.ag-actions'))return;
+  const actions=el('div','ag-actions');
+  const launches=[],charts=[];
+  for(const t of guide.targets){
+    if(!t||!permitted(t.href,t.spot,sourceHref)||typeof t.label!=='string'||!t.label||t.label.length>50)continue;
+    const isChart=t.spot==='chart';
+    const chart=isChart&&chartOf(t,event,sourceHref);
+    if(isChart&&!chart)continue;
+    const label=isChart?'看图 · '+t.label:'定位 · '+t.label;
+    const card=isChart&&Array.from(turn.response.querySelectorAll('.av-card')).find(
+      e=>e.getAttribute('aria-label')===chart.row.name+' '+chart.row.metric&&!e.querySelector('.ag-open'));
+    const go=button(card?'放大看图':label,()=>start(false),'ag-open');
+    if(chart)charts.push(chart);
+    go.title=(isChart?'打开交互图并定位 '+t.day+' · ':'打开站内页面 · ')+t.label;
+    const valid=()=>turn.response.isConnected&&!document.hidden&&
+      (manual||fresh())&&!document.querySelector('.cycle-dialog[open]');
+    let manual=false;
+    async function start(auto){
+      manual=!auto;
+      if(!valid()||go.disabled)return;
+      go.disabled=true;
+      try{
+        if(chart)await viewChart([chart],display,valid);
+        else void visit(t,display).catch(stop);
+      }catch{go.textContent='重试 · '+t.label;}
+      finally{go.disabled=false;}
+    }
+    if(card){
+      go.setAttribute('aria-label',label);
+      const about=card.querySelector('.av-about');
+      if(about){
+        const footer=el('div','ag-footer');
+        about.before(footer);
+        footer.append(about,go);
+      }
+    }
+    if(!go.parentNode)actions.append(go);
+    launches.push(start);
+  }
+  if(!launches.length)return;
+  const message=turn.response.querySelector('.assistant-message');
+  if(charts.length===2&&charts.every(c=>!c.sampled&&c.values.length>1)){
+    const both=button('双图比较',()=>viewChart(charts,display,()=>turn.response.isConnected&&!document.hidden,true)
+      .catch(()=>{both.textContent='重试双图';}),'ag-open ag-both');
+    const host=message?.querySelector('.av-intro');
+    if(host)host.append(both);
+    else actions.prepend(both);
+  }
+  if(actions.childNodes.length)message?.after(actions);
+  if(guide.auto===true&&guide.targets.length===1&&launches.length===1&&fresh()){
+    requestAnimationFrame(()=>launches[0](true));
+  }
+}

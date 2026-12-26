@@ -92,7 +92,8 @@ window.GuanlanValuations = (() => {
     const full='/data/'+(kind==='fund'?'fund-valuations':'valuation-history')+'/liquidity.json';
     const url=kind==='index'?'/data/index-liquidity.json':kind==='sector'?'/data/workspace-liquidity.json':full;
     const cached=store.get(url)?.value?.items?.[kind+':'+code]||{};
-    const close=read(url).catch(()=>url!==full?read(full):null)
+    // A cancelled read on navigation is not an absent index/sector file.
+    const close=read(url).catch(()=>url!==full&&!leaving&&!window.GuanlanLeaving?.()?read(full):null)
       .then(p=>p?.items?.[kind+':'+code]||cached).catch(()=>cached);
     function paint(row,live){
       const expected=kind==='fund'&&!cash&&window.GuanlanMainlandDay?.();

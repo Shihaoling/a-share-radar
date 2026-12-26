@@ -112,6 +112,8 @@ function chart(node,c,readout,axis){
   shell.setAttribute('aria-label',c.name+' '+c.metric+'，用左右键查看各日期');
   shell.setAttribute('aria-valuemin','0');
   shell.setAttribute('aria-valuemax',String(last));
+  const selected=c.pin?points.findIndex(p=>p[0]===c.pin&&numeric(p[1])):-1;
+  const rest=()=>move(selected<0?last:selected,selected>=0);
   let index=last;
   function move(i,focus=true){
     index=i;
@@ -137,14 +139,14 @@ function chart(node,c,readout,axis){
     point(e);
   });
   shell.addEventListener('pointermove',e=>{if(e.isPrimary!==false)point(e);});
-  shell.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')move(last,false);});
-  shell.addEventListener('pointercancel',()=>move(last,false));
-  shell.addEventListener('blur',()=>move(last,false));
+  shell.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')rest();});
+  shell.addEventListener('pointercancel',()=>rest());
+  shell.addEventListener('blur',()=>rest());
   shell.addEventListener('keydown',e=>{
     const next={ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:last,PageUp:index+10,PageDown:index-10}[e.key];
     if(numeric(next)){e.preventDefault();move(Math.min(last,Math.max(0,next)));}
   });
-  move(last,false);
+  rest();
   return shell;
 }
 
@@ -209,6 +211,7 @@ function metricCard({node,inline},c,i){
     card.append(node('p','av-reason',c.problem));
     return card;
   }
+  if(c.pin_missing)card.append(node('p','av-reason',c.pin_missing+' 未标注 · 下方为区间数据'));
   if(c.amounts){
     card.append(node('div','av-time',[c.day,c.live,'单位 '+c.unit].filter(Boolean).join(' · ')),
       barList(node,c),node('div','av-caption',c.basis));

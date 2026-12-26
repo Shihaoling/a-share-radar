@@ -5,7 +5,8 @@ const vm = require('node:vm');
 
 async function verify() {
   const day = '2026-12-01', code = '886033.TI';
-  let source = '/data/workspace-liquidity.json';
+  let source = '/data/workspace-liquidity.json', offline=false;
+  const urls=[];
   const daily = {volume:{value:120,unit:'股',as_of:day}};
   let data = {items:{['sector:'+code]:daily}}, now = 1, calls = 0;
   const window = {};
@@ -14,7 +15,11 @@ async function verify() {
       this.textContent=parts.map(n=>n.textContent??n).join('');
     }}),addEventListener(){}}, setInterval(){},
     Date:class extends Date {static now(){return now;}}, AbortSignal:{timeout:()=>null},
-    fetch:async url=>{assert.equal(url,source);calls++;return {ok:true,json:async()=>data};}
+    fetch:async url=>{
+      urls.push(url);
+      if(offline)return {ok:false};
+      assert.equal(url,source);calls++;return {ok:true,json:async()=>data};
+    }
   });
   const {flowLine,read} = window.GuanlanValuations;
   await read(source);
@@ -75,5 +80,16 @@ async function verify() {
   assert.match(brief.title,/成分估算 · 499.500 只.*2026-12-01T14:57/);
   assert.match(old.textContent,/12-01/);
   assert.match(full.textContent,/成分估算.*499.500.*12-01 14:57/);
+  offline=true;
+  for(const leaving of [true,false]){
+    urls.length=0;
+    now+=190000;
+    window.GuanlanLeaving=()=>leaving;
+    flowLine('index','000001.SH',null,day);
+    await new Promise(resolve=>setImmediate(resolve));
+    const list=['/data/index-liquidity.json'];
+    if(!leaving)list.push('/data/valuation-history/liquidity.json');
+    assert.deepEqual(urls,list);
+  }
 }
 verify().catch(e=>{console.error(e);process.exitCode=1;});

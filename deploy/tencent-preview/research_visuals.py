@@ -29,12 +29,16 @@ def sample(rows):
     return visible + [rows[-1]]
 
 
-def chart(s, ref, *, name=None, detailed=False):
+def chart(s, ref, *, name=None, detailed=False, pin_day=None):
     stats = distribution(s.pairs)
     first, last = stats["first"][0], stats["last"][0]
     dates = [d for d in s.interval.dates if first <= d <= last] if s.daily else sorted(s.data)
     rows = [[d, s.data.get(d), 1] if d in s.estimates else [d, s.data.get(d)] for d in dates]
     points = sample(rows)
+    # The compact sampler uses at most 2 + 3 * 139 = 419 rows. Reserve
+    # the final slot for a requested session even on decade-long curves.
+    if pin_day in s.data and len(points)<MAX_POINTS and not any(p[0]==pin_day for p in points):
+        points=sorted(points+[p for p in rows if p[0]==pin_day])
     view = dict(name=name or s.target.name, code=s.target.code, ref=ref, metric=s.title, unit=s.unit,
                 points=points, observed=stats["n"], mean=stats["mean"], low=list(stats["min"]), high=list(stats["max"]),
                 basis=s.basis, requested=[s.interval.start, s.interval.end], venue=s.venue)

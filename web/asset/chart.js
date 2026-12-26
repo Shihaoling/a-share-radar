@@ -245,9 +245,12 @@ window.AssetChart = (() => {
       if (typeof ResizeObserver==='function') {
         // Rebuilding an SVG changes the observed height. Wait for the new
         // viewport width to settle before writing layout (especially on iOS).
-        let pending=false;
-        this.observer=new ResizeObserver(()=>{
-          if(pending||Math.abs(this.measure()-this.width)<=1)return;
+        let pending=false,lastWidth=-1;
+        this.observer=new ResizeObserver(([entry])=>{
+          const w=entry.contentRect.width;
+          if(!w||w===lastWidth)return;
+          lastWidth=w;
+          if(pending)return;
           pending=true;
           requestAnimationFrame(()=>{
             pending=false;

@@ -27,6 +27,16 @@ class CompactTests(unittest.TestCase):
         for rel in ("index.html","asset/index.html","sector/index.html","valuations/index.html"):
             self.assertIn('/cycle-entry.js?v='+value,(WEB/rel).read_text())
 
+    def test_assistant_guides_are_lazy_and_versioned(self):
+        for script,names in (("research-assistant.js",("assistant-guide.js","assistant-views.js")),
+                             ("assistant-guide.js",("cycle-entry.js","assistant-guide.css"))):
+            body=(WEB/script).read_text()
+            for name in names:
+                stamp=hashlib.sha256((WEB/name).read_bytes()).hexdigest()[:16]
+                self.assertIn('/'+name+'?v='+stamp,body)
+        self.assertNotIn('assistant-guide.js',(WEB/'index.html').read_text())
+        self.assertNotIn('window.open(',(WEB/'assistant-guide.js').read_text())
+
     def test_preserves_templates_continuations_and_licences(self):
         body = ("  // disposable comment\n  // Copyright (c) 2026\n  const header = `first\n"
                 "   // literal\n    last`;\n  const value='a\\\n   spaces';\n  return\n  1;")

@@ -78,7 +78,7 @@ if(window.customElements&&!customElements.get('index-orders')){
       if(!this.closest('#overview-trend'))return;
       const show=()=>{if(this.isConnected)window.GuanlanIndexOrders.mount(this);};
       if(window.GuanlanIndexOrders){show();return;}
-      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=6e7ca3342708e1cd')])
+      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=731ad6b324bfc2b4')])
         .then(show).catch(()=>{this.textContent='资金数据暂不可用';});
     }
     disconnectedCallback(){window.GuanlanIndexOrders?.detach(this);}

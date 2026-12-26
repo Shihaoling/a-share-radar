@@ -64,7 +64,7 @@
   const storageKey = 'guanlan.assistant.conversation';
   const batchSize = 4;
   const guestTurns = [];
-  const sourceLinks = new Set(['/valuations/','/funds/', '/funds/otc.html', '/#funds', '/#funds-otc', './#overview', './#news', './#trend', '/#overview', '/#sectors', '/#stocks', '/#trend', '/#news', '/#reports',
+  const sourceLinks = new Set(['/valuations/','/funds/', '/funds/otc.html', '/#funds', '/#funds-otc', './#overview', './#news', './#trend', '/#overview', '/#indices', '/#sectors', '/#stocks', '/#trend', '/#news', '/#reports',
     '/#news-announcements', '/#news-sectors', '/#news-summary', '/#news-policy', '/#news-holdings', '/metrics/', '/account/', '/admin/', '/training-progress/']);
   const titles = {stocks:'股票',overview:'市场总览', sectors:'板块雷达', news:'A股关联资讯', reports:'研报', 'report-reader':'研报阅读', trend:'趋势观察室',
     valuations:'估值筛选', funds:'场内基金', 'otc-funds':'场外公募', settings:'数据设置', asset:'研究详情', sector:'板块详情', account:'账户',
@@ -186,12 +186,12 @@
         ['当前基金','请概括 '+context.fund_code+' 的最新数据，并说明各项数据的日期。']:summary,
         ['ETF 份额','哪些 ETF 的份额变化最大，统计截至哪天？'],metric];
       case 'stocks':return [summary,['本页涨跌','当前页涨跌分布如何？'],['本页成交','本页成交额最高的是谁？']];
-      case 'asset':case 'sector':case 'sectors':return subject?[quote,current,
+      case 'asset':case 'sector':case 'sectors':return subject?[quote,current,['标注估值高点','标出当前标的近五年市盈率最高点'],
         ['对照消息','哪些近期公告、研报或快讯与本页标的有关？标明日期。']]:[summary,comparison,metric];
       case 'trend':return [summary,comparison,['理解趋势','20日动量是什么意思？','metrics']];
       case 'overview':return context.reading?[['核对当前读数','图中这个指标的数值和口径是什么？','market'],summary,signals]:context.comparison?[
         ['计算区间涨跌','比较图中所选指数的区间涨跌幅。','market'],
-        ['理解差异','结合图中指数的区间回报，解释指数构成和行业分布可能造成的差异，区分证据和推断。','market'],signals]:[summary,...(subject?[quote]:[]),signals,context.indicator?economy:market];
+        ['理解差异','结合图中指数的区间回报，解释指数构成和行业分布可能造成的差异，区分证据和推断。','market'],signals]:[summary,...(subject?[quote]:[]),signals,context.indicator?economy:market,['定位主力资金','带我看看主力资金']];
       case 'valuations':return [summary,metric,signals];
       default:return [summary,metric,market];
     }
@@ -333,8 +333,9 @@
     newChat.disabled = historySelect.disabled = older.disabled = busy;
     older.hidden = !before || turns.hidden;
     historyToggle.hidden = mode !== 'account';
+    historyNote.title=mode==='guest'?'未登录时，对话仅保留在当前标签页。':'';
     historyNote.textContent = notice || (mode === 'account' ? (summarized ? '已压缩前 ' + summarized + ' 轮 · 原文已保存' : '历史保存到当前账号') :
-      mode === 'guest' ? '未登录 · 仅当前标签页' : '正在确认会话');
+      mode === 'guest' ? '未登录 · 临时会话' : '正在确认会话');
   }
   const latest=get('assistant-latest');
   function updateJump(){
@@ -368,7 +369,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=6ec898b8fa2dd196'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=52fa1ae04f13c545'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;
@@ -388,7 +389,7 @@
     toggle.hidden = dock.hidden = false;
     if (open) {
       prepareViews();
-      if(!page&&!window.GuanlanQuickReads) import('/quick-reads.js?v=5a28b09e44a9576c').catch(()=>{});
+      if(!page&&!window.GuanlanQuickReads) import('/quick-reads.js?v=f0c594b381e62de0').catch(()=>{});
       paintEffort();
       syncPage();
       if (request) close.focus({preventScroll:true});
@@ -449,7 +450,7 @@
     const response = node('div', 'assistant-response');
     turn.append(message, progress, response);
     insert(turn);
-    return {question, progress, summary, stage, elapsed, steps, response, started:performance.now()};
+    return {question, progress, summary, stage, elapsed, steps, response, started:performance.now(),url:location.href};
   }
   function paintSaved(rows, destination = turns) {
     for (const item of rows) {
@@ -461,6 +462,7 @@
       } else turn.progress.hidden = true;
       renderAnswer(turn.response,item.answer,item.sources,item.progress?.visuals);
       showSources(turn.response, item.sources, item.progress?.items);
+      openRequestedPages(turn,item);
     }
   }
   // Only plain text, emphasis and numbered references. Never interpret HTML
@@ -568,7 +570,7 @@
       for (const source of sources) {
         const item = node('li');
         const web=webHref(source);
-        const label = '[' + source.ref + '] ' + source.label + (web?' ↗':source.date?' · '+source.date:'');
+        const label = '[' + source.ref + '] ' + source.label + (web?'\u00a0↗':source.date?' · '+source.date:'');
         const href = referenceHref(source);
         const link = node(href ? 'a' : 'span', '', label);
         if (href) { link.href=href;link.target='_blank';link.rel='noopener noreferrer'; }
@@ -658,13 +660,12 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  function openRequestedPages(hrefs) {
-    if (!Array.isArray(hrefs) || typeof window.open !== 'function') return;
-    for (const raw of hrefs.slice(0, 2)) {
-      const href = sourceHref(raw);
-      if (href) window.open(href, '_blank', 'noopener,noreferrer');
-    }
+  const guides=()=>import('/assistant-guide.js?v=8bfc242402b724be');
+  function openRequestedPages(turn,event,fresh=false){
+    if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,display,()=>fresh&&expanded&&
+      turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim())).catch(()=>{});
   }
+  try{if(sessionStorage.getItem('guanlan.guide'))guides().then(g=>g.resume(sourceHref)).catch(()=>{});}catch{}
   function addStep(turn,event,working=true) {
     turn.steps.lastElementChild?.classList.remove('working');
     const row = node('li',working?'working':'',event.label);
@@ -773,7 +774,7 @@
       renderAnswer(turn.response,event.answer,event.sources,event.progress?.visuals);
       showSources(turn.response, event.sources, event.items);
       finishAnswer(turn,event);
-      openRequestedPages(event.open);
+      openRequestedPages(turn,event,true);
     } else if (event.type === 'error') {
       turn.preview?.remove();
       setComplete(turn, '分析未完成');

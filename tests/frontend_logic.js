@@ -1368,6 +1368,26 @@ async function runRefreshChecks(source) {
   finishCalendar(json(null,503));
   await pendingCalendar;
   assert.equal(api.publications.get(calendarSpec.key).failures,priorFailures);
+  // A quick trip to a different document must not start the deferred
+  // overview batch when WebKit cancels outstanding requests.
+  api.state.page='overview';
+  let finishGuide;
+  replies.set('economic-calendar.json',new Promise(resolve=>{finishGuide=resolve;}));
+  const duringGuide=api.refreshFeed(calendarSpec);
+  const inflight=requests.at(-1);
+  const resumeGuide=viewport.GuanlanPauseOverview();
+  assert.equal(inflight.options.signal.aborted,true);
+  finishGuide(json(null,503));
+  await duringGuide;
+  const stopped=requests.length;
+  await api.refreshFeed(calendarSpec);
+  assert.equal(requests.length,stopped);
+  assert.equal(api.publications.get(calendarSpec.key).failures,priorFailures);
+  resumeGuide();
+  assert.equal(api.state.away,false);
+  viewport.GuanlanPauseOverview();
+  events.get('pageshow')({persisted:false});
+  assert.equal(api.state.away,false);
   api.state.page='news';
   api.publications.get('overviewData').retryAt=0;
   requestStart=requests.length;

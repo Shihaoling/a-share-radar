@@ -2,7 +2,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
 const ctx={window:{},dateKey:v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)};
 vm.runInNewContext(fs.readFileSync('web/index-orders.js','utf8').replace(
-  'window.GuanlanIndexOrders={','window.test={valid,series,lookup,elapsed,lag,current,minuteBars,minuteSlot,slotLabel,mergeLocal,netMinutes,minuteView};window.GuanlanIndexOrders={'),ctx);
+  'window.GuanlanIndexOrders={','window.test={alignChart,valid,series,lookup,elapsed,lag,current,minuteBars,minuteSlot,slotLabel,mergeLocal,netMinutes,minuteView};window.GuanlanIndexOrders={'),ctx);
 const {valid,series,lookup,elapsed,lag,current,minuteBars,minuteSlot,slotLabel,mergeLocal,netMinutes}=ctx.window.test;
 const day='2026-12-24',prev='2026-12-23',code='sh000300';
 const legs=[10,45,15,30,37,25,48,10].map(v=>v*1e6);
@@ -180,4 +180,25 @@ for(const bad of [{date:prev},{method:'unknown'},{verified_with:code},{verified_
   {points:[['09:31',1,2,3,4,5],...points.slice(1)]}]){
   const broken={...recovered,minute_net:{...recovered.minute_net,...bad}};
   assert.equal(netMinutes(broken,day,0).length,0);
+}
+
+// A ResizeObserver delivery must not synchronously change the price chart
+// or the layout of the surrounding dashboard. Coalesce repeated notifications.
+{
+  let notify, reads=0, width=0;
+  const frames=[];
+  ctx.ResizeObserver=class {constructor(fn){notify=fn;}observe(n){assert.equal(n,price);}};
+  ctx.requestAnimationFrame=fn=>frames.push(fn);
+  const price={viewBox:{baseVal:{height:50,width:200}},get clientWidth(){reads++;return 650;},clientHeight:115};
+  const style={set width(w){width=w;},get width(){return width;}};
+  const host={isConnected:true};
+  ctx.window.test.alignChart({price,plot:{style},host});
+  notify();notify();
+  assert.deepEqual([width,reads,frames.length],[0,0,1]);
+  frames.shift()();
+  assert.equal(width,'460px');
+  notify();
+  host.isConnected=false;
+  frames.shift()();
+  assert.equal(reads,1);
 }

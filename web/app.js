@@ -2878,8 +2878,8 @@ function visiblePublication(spec){
 }
 function cancelHiddenOverviewReads(){
  window.GuanlanFirstRead?.discard();
- if(state.page==='overview')return;
- for(const task of publications.values())if(task.controller&&!visiblePublication(task.spec)){
+ if(state.page==='overview'&&!state.away)return;
+ for(const task of publications.values())if(task.controller&&(state.away||!visiblePublication(task.spec))){
   task.cancelled=true;
   task.lastStartedAt=0;
   task.controller.abort();
@@ -3187,6 +3187,7 @@ async function readEconomicCalendar(spec,task,get){
  return read(spec.file,false);
 }
 async function updatePublication(spec,read){
+ if(state.away)return;
  let task=publications.get(spec.key);
  if(!task){task={spec,pending:false,failures:0,retryAt:0};publications.set(spec.key,task);}
  if(task.pending||Date.now()<task.retryAt)return;
@@ -3301,7 +3302,7 @@ async function loadOverviewFeeds(specs,read=refreshFeed){
  let timeout;
  overviewCoreReady=Promise.race([first,new Promise(resolve=>{timeout=setTimeout(resolve,4200);})]);
  async function readNext(){
-  while(later.length&&state.page==='overview'&&!state.demo){
+  while(later.length&&state.page==='overview'&&!state.demo&&!state.away){
    const spec=later.shift();
    if(visiblePublication(spec)&&!(publications.get(spec.key)?.lastStartedAt>startedAt))await read(spec);
   }
@@ -3381,7 +3382,19 @@ window.addEventListener('guanlan:workspace',()=>{
  document.querySelector('.personal-watch')?.remove();
  if(state.page==='overview'&&document.querySelector('.market-overview'))renderAfterRefresh();
 });
-window.addEventListener('pagehide',()=>{clearWatch();document.querySelector('.personal-watch')?.remove();});
+// An aborted overview request must not release another batch into a departing document.
+window.GuanlanLeaving=()=>state.away;
+window.GuanlanPauseOverview=()=>{
+ state.away=true;cancelHiddenOverviewReads();
+ return ()=>{state.away=false;};
+};
+window.addEventListener('pagehide',()=>{
+ window.GuanlanPauseOverview();clearWatch();document.querySelector('.personal-watch')?.remove();
+});
+window.addEventListener('pageshow',e=>{
+ state.away=false;
+ if(e.persisted&&state.page==='overview')refresh();
+});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshWatch();});
 setInterval(refreshWatch,30000);
 window.addEventListener('guanlan:favorites',()=>{

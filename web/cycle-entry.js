@@ -17,7 +17,7 @@
   }
   function load() {
     return ready ||= Promise.all([asset('/cycle-charts.css?v=618be02a16effe2f',true),
-      asset('/cycle-charts.js?v=9bb36bf1e5411cf9')]).catch(e=>{ready=null;throw e;});
+      asset('/cycle-charts.js?v=0933d4a791a1416d')]).catch(e=>{ready=null;throw e;});
   }
   async function open(config,entry) {
     if(opening || !config?.kind || !config?.code)return;

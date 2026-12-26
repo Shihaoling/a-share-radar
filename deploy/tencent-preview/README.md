@@ -151,6 +151,7 @@ python3 -B -m unittest discover -s tests -p test_ownership.py
 - 图表和样式就绪后，浏览器发送 `X-Guanlan-Views: 1`。资源未就绪时，服务端给指标折线附上等距取样的走势简图。旧标签页也能看到简图。加载失败自动重试一次，手动重试直接使用当前回答中的数据。图表数据随所属账号的进度字段保存，简图只用于传输展示，模型上下文和压缩输入仅包含问答文字。
 - 站内简单查数直接读取已发布数据。复杂问题可选用 `resolve_asset`、`read_series`、`calculate` 和 `lookup`。用户选择「仅站内」、限定只读当前材料或身处控制台等私有页面时不提供网络搜索。
 - [公开检索与审查](../../docs/ASSISTANT_SEARCH.md)由 `research_search_policy.py`、`research_public_sources.py` 和 `research_inquiry.py` 实现。可用时提供 `web_search`，每轮最多检索两次。只把合规的主题词交给固定检索服务。网页材料只进入没有工具权限的整理与独立核验请求。最终回答须通过原句、日期、单位、方向与引用检查。原文片段、模型内部消息和检索响应不写入对话档案。
+- `research_guide.py` 依据站内已解析标的、指标与曲线产生定位目标。浏览器由 `assistant-guide.js` 再次校验，跨页时只暂存一次性站内位置。新增目标时同步检查两端的路径与指标集合，用 `python3 -B -m unittest discover -s tests -p 'test_research_guide.py'` 和 `scripts/check_assistant_ui.py` 验证定位、标注与返回。
 - 控制台的调用统计中单列「研究助手 · 联网检索」。正文整理与核验分别计入回答和复核。需要停用检索时，在助手进程环境中设置 `GUANLAN_WEB_SEARCH=0` 并重启助手。修改公开来源清单时同步更新浏览器的精确域名集合并执行 `python3 -B -m unittest discover -s tests -p 'test_research_public_search.py'`。
 - 同一轮里，标的解析到代码后按来源、指标、日期区间和估算口径复用。新问题重新读数。近一个月从上月同日之后算至截止日，近 20 个交易日单独按交易日历取样。缺失值不补零，次日比较按下一交易日配对，缺一日不向后跳。
 - 对于只用本站资料的提问，样本完整且只问统计值时，自动档可直接返回复算结果。用户指定回答档位时，调用回答模型写作。出现来源不匹配、金额或日期错误、资料冲突等情况才追加模型复核。同一查询没有新增证据时停止重复补查。算法计算和本地检查不消耗模型额度，控制台按实际模型请求计量。

@@ -19,9 +19,9 @@
     market_cap:['A股总市值','元','总市值'],
     float_market_cap:['A股流通市值','元','流通市值'],
   };
-  function localResult(answer,label,date,href='/#overview') {
+  function localResult(answer,label,date,href='/#overview',spot='quote',name=label) {
     const source={ref:1,label,date,href,count:1};
-    return {type:'answer',answer:answer+' [1]',sources:[source],items:[],progress:{local:true,steps:[
+    return {type:'answer',answer:answer+' [1]',sources:[source],items:[],progress:{local:true,guide:{auto:false,targets:[{spot,label:name,href}]},steps:[
       {label:'核对数据日期',detail:date},{label:'读取站内已发布数据',detail:label}]}};
   }
   function metric(q,quick,today) {
@@ -46,7 +46,7 @@
           note='（样本 '+number(counts[0],0)+' 只）';
       }
       return localResult(date+' · '+title+' '+number(value/scale,scale>1?3:2)+(scale===1e12?' 万亿':scale===1e8?' 亿':'')+unit+note,
-        'A股成交、融资与估值',date);
+        'A股成交、融资与估值',date,'/#overview',key,title);
     }
   }
   function etf(broad,today) {
@@ -62,7 +62,7 @@
       line(week,'近五日')+'，其中 '+week.positive_days+' 天净申购、'+week.negative_days+' 天净赎回，'+count(week)];
     if(Number.isFinite(week.reference_net_amount))lines.push('其中，《李大霄投资战略》第 230 页列举的四只 ETF 合计 '+signed(week.reference_net_amount/1e8)+' 亿元。');
     lines.push('按每日份额变化乘当日净值汇总。含实物申赎，无法识别资金身份。');
-    return localResult(lines.join('\n'),'ETF 份额异动',day.as_of);
+    return localResult(lines.join('\n'),'ETF 份额异动',day.as_of,'/#overview','etf');
   }
   function close(q,packet,now) {
     const {quick,day,session}=packet;

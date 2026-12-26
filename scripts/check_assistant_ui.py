@@ -318,6 +318,84 @@ async def identity_recovery(browser, url, at=None):
             await page.close()
 
 
+async def guided_reads(browser,url,width,at=None):
+    """Reopening a saved automatic tour must not replay it. No calls reach a live chat API."""
+    page=await browser.new_page(viewport={"width":width,"height":850},locale="zh-CN",timezone_id="Asia/Shanghai")
+    if at:
+        await page.clock.install(time=at)
+    page.set_default_timeout(9500)
+    errors,popups,asks=[],[],[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.on("popup",lambda p:popups.append(p))
+    href="/asset/?type=index&code=399006.SZ"
+    card=dict(name="创业板指",code="399006.SZ",ref=1,metric="PE TTM",unit="倍",observed=3,mean=20,
+              pin="2024-01-03",basis="浏览器测试序列",points=[["2024-01-02",19],["2024-01-03",23],["2024-01-05",18]],
+              low=["2024-01-05",18],high=["2024-01-03",23],requested=["2024-01-02","2024-01-05"])
+    target=dict(href=href,label="创业板指 · PE TTM",spot="chart",ref=1,day=card["pin"],reason="区间最高")
+    answer=dict(type="answer",answer="示例数据\n\n创业板指 23 倍 [1]",
+                sources=[dict(label="创业板指",ref=1,href=href,count=3)],items=[],
+                progress=dict(guide={"auto":True,"targets":[target]},steps=[],elapsed_ms=25,
+                              visuals=dict(layout="metrics",heading="测试区间",charts=[card])))
+    ident="a"*32
+    async def reply(route):
+        path=urlsplit(route.request.url).path
+        if path.endswith("/session"):
+            return await route.fulfill(json=dict(user={"username":"fixture"},authenticated=True,favorites=[],csrf_token="mock"))
+        if path.endswith("/conversations"):
+            return await route.fulfill(json=dict(mode="account",viewer="mock",items=[dict(id=ident,title="定位测试",turn_count=1+len(asks))]))
+        if path.endswith("/"+ident):
+            return await route.fulfill(json=dict(id=ident,count=1,summarized=0,turns=[dict(question="标出最高点",**answer)]))
+        if not path.endswith("/chat"):
+            return await route.fulfill(json={})
+        q=route.request.post_data_json["question"]
+        asks.append(q)
+        event={**answer,"conversation":{"id":ident,"count":1+len(asks)}}
+        if "测试地址" in q:
+            targets=[dict(spot="page",label="无效",href=h) for h in ("/account/","/admin/","https://www.gov.cn","//example.com","/../admin/")]
+            event.update(progress=dict(guide=dict(auto=True,targets=targets)),open=["/admin/","https://www.gov.cn"])
+        await route.fulfill(content_type="application/x-ndjson",body=json.dumps(event,ensure_ascii=False)+"\n")
+    try:
+        await page.route("**/api/account/session*",reply)
+        await page.route("**/api/research-assistant/**",reply)
+        await page.add_init_script("sessionStorage.setItem('guanlan.assistant.conversation','"+ident+"')")
+        await page.goto(url,wait_until="domcontentloaded",timeout=47000)
+        await page.locator("#assistant-toggle").click()
+        turn=page.locator(".assistant-turn").first
+        await turn.locator(".ag-open").wait_for()
+        await page.wait_for_timeout(160)
+        assert not await page.locator("dialog.cycle-dialog[open],.ag-mark").count() and not asks
+        await turn.locator(".ag-open").click()
+        dialog=page.locator("dialog.ag-reader[open]")
+        async def verify():
+            await dialog.locator(".ag-jump").wait_for()
+            day=dialog.locator(".cy-readout time")
+            assert await day.inner_text()==card["pin"]
+            assert await dialog.locator("input[type=date]").first.input_value()=="2024-01-02"
+            assert await dialog.locator(".ag-anchor").count()==1
+            assert await dialog.evaluate("n=>n.scrollWidth<=n.clientWidth+1")
+            await dialog.locator(".cy-extremes button").last.click()
+            assert await day.inner_text()=="2024-01-05"
+            await dialog.locator(".ag-jump").click()
+            assert await day.inner_text()==card["pin"]
+            await dialog.locator(".cy-back").click()
+            await page.locator("#assistant-send").wait_for()
+            await page.wait_for_timeout(310)
+        await verify()
+        async def ask(q):
+            await page.fill("#assistant-input",q)
+            await page.locator("#assistant-send").click()
+        await ask("打开创业板指近五年市盈率并标出最高点")
+        await verify()
+        await ask("打开测试地址")
+        await page.locator(".assistant-turn").nth(2).locator(".assistant-answer").wait_for()
+        await page.wait_for_timeout(190)
+        assert not await page.locator(".assistant-turn").nth(2).locator(".ag-open").count()
+        assert not popups and not errors and len(asks)==2 and page.url==url,(errors,page.url)
+        print(f"{width}px · passed · one-shot guide, precise pin, range, return and destination filter")
+    finally:
+        await page.close()
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", help="Overview URL of a workbench with published data")
@@ -333,6 +411,7 @@ async def main():
             for width in (1440,390):
                 await check(browser,args.url,width,args.screens,args.at)
                 await report_lookup(browser,args.url,width,args.screens,args.at)
+                await guided_reads(browser,args.url,width,args.at)
             for signed_in in (False, True):
                 await quick_reads(browser,args.url,signed_in,args.at)
             await identity_recovery(browser,args.url,args.at)

@@ -1,0 +1,68 @@
+/* Scoped to a user-requested navigation or a visible answer. */
+#research-assistant .ag-actions{
+  display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;min-width:0;margin:2px 0 3px;
+}
+#research-assistant button.ag-open,.ag-strip button,.ag-reader button.ag-jump{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-width:0;max-width:100%;padding:6px 10px;min-height:32px;border-radius:11px;
+  border:1px solid currentColor;font:inherit;cursor:pointer;
+  color:inherit;background:none;letter-spacing:0;text-align:start;overflow-wrap:anywhere;
+}
+#research-assistant button.ag-open{
+  font:inherit;font-size:12px;font-weight:600;line-height:1.4;color:var(--assistant-key,#1469ac);
+  background:color-mix(in srgb,currentColor 6%,transparent);
+  border-color:color-mix(in srgb,currentColor 26%,transparent);
+}
+.ag-open::before,.ag-current::before{
+  content:"";flex-shrink:0;box-sizing:border-box;width:12px;height:12px;border-radius:50%;
+  border:1.5px solid currentColor;background:radial-gradient(circle,currentColor 0 2px,transparent 2.4px);
+}
+#research-assistant button.ag-open:hover,.ag-strip button:hover,.ag-reader button.ag-jump:hover{
+  background:color-mix(in srgb,currentColor 12%,transparent);
+}
+#research-assistant button.ag-open:focus-visible,.ag-strip button:focus-visible,.ag-reader button.ag-jump:focus-visible{
+  outline:2px solid currentColor;outline-offset:2px;
+}
+.ag-strip{
+  position:fixed;z-index:3100;left:50%;bottom:calc(19px + env(safe-area-inset-bottom,0px));
+  transform:translateX(-50%);display:flex;align-items:center;gap:9px;
+  color:#f1f7ff;background:linear-gradient(135deg,#1a3655,#102841);border:1px solid #90b8df73;
+  padding:7px 8px 7px 15px;border-radius:17px;box-shadow:0 6px 22px #0c24322b;
+  width:max-content;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;
+  font:500 13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+}
+.ag-current{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere;}
+.ag-current::before{color:#7de9f6}
+.ag-strip button,.ag-reader button.ag-jump{flex:none;border-color:#d4eaff4a;font:inherit;font-size:12px}
+.ag-strip button.ag-exit{font-size:19px;border-color:transparent;padding:0;width:32px;}
+.ag-strip button.ag-return{color:#bcf3ff}
+.ag-reader button.ag-jump{color:var(--cy-accent);border-color:currentColor;line-height:1.1;min-height:26px;padding:4px 9px}
+.ag-reader .cy-title span{color:var(--cy-accent);font-weight:600}
+.ag-reader .cy-head [hidden]{display:none!important}
+.ag-reader .cy-status{align-items:center;flex-wrap:wrap;gap:5px 10px}
+.ag-reader .ag-selected,.ag-mark{
+  outline:2px solid #17a8c7!important;outline-offset:3px;
+  box-shadow:0 0 0 6px #2cbcd021!important;border-radius:10px;scroll-margin:76px 12px;
+}
+@media(prefers-reduced-motion:no-preference){
+  .ag-mark,.ag-reader .ag-selected{animation:ag-locate .5s ease-out}
+  .ag-strip{animation:ag-show .22s ease-out}
+  @keyframes ag-locate{from{outline-offset:10px;outline-color:#2ab4c923}to{outline-offset:3px;outline-color:#17a8c7}}
+  @keyframes ag-show{from{opacity:.25;transform:translate(-50%,4px)}to{opacity:1;transform:translate(-50%,0)}}
+}
+@media(max-width:600px){
+  #research-assistant button.ag-open{min-height:38px}
+  .ag-strip{font-size:12px;padding:6px 6px 6px 11px;gap:5px;}
+  .ag-strip button{min-height:36px}
+  .ag-reader .cy-status>span:nth-child(2){display:none}
+}
+
+.ag-reader .ag-anchor{fill:#17abc327;stroke:#0b96b6;stroke-width:1.7px;pointer-events:none}
+:is([data-market-theme=night],[data-market-theme=dusk]) .ag-reader .ag-anchor{stroke:#62e6ec}
+.ag-reader .ag-detail{color:var(--cy-accent);font-size:13px;font-weight:600;text-underline-offset:3px}
+#research-assistant .ag-footer{display:flex;align-items:baseline;gap:10px;margin-top:6px;flex-wrap:wrap}
+#research-assistant .ag-footer .av-about{flex:1 1 122px;min-width:0;margin-top:0}
+#research-assistant .ag-footer .av-about[open]{flex-basis:100%}
+#research-assistant .ag-footer .ag-open{margin-left:auto;padding:4px 7px;border-radius:8px}
+#research-assistant button.ag-both{justify-self:end;padding:4px 9px;font-size:12px}
+#research-assistant button.ag-both::before{border-radius:2px;background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat}

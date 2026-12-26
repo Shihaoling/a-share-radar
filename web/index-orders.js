@@ -400,6 +400,24 @@
     show(price?.reading);
   }
 
+  function alignChart(view){
+    const {price,plot}=view;
+    function measure(){
+      view.alignFrame=0;
+      if(!view.host.isConnected)return;
+      const vb=price.viewBox.baseVal;
+      const w=vb.height&&Math.min(price.clientWidth,price.clientHeight*vb.width/vb.height);
+      if(w>0&&plot.style.width!==w+'px')plot.style.width=w+'px';
+    }
+    if(typeof ResizeObserver!=='function'){measure();return;}
+    // Updating the money-flow chart changes the neighboring index rail's
+    // height. Do not force layout or change styles in a delivery callback.
+    view.observer=new ResizeObserver(()=>{
+      if(!view.alignFrame)view.alignFrame=requestAnimationFrame(measure);
+    });
+    view.observer.observe(price);
+  }
+
   function mount(host){
     const root=host.closest('#overview-trend'),code=root?.dataset.asset;
     if(!Object.hasOwn(names,code)){host.hidden=true;return;}
@@ -434,13 +452,7 @@
       h('div',{class:'io-header'},h('div',{class:'io-title'},heading,detail,day?null:[stampText,hint]),toggle,controls),
       info,readings,ratio,plot,legend);
     if(price&&axis.inspect){
-      const measure=()=>{
-        const vb=price.viewBox.baseVal;
-        if(vb.height)plot.style.width=Math.min(price.clientWidth,price.clientHeight*vb.width/vb.height)+'px';
-      };
-      if(typeof ResizeObserver==='function'){
-        view.observer=new ResizeObserver(measure);view.observer.observe(price);
-      }else measure();
+      alignChart(view);
       const move=e=>{
         if(e.isPrimary===false||plot.querySelector('.io-empty'))return;
         const rect=plot.getBoundingClientRect();
@@ -464,6 +476,7 @@
   function detach(host){
     if(active?.host!==host)return;
     active.observer?.disconnect();
+    if(active.alignFrame)cancelAnimationFrame(active.alignFrame);
     if(active.price)active.price.sync=null;
     clearInterval(watch);watch=null;
     document.removeEventListener('visibilitychange',refresh);
