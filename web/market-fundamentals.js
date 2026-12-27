@@ -134,6 +134,8 @@
     const other=dateInput('base','对比基准日',i=>{
       base=i;view.baseDay=rows[i].date;pin(at);
     });
+    // A lookup jumps to a real sample, unlike a free start/end interval.
+    date.glassDates=other.glassDates=rows.map(row=>row.date);
     const baseLabel=h('label',{},'较',other);
     const note=h('span',{class:'fundamental-delta',role:'status'});
     const toggle=h('button',{type:'button',id:'fundamental-compare','data-overview-focus':true,onClick:()=>{

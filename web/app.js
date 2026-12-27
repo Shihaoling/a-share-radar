@@ -2157,7 +2157,9 @@ function economicCalendar(today=chinaDay(new Date())){
   if(task?.pending)return;
   refreshFeed(spec);
  }
- const monthTitle=h('h4',{class:'economic-month',id:'economic-month','aria-live':'polite'});
+ const monthPick=h('select',{id:'economic-pick','aria-label':'选择日历月份','data-this-month':currentMonth,
+  onChange:e=>changeMonth(0,e.currentTarget.value)});
+ const monthTitle=h('h4',{class:'economic-month',id:'economic-month','aria-live':'polite'},monthPick);
  const grid=h('div',{class:'economic-grid'});
  const detail=h('div',{class:'economic-selection',id:'economic-selection','aria-live':'polite'});
  const key=row=>JSON.stringify([row.indicator,row.at,row.period]);
@@ -2174,7 +2176,14 @@ function economicCalendar(today=chinaDay(new Date())){
   const compact={us_fed_rate:'议息',cn_pmi:'中PMI',us_cpi:'美CPI',cn_cpi:'中CPI',cn_ppi:'中PPI',
    cn_retail:'社零',us_gdp:'美GDP',us_jobs:'非农',us_pce:'美PCE'};
   let selected=null;
-  monthTitle.textContent=`${first.getUTCFullYear()} 年 ${first.getUTCMonth()+1} 月`;
+  monthTitle.setAttribute('aria-label',first.getUTCFullYear()+' 年 '+(first.getUTCMonth()+1)+' 月');
+  // Keep the previous and next calendar years reachable, including without the glass popup.
+  const startYear=first.getUTCFullYear()-1;
+  monthPick.replaceChildren(...Array.from({length:36},(_,i)=>{
+   const y=startYear+Math.floor(i/12),m=i%12+1;
+   return h('option',{value:y+'-'+String(m).padStart(2,'0')},y+' 年 '+m+' 月');
+  }));
+  monthPick.value=month;
   for(let i=0;i<start+count;i+=7){
    const cells=Array.from({length:7},(_,offset)=>{
     const number=i+offset-start+1;
@@ -2226,8 +2235,8 @@ function economicCalendar(today=chinaDay(new Date())){
   const content=buttons.length?(selected?economicDetail(packet,selected):summary()):h('p',{class:'economic-prompt'},emptyMessage);
   detail.replaceChildren(...(content?[content]:[]));
  }
- function changeMonth(offset){
-  economicView.month=offset?economicDate(economicView.month||currentMonth,offset).toISOString().slice(0,7):null;
+ function changeMonth(offset,target=null){
+  economicView.month=offset?economicDate(economicView.month||currentMonth,offset).toISOString().slice(0,7):target;
   economicView.selected=null;
   drawMonth();
   if(!packet||packet.month&&packet.month!==(economicView.month||currentMonth))requestCalendar();
@@ -3046,6 +3055,7 @@ function publicationNotice(){
 }
 function renderAfterRefresh(){
  if(heldControl?.target.isConnected&&heldControl.page===state.page){heldControl.pending=true;return;}
+ if(window.GuanlanGlass?.hold?.(document.getElementById('app'),renderAfterRefresh))return;
  if(window.GuanlanGesture?.hold(document.getElementById('app'),renderAfterRefresh))return;
  const focus=document.activeElement;
  if(composingSearch&&focus?.id===composingSearch)return;
@@ -3097,7 +3107,7 @@ function renderAfterRefresh(){
  }
  if(search&&!(search.id==='market-search'&&focus===document.activeElement))restoreSearch(search.id,search.start,search.end);
  if(calendarFocus){
-  const match=Array.from(document.querySelectorAll('.economic-event,.economic-nav button')).find(el=>
+  const match=Array.from(document.querySelectorAll('.economic-event,.economic-nav button,#economic-pick')).find(el=>
    (el.getAttribute('aria-label')||el.textContent)===calendarFocus);
   match?.focus({preventScroll:true});
  }

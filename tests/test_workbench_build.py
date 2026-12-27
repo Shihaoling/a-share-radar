@@ -26,6 +26,17 @@ class CompactTests(unittest.TestCase):
             self.assertIn('rel="preload" as="script" href="' + path + '"',
                           (WEB / page / "index.html").read_text())
 
+    def test_clear_glass_assets_are_versioned_and_optional(self):
+        glass = (WEB / "liquid-glass.js").read_text()
+        for name in ("glass-controls.css", "glass-controls.js"):
+            stamp = hashlib.sha256((WEB / name).read_bytes()).hexdigest()[:16]
+            self.assertIn("/" + name + "?v=" + stamp, glass)
+            self.assertNotIn(name, (WEB / "index.html").read_text())
+        for filename in ("index.html", "research-assistant.js"):
+            stamp = hashlib.sha256((WEB / "liquid-glass.js").read_bytes()).hexdigest()[:16]
+            self.assertIn("/liquid-glass.js?v=" + stamp, (WEB / filename).read_text())
+        self.assertNotIn("backdrop-filter", (WEB / "glass-controls.css").read_text())
+
     def test_cycle_reader_is_lazy_and_versioned(self):
         body=(WEB/"cycle-entry.js").read_text()
         for name in ("cycle-charts.js","cycle-charts.css"):

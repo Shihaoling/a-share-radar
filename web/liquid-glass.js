@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  if (window.GuanlanGlass) return;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const NS = 'http://www.w3.org/2000/svg';
   const controls = new WeakMap();
@@ -24,7 +25,8 @@
     const image = context.createImageData(width, height);
     const cx = width/2, cy = height/2;
     const radius = Math.min(13,cx,cy);
-    const rim = Math.min(17,cx*.8,cy*.8);
+    // Keep the type on the optical axis at its original pixels.
+    const rim = Math.min(10,cx*.39,cy*.43);
     for (let y=0,offset=0; y<height; y++) {
       for (let x=0; x<width; x++,offset+=4) {
         const dx=x+.5-cx, dy=y+.5-cy;
@@ -128,7 +130,7 @@
       sample.style.width = `${nav.clientWidth}px`;
       sample.style.height = `${nav.clientHeight}px`;
       const width=Math.round(next.width), height=Math.round(next.height);
-      if (context&&(canvas.width!==width||canvas.height!==height||!rim.hasAttribute('href'))) {
+      if (!reducedMotion.matches&&context&&(canvas.width!==width||canvas.height!==height||!rim.hasAttribute('href'))) {
         rim.setAttribute('href',rimImage(canvas,context,width,height));
       }
       copies.forEach((copy, order) => {
@@ -158,7 +160,7 @@
           nav.classList.remove('glass-nav-moving');
           return;
         }
-        const progress = time*(.6+time*(1.8-1.4*time));
+        const progress = time*time*(3-2*time);
         const wave = Math.sin(time*Math.PI);
         const stretch = wave*Math.min(13,distance*.11);
         const horizontal = Math.abs(dx)>Math.abs(dy);
@@ -167,7 +169,7 @@
           y:start.y+dy*progress-(horizontal?0:stretch/2),
           width:start.width+(next.width-start.width)*progress+(horizontal?stretch:0),
           height:start.height+(next.height-start.height)*progress+(horizontal?0:stretch),
-        },wave*22);
+        },wave*18);
         animation=requestAnimationFrame(frame);
       }
       animation=requestAnimationFrame(frame);
@@ -197,4 +199,11 @@
     },
   };
 
+  // Optional enhancement. Keep native dates/selects when the controls cannot load.
+  const skin = document.createElement('link');
+  skin.rel='stylesheet';
+  skin.href='/glass-controls.css?v=6dd531c8fec8085f';
+  skin.fetchPriority='low';
+  skin.onload=()=>import('/glass-controls.js?v=08215c67ce2eb5e3').catch(()=>{});
+  document.head.append(skin);
 })();

@@ -1,0 +1,305 @@
+/* Clear glass. Only the edge lighting changes with the local clock.
+   Graphs, text and scrolling tables stay on their original rendering layer. */
+:root[data-market-theme],:root[data-glass-study] {
+  --gl-line:#769cb950;
+  --gl-bright:#fff;
+  --gl-edge:#90bbcb9e;
+  --gl-shade:#20547b1c;
+  --gl-track:#b7d3e744;
+  --gl-track-light:#ffffff9c;
+  --gl-catch:#ffffffef;
+  --gl-refracted:#46bde63d;
+  --gl-color:#135573;
+  --gl-chip:#ebf8ffe6;
+  --gl-selected:#d0edffda;
+  --gl-halo:#f7fdfff5;
+  --gl-pop:#f3f9fe;
+  --gl-caret:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%2336536a' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' d='m2 2 4 4 4-4'/%3E%3C/svg%3E");
+  --gl-inset:inset 0 1px 0 var(--gl-bright),inset 0 -1px 0 var(--gl-edge),inset 0 0 0 1px var(--gl-line);
+  --gl-lift:var(--gl-inset),0 3px 5px -2px var(--gl-shade);
+  --gl-beam:radial-gradient(ellipse 84% 101% at var(--glass-light-x,25%) -43%,var(--gl-catch),transparent 77%);
+  --gl-caustic:radial-gradient(ellipse 76% 62% at 88% 117%,var(--gl-refracted),transparent 95%);
+  --gl-polish:linear-gradient(153deg,var(--gl-track-light),transparent 29% 76%,var(--gl-refracted));
+  --gl-glint:radial-gradient(ellipse 52% 6px at var(--glass-light-x,28%) 0,var(--gl-bright),transparent 95%);
+  --gl-active:var(--gl-glint),var(--gl-beam),var(--gl-caustic),var(--gl-polish),var(--gl-selected);
+  --gl-clear:var(--gl-beam),var(--gl-caustic),var(--gl-chip);
+}
+:root:is([data-market-theme=night],[data-market-theme=dusk]) {
+  --gl-line:#85ccfa42;
+  --gl-bright:#c6e9ff7a;
+  --gl-edge:#79cdec4f;
+  --gl-shade:#030d238c;
+  --gl-track:#0b1b3266;
+  --gl-track-light:#93ccff30;
+  --gl-catch:#c4edff64;
+  --gl-refracted:#64def845;
+  --gl-color:#f1faff;
+  --gl-chip:#253e5a96;
+  --gl-selected:#23608ed1;
+  --gl-halo:#d8f5ff70;
+  --gl-pop:#12273e;
+  --gl-caret:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%23c4def8' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' d='m2 2 4 4 4-4'/%3E%3C/svg%3E");
+}
+:root:is([data-market-theme=dusk],[data-market-theme=dawn]) {
+  --gl-catch:color-mix(in srgb,#ffdfb5bb var(--market-warm-weight),#b2e7ff9b);
+  --gl-refracted:color-mix(in srgb,#edb69150 var(--market-warm-weight),#4fc5f144);
+}
+@media (forced-colors:none) {
+  /* A fine clear rim anchors the cards. Keep the middle quiet, even in twilight. */
+  :root[data-market-theme] :is(#app .panel,.asset-chart-view,.card,.research,.members,.profile,
+    .reader-summary,.reader-document,.trend-detail,.metric-dialog,.val-chart,.cycle-dialog,
+    .fund-detail,.vd-card,.economic-detail,.news-ai-summary,.research-metric,section.coverage,.cy-picker) {
+    background:
+      radial-gradient(ellipse min(640px,78%) 112px at var(--glass-light-x,25%) -38px,
+        color-mix(in srgb,var(--glass-light-color) 83%,transparent),transparent 93%) top / 100% 72px no-repeat,
+      radial-gradient(ellipse 103% 107% at 107% 108%,color-mix(in srgb,var(--glass-accent) 77%,var(--gl-refracted)),
+        transparent 96%) right bottom / min(78%,420px) min(100%,300px) no-repeat,
+      var(--workspace-base,var(--glass-tint));
+    border-color:var(--glass-frame);
+    box-shadow:inset 1px 1px 0 var(--glass-rim),inset -1px -1px 0 var(--gl-line),
+      0 8px 18px -14px var(--glass-shadow);
+  }
+  :root[data-market-theme] :is(#app,body) :is(.metric-dialog,.cycle-dialog,.fund-detail,.cy-picker)[open] {
+    background-color:var(--cy-paper,var(--market-surface));
+    box-shadow:var(--gl-inset),0 28px 86px #021a3647;
+  }
+  /* One curved highlight traverses the lens. Its centre does not displace text. */
+  :root[data-market-theme] :is(#app,#research-assistant) .glass-nav-lens::after {
+    background:linear-gradient(148deg,#edffff2c 0%,transparent 32% 80%,#78e1ff32),
+      radial-gradient(ellipse 82% 42% at 72% 121%,#7be9ff91,transparent);
+    box-shadow:inset 0 1px 0 var(--glass-lens-shine),inset 1px 0 2px #c7edff87,
+      inset -1px -2px 2px #6cbcf189;
+  }
+  :root[data-market-theme] :is(#app,#research-assistant) .glass-nav-lens::before {
+    content:"";position:absolute;top:1px;left:12%;right:12%;height:1px;
+    background:linear-gradient(90deg,transparent,var(--gl-halo) var(--glass-light-x,50%),transparent);
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(.segmented,.order-tabs,.cy-periods,.fundamental-periods,.bench-period,
+    .val-chart-periods,.compass-switch,.flow-periods,.report-windows,.ix-switch,.ac-controls,.phase-switch,.gl-periods,.switcher,.favorite-filters,.policy-topics,[id=vd-tabs]) {
+    border-radius:13px;
+    border-color:var(--gl-line);
+    background:linear-gradient(168deg,var(--gl-track),transparent 110%),var(--gl-track);
+    box-shadow:inset 0 1px 0 var(--gl-line),inset 0 0 0 1px var(--gl-line),0 1px 0 var(--gl-track-light);
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(.segmented,.order-tabs,.cy-periods,.fundamental-periods,.bench-period,
+    .val-chart-periods,.compass-switch,.flow-periods,.report-windows,.ix-switch,.ac-controls,.phase-switch,.gl-periods,.switcher,.favorite-filters,.policy-topics,[id=vd-tabs])>button {
+    border-radius:9px;
+    color:var(--market-muted);
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(.segmented,.order-tabs,.cy-periods,.fundamental-periods,.bench-period,
+    .val-chart-periods,.compass-switch,.flow-periods,.report-windows,.ix-switch,.ac-controls,.phase-switch,.gl-periods,.switcher,.favorite-filters,.policy-topics,[id=vd-tabs])
+    >button:is(.active,.selected,[aria-pressed=true],[aria-selected=true],[aria-current=true]),
+  :root #app :is(.economic-event,.library-days button,.library-buttons button,.fundamental-groups button,
+    .holdings-groups button,.fundamental-date-tools button,.flow-cards>button)[aria-pressed=true] {
+    background:var(--gl-active);
+    border-color:transparent;color:var(--gl-color);box-shadow:var(--gl-lift);
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(.cy-periods,.fundamental-periods,.bench-period,.val-chart-periods,.flow-periods,.report-windows,
+    .segmented,.order-tabs,.compass-switch,.ac-controls,.ix-switch,.phase-switch,.gl-periods,.switcher,.favorite-filters,.policy-topics,[id=vd-tabs])>button:disabled {
+    color:var(--market-muted);opacity:.52;box-shadow:none;cursor:default;
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(.gl-periods,.switcher,.favorite-filters,.policy-topics,[id=vd-tabs],.order-tabs,.segmented,.cy-periods,.fundamental-periods,.bench-period,
+    .val-chart-periods,.compass-switch,.flow-periods,.report-windows,.ix-switch,.ac-controls,.phase-switch)>button:focus-visible,
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(input[type=date],select:not([multiple]),.economic-event,.economic-nav button,.library-days button):focus-visible {
+    outline:2px solid var(--market-price);outline-offset:1px;
+  }
+  /* No change to field widths, table flow, or native keyboard entry. */
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(input[type=date],select:not([multiple]):not([size]),.economic-nav button,
+    .fundamental-date-tools button:not(.fundamental-gaps,[id=fundamental-ask]),.cy-op,.cy-arrows button,.month-nav button,.reader-zoom button,.cy-instrument,.cycle-launch,.benchmark-toggle,
+    .bench-launch,.cy-switch,.cy-swap,.outline-button,.ac-arrow,.library-days button,.cy-common) {
+    color:var(--market-ink);border-radius:10px;
+    border-color:var(--gl-line);
+    background-color:var(--gl-chip);
+    background-image:var(--gl-beam),var(--gl-caustic);
+    box-shadow:var(--gl-inset);
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(input[type=date],select:not([multiple]):not([size])) {
+    cursor:pointer;font-variant-numeric:tabular-nums;
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) select:not([multiple]) option {color:var(--market-ink);background:var(--market-surface)}
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(select,input)[data-gl-open]:not(:disabled) {
+    color:var(--gl-color);background:var(--gl-active);border-color:var(--market-price);box-shadow:var(--gl-lift);
+  }
+  /* The progress calendar uses background colour to encode coverage. */
+  :root .calendar #days button[aria-pressed=true] {
+    background-image:var(--gl-glint),var(--gl-caustic);
+    box-shadow:var(--gl-inset),0 0 0 2px var(--market-price);
+  }
+  :root #app :is(.market-search,.search,.library-search):not(:focus-within),
+  :root[data-market-theme] :is(#app,body) :is(.fund-controls,.vd-controls) input:not(:focus),
+  :root #research-assistant :is(.assistant-control,.assistant-effort):not(:focus-visible) {
+    border-color:var(--gl-line);
+    background-image:var(--gl-beam),var(--gl-caustic);
+    box-shadow:inset 0 1px 0 var(--gl-track-light),inset 0 -1px 1px var(--gl-line);
+  }
+  :root #app .market-search:focus-within {
+    box-shadow:var(--gl-inset),0 0 0 3px color-mix(in srgb,var(--market-price) 19%,transparent);
+  }
+  :root[data-market-theme] #app label.search input[type=search] {background:transparent;box-shadow:none}
+  :root #app .search:focus-within {outline:2px solid var(--market-price);outline-offset:2px}
+  :root[data-market-theme] :is(#app,body) :is(.vd-root,.fund-controls,.month-nav,.trend-filter,
+    .val-chart-inputs,.report-windows,.quick-news-toolbar,.holdings-heading,.ow-head,
+    .economic-month,.bond-year-select,.cy-dates,.cy-pane,[for=flow-date]) select:not([multiple]):not([size]),
+  :root[data-market-theme] #app #flow-date {
+    box-sizing:border-box;min-height:33px;max-width:100%;padding-inline:9px 24px;appearance:none;
+    background-image:var(--gl-caret),var(--gl-beam),var(--gl-caustic);
+    background-position:right 8px center,center,center;
+    background-size:12px 8px,100% 100%,100% 100%;background-repeat:no-repeat;text-overflow:ellipsis;
+  }
+  :root #app #economic-pick {font:inherit;min-height:34px;padding-block:2px}
+  :root[data-market-theme] :is(#app,body) select[data-gl-open] {
+    background-color:var(--gl-selected);color:var(--gl-color);box-shadow:var(--gl-lift)
+  }
+  :root #app .economic-grid .is-today {
+    background:var(--gl-clear);
+    box-shadow:inset 0 0 0 1.5px var(--workspace-accent),var(--gl-inset);
+  }
+  :root #app .economic-grid .is-today .economic-day time {
+    color:var(--gl-color);background:var(--gl-active);border-radius:9px;box-shadow:var(--gl-inset);
+  }
+  :root #app .economic-event[aria-pressed=true] :is(.economic-name,.economic-compact,time) {color:inherit}
+  :root #app .economic-event:not([aria-pressed=true]):hover {box-shadow:var(--gl-inset)}
+  :root :is(#app,body) :is(.library-days button,.cy-switch,.cy-common,.fundamental-date-tools button)[aria-pressed=true] {background:var(--gl-active);color:var(--gl-color);box-shadow:var(--gl-lift)}
+  :root #app .fundamental-metric[aria-pressed=true] {
+    background:var(--gl-beam),var(--gl-caustic),var(--gl-chip);
+    box-shadow:inset 0 -2px 0 var(--market-price),var(--gl-inset);
+  }
+  :root #app :is(.outline-button,.cycle-launch,.benchmark-toggle) {color:var(--market-link)}
+  @media (hover:hover) {
+    :root:where([data-market-theme],[data-glass-study]) :is(#app,body) :is(.outline-button,.cycle-launch,.benchmark-toggle,.economic-nav button,.month-nav button,.ac-arrow,
+      .fundamental-date-tools button:not(.fundamental-gaps,[id=fundamental-ask]),input[type=date],select):not(:disabled):hover {
+      border-color:color-mix(in srgb,var(--market-price) 64%,var(--gl-line));
+    }
+  }
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  [data-gl-moving] {position:relative;isolation:isolate}
+  [data-gl-moving]::before {
+    content:"";pointer-events:none;position:absolute;left:var(--gl-x);top:var(--gl-y);z-index:-1;
+    width:var(--gl-w);height:var(--gl-h);border-radius:9px;box-shadow:var(--gl-lift);
+    background:var(--gl-active);animation:gl-travel .32s var(--gl-delay,0ms) both;
+  }
+  :root:where([data-market-theme],[data-glass-study]) :is(#app,body) [data-gl-moving]>button:is(.active,.selected,[aria-pressed=true],[aria-selected=true],[aria-current=true]) {
+    background:transparent;box-shadow:none;transition:none;
+  }
+  @keyframes gl-travel {
+    0% {transform:translate(var(--gl-dx),var(--gl-dy)) scaleX(var(--gl-r0));animation-timing-function:cubic-bezier(.4,0,.65,.5)}
+    44% {transform:translate(calc(var(--gl-dx)*.46),calc(var(--gl-dy)*.46)) scale(var(--gl-stretch),.94);animation-timing-function:cubic-bezier(.16,.64,.26,1)}
+    79% {transform:translate(calc(var(--gl-dx)*-.018),calc(var(--gl-dy)*-.018)) scale(.977,1.024);animation-timing-function:ease-out}
+    100% {transform:none}
+  }
+}
+/* This panel lives in the top layer, including above a native modal dialog. */
+#gl-date-panel {
+  --size:clamp(31px,4.4vh,39px);
+  --cap:var(--gl-space,calc(100dvh - 20px));
+  position:fixed;inset:auto;box-sizing:border-box;margin:0;padding:13px;
+  width:min(342px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:var(--cap);
+  overflow:auto;overscroll-behavior:contain;isolation:isolate;
+  color:var(--market-ink);font:500 14px/1.4 ui-sans-serif,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;letter-spacing:normal;text-align:left;
+  border-radius:24px;border:1px solid var(--glass-frame);
+  background:
+    radial-gradient(ellipse 95% 40% at var(--glass-light-x,20%) -12%,var(--gl-catch),transparent 90%),
+    radial-gradient(ellipse 90% 70% at 103% 114%,var(--gl-refracted),transparent 70%),
+    linear-gradient(138deg,var(--gl-track-light),transparent 37% 80%,var(--gl-track-light)),
+    var(--gl-pop);
+  box-shadow:var(--gl-inset),0 5px 12px -7px #06183150,0 20px 49px -12px #071e424d;
+  scrollbar-width:thin;
+}
+#gl-date-panel::backdrop {background:none;pointer-events:none}
+#gl-date-panel::before {
+  content:"";position:absolute;top:1px;height:1px;inset-inline:9%;
+  background:linear-gradient(90deg,transparent,var(--gl-bright) 30%,transparent 64%);
+  pointer-events:none;
+}
+#gl-date-panel * {box-sizing:border-box}
+#gl-date-panel button {
+  appearance:none;position:relative;display:inline-flex;align-items:center;justify-content:center;
+  margin:0;padding:0;max-width:none;min-width:0;min-height:0;
+  font:inherit;color:inherit;border:0;background:none;box-shadow:none;text-shadow:none;
+  border-radius:10px;cursor:pointer;letter-spacing:normal;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+#gl-date-panel button:disabled {cursor:default;color:var(--market-muted);opacity:.45}
+#gl-date-panel button:focus-visible {outline:2px solid var(--market-price);outline-offset:-2px;z-index:1}
+#gl-date-panel :is(.gl-turn,.gl-turn-title,.gl-kicker,.gl-foot) {display:flex;align-items:center;justify-content:space-between}
+#gl-date-panel .gl-kicker {padding:0 1px 6px 6px;color:var(--market-muted);font-size:12px}
+#gl-date-panel .gl-name {display:flex;align-items:center;gap:7px}
+#gl-date-panel .gl-name::before {
+  content:"";width:13px;height:12px;border-radius:4px;border:1.4px solid currentColor;
+  background:linear-gradient(currentColor,currentColor) center 29%/100% 1px no-repeat;
+}
+#gl-date-panel .gl-icon {height:33px;width:33px;border-radius:50%;background:var(--gl-clear);box-shadow:var(--gl-inset)}
+#gl-date-panel .gl-close {width:30px;height:30px;box-shadow:none;background:none}
+#gl-date-panel .gl-icon span {display:block;height:8px;width:8px;border:solid currentColor;border-width:1.7px 1.7px 0 0}
+#gl-date-panel .gl-prev span {transform:translateX(1px) rotate(-135deg)}
+#gl-date-panel .gl-next span {transform:translateX(-1px) rotate(45deg)}
+#gl-date-panel .gl-close span {width:13px;height:1.5px;background:currentColor;transform:rotate(45deg);border:0}
+#gl-date-panel .gl-close span::after {content:"";display:block;width:100%;height:100%;transform:rotate(90deg);background:currentColor}
+#gl-date-panel .gl-turn {margin:0 4px 9px}
+#gl-date-panel .gl-turn-title button {padding:4px 8px;font-size:17px;font-weight:680;min-height:36px}
+#gl-date-panel .gl-turn-title button::after {
+  content:"";width:5px;height:5px;margin-inline-start:7px;border:solid var(--market-muted);border-width:0 1.5px 1.5px 0;
+  transform:translateY(-1px) rotate(45deg);
+}
+#gl-date-panel .gl-page {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:stretch;row-gap:3px}
+#gl-date-panel .gl-weekday {text-align:center;font-size:12px;color:var(--market-muted);line-height:26px}
+#gl-date-panel .gl-days .gl-cell,#gl-date-panel .gl-blank {height:var(--size)}
+#gl-date-panel .gl-blank {display:grid;place-items:center;opacity:.36;color:var(--market-muted);font-size:12px}
+#gl-date-panel .gl-between {
+  background:color-mix(in srgb,var(--market-price) 13%,transparent);
+  border-radius:0;
+}
+#gl-date-panel .gl-between:nth-child(7n + 1) {border-radius:11px 0 0 11px}
+#gl-date-panel .gl-between:nth-child(7n) {border-radius:0 11px 11px 0}
+#gl-date-panel .gl-cell.gl-other {color:var(--gl-color);background:var(--gl-clear);box-shadow:var(--gl-inset);border-radius:11px}
+#gl-date-panel button:is([aria-pressed=true],[aria-selected=true]) {
+  border-radius:11px;
+  color:var(--gl-color);font-weight:700;background:var(--gl-active);box-shadow:var(--gl-lift),inset 0 0 0 1.4px var(--market-price);
+}
+#gl-date-panel .gl-cell[aria-current=date]::after {
+  content:"";position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;background:currentColor;
+}
+#gl-date-panel .gl-page:is(.gl-months,.gl-years),#gl-date-panel .gl-options.gl-years {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+}
+#gl-date-panel .gl-page:is(.gl-months,.gl-years) {min-height:calc(var(--size)*6 + 41px);align-content:center}
+#gl-date-panel.gl-month-picker .gl-page {min-height:calc(var(--size)*5 + 25px)}
+#gl-date-panel :is(.gl-years,.gl-months) button {min-height:calc(var(--size)*1.2);font-size:15px}
+#gl-date-panel .gl-months,#gl-date-panel .gl-years {padding-inline:3px}
+#gl-date-panel .gl-foot {
+  font-size:12px;color:var(--market-muted);padding:10px 4px 0 5px;margin-top:9px;
+  border-top:1px solid var(--gl-line);
+}
+#gl-date-panel .gl-jump {background:var(--gl-clear);box-shadow:var(--gl-inset);padding:8px 12px;color:var(--market-link);font-weight:620}
+#gl-date-panel.gl-menu {width:min(274px,calc(100vw - 20px));padding:10px;border-radius:19px}
+#gl-date-panel .gl-options {max-height:min(calc(var(--cap) - 62px),320px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}
+#gl-date-panel .gl-options:not(.gl-years) button {display:flex;width:100%;padding:10px 14px;justify-content:space-between}
+#gl-date-panel .gl-options:not(.gl-years) button[aria-selected=true]::after {
+  content:"";width:10px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-2px) rotate(-45deg);
+}
+@media (hover:hover) {
+  #gl-date-panel button:not(:disabled,[aria-pressed=true],[aria-selected=true]):hover {
+    background:var(--gl-clear);box-shadow:var(--gl-inset);color:var(--gl-color)
+  }
+}
+@media (max-height:460px) {
+  #gl-date-panel {--size:30px;padding:8px 12px}
+  #gl-date-panel .gl-turn {margin-bottom:3px}
+  #gl-date-panel .gl-foot {margin-top:5px;padding-top:6px}
+  #gl-date-panel .gl-weekday {line-height:19px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #gl-date-panel:popover-open {animation:gl-open .2s cubic-bezier(.19,.75,.26,1)}
+  @keyframes gl-open {from {opacity:.1;transform:translateY(3px) scale(.965)}to {opacity:1;transform:none}}
+}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+  :root[data-market-theme] {
+    --gl-beam:none;--gl-caustic:none;--gl-glint:none;--gl-polish:none;
+    --gl-track:var(--market-raised);--gl-pop:var(--market-surface);
+    --gl-chip:var(--market-raised);--gl-selected:var(--market-hover);--gl-color:var(--market-ink);
+  }
+  :root[data-market-theme] :is(#app .panel,.asset-chart-view,.card,.research,.members,.profile,.reader-summary,.metric-dialog,.cycle-dialog),
+  #gl-date-panel {background:var(--market-surface)}
+}
