@@ -50,7 +50,7 @@ PACED_BURST = 6
 _batch_claim=local()
 _log=logging.getLogger(__name__)
 ARCHIVE = frozenset({"training_single","training_labels","archive_news_digest","archive_news_analysis","archive_news_batch"})
-DAILY = frozenset({"news_digest","announcement_digest","market_reading","market_weekend_brief","economic_release"})
+DAILY = frozenset({"news_digest","announcement_digest","market_reading","market_weekend_brief","economic_release","trend_brief"})
 DEFERRED = "model_budget_deferred"
 
 
@@ -400,7 +400,7 @@ def pending_budget(db,plan,now,*,batches=None):
             if scope in BULK:
                 batches[scope]="running" if ok is None else batches.get(scope,"settling")
     holds={"market_weekend_brief":18,"market_reading":13,"announcement_analysis":9,
-           "news_digest":10,"research_report_summary":7,"news_analysis":7,"news_batch":9,"training_labels":10}
+           "news_digest":10,"trend_brief":10,"research_report_summary":7,"news_analysis":7,"news_batch":9,"training_labels":10}
     return sum(ok is None for _,ok in pending),sum(holds.get(scope,2 if tier(scope)=="chat" else 7)
                                                   for scope,_ in pending)
 

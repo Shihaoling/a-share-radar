@@ -339,6 +339,43 @@ def blank():
                 events=[], traffic=None)
 
 
+def trend_delivery(root, now):
+    """Distinguish completion of the timer from a newly published reading."""
+    from pipeline.trend import completed_session
+
+    def receipt(name):
+        try:
+            path = root / name
+            if path.stat().st_size > 100_000:
+                return {}
+            data = json.loads(path.read_bytes())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def valid_day(value):
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+        except (TypeError, ValueError):
+            return None
+
+    expected = completed_session(now)
+    if not expected:
+        return None
+    day = expected.isoformat()
+    posted = receipt("quote-output/trend-brief.json")
+    published = valid_day(posted.get("trade_date")) if posted.get("status") == "ready" else None
+    if published and published > day:
+        return None
+    retry = receipt("news/trend-brief-attempt.json")
+    reason = retry.get("reason") if retry.get("trade_date") == day else None
+    if published == day:
+        reason = "ready"
+    elif reason not in ("quota", "cooldown", "validation", "retry"):
+        reason = "waiting"
+    return dict(expected=day, published=published, reason=reason)
+
+
 def collect():
     tasks = configurations()
     missing = []
@@ -359,6 +396,10 @@ def collect():
         if event.pop("recent"):
             latest.setdefault(event["task_id"], event)
     rows = [task_state(unit, meta, props, next_times, latest.get(unit)) for unit, meta in tasks.items()]
+    trend = next((row for row in rows if row["unit"] == "ashare-trend-brief.service"), None)
+    if trend:
+        trend["delivery"] = read("trend_delivery", lambda: trend_delivery(
+            Path("/var/lib/ashare-radar-preview"), datetime.now(BEIJING)), None)
     profile = Path(__file__).with_name("relay-active.json")
     relay = next(row for row in rows if row["unit"] == "ashare-preview-relay.service")
     relay["schedule"] = read("quote_schedule", lambda: quote_schedule(profile), None)

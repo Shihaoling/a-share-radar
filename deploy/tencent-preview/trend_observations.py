@@ -89,8 +89,16 @@ def snapshot(state, public, now):
 
 
 def publish_overview_trends(directory, packet):
-    # The overview only renders the index rows. The trend room uses the complete publication.
+    # Include just the first tab and its linked leaders. Keep identifiers,
+    # observation dates and ranking inputs exactly as in the full publication.
     compact = {key: packet[key] for key in ("schema_version", "source", "method", "generated_at", "expected_date", "market")}
+    boards = [row for row in packet.get("boards", []) if row.get("group") == "sw"]
+    leaders = {leader["id"] for board in boards for leader in board.get("leaders", [])}
+    stocks = packet.get("stocks", {})
+    if boards and leaders.issubset(stocks):
+        available = {row.get("group") for row in packet["boards"]}
+        compact.update(subset="sw", boards=boards, stocks={key: stocks[key] for key in sorted(leaders)},
+                       groups=[key for key in ("sw", "exchange", "ths") if key in available])
     path = directory / "overview-trends.json"
     if read(path) != compact:
         publish(path, compact)

@@ -1157,6 +1157,8 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
 #overview-map nav {grid-template-columns:repeat(2,minmax(0,1fr))}
 #overview-map nav button {justify-content:start;gap:9px;padding:13px 11px}
 #overview-map nav svg {color:var(--workspace-accent);flex:none}
+#overview-map [aria-current="location"] {color:var(--workspace-accent);background:var(--workspace-tint);border-color:var(--workspace-accent);font-weight:650}
+#overview-map [aria-current="location"]::after {content:"";display:block;width:6px;height:6px;flex:none;border-radius:50%;background:currentColor;margin-left:auto;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 12%,transparent)}
 @media(max-width:422px){
  #overview-map nav button {font-size:12px;padding:12px 6px;gap:5px}
  #overview-map {padding:14px}

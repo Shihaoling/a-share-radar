@@ -15,7 +15,7 @@ from playwright.async_api import async_playwright
 SELECTORS = {
     "overview":".market-overview", "sectors":".sector-layout", "trend":".trend-room",
     "news":".news-workspace", "reports":".reports-page", "settings":".settings-grid",
-    "funds":"#funds-summary",
+    "funds":"#funds-summary", "indices":".ix-groups", "stocks":".stock-directory tbody tr",
 }
 
 
@@ -58,6 +58,23 @@ async def exercise(browser, url, width, directory):
             await page.screenshot(path=directory/f"{name}-{width}.png")
 
     await verify("overview")
+    # A real revalidation between press and click used to replace the
+    # breadcrumb in WebKit and Chromium, causing the click to disappear.
+    await page.locator("html[data-tide]").wait_for(state="attached")
+    target=await page.locator("#overview-jump").bounding_box()
+    await page.mouse.move(target["x"]+target["width"]/2,target["y"]+target["height"]/2)
+    await page.mouse.down()
+    await page.evaluate("window.dispatchEvent(new Event('guanlan:fundamentals-ready'))")
+    await page.wait_for_timeout(100)
+    await page.mouse.up()
+    outline=page.locator("#overview-map[open]")
+    await outline.wait_for()
+    assert await outline.locator('[aria-current="location"]').count()==1
+    await outline.locator('[data-jump="indices"]').focus()
+    await page.keyboard.press("ArrowRight")
+    assert await page.evaluate("!!document.activeElement.dataset.jump && document.activeElement.dataset.jump!=='indices'")
+    await page.keyboard.press("Escape")
+    await outline.wait_for(state="detached")
     picker=page.locator("#nav-picker-trigger")
     if width<=760:
         await picker.wait_for()
@@ -65,7 +82,8 @@ async def exercise(browser, url, width, directory):
         await page.wait_for_timeout(100)
         await picker.click()
         box=page.get_by_role("dialog",name="全部栏目")
-        assert await box.locator("[data-pick-page]").count()==7
+        items=await box.locator("[data-pick-page]").evaluate_all("els=>els.map(e=>e.dataset.pickPage)")
+        assert sorted(items)==sorted(SELECTORS), items
         assert await box.get_by_role("link",name="估值筛选").get_attribute("href")=="/valuations/"
         assert await box.locator('[aria-current="page"]').get_attribute("data-pick-page")=="overview"
         if directory:
@@ -106,7 +124,7 @@ async def exercise(browser, url, width, directory):
     await page.locator(".policy-panel").first.wait_for()
     await page.locator("#section-news-announcements").click()
     await page.locator("#announcement-search").wait_for()
-    for name in ("sectors","trend","reports","funds","settings","overview"):
+    for name in ("sectors","trend","reports","stocks","indices","funds","settings","overview"):
         if width<=760 and name in ("trend","settings","overview"):
             await picker.click()
             await page.locator('[data-pick-page="'+name+'"]').click()

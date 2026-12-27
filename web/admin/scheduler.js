@@ -154,6 +154,13 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
       const title = make('span', task.label || task.id); title.title = task.unit || task.id;
       if (typeof task.schedule === 'string' && task.schedule) title.append(make('small', task.schedule));
       const result = stateLabel(task.status);
+      if (task.delivery) {
+        const {published, expected, reason} = task.delivery;
+        const labels = {quota:'等待模型额度',cooldown:'等待冷却',validation:'核验后重试',retry:'等待重试',waiting:'待发布'};
+        if (reason !== 'ready' && task.status === 'success') result.textContent = '已检查';
+        if (reason !== 'ready') result.append(make('small', expected+' · '+(labels[reason]||'待发布')));
+        result.append(make('small',published?'已发布至 '+published:'尚无已发布简报'));
+      }
       if (['failed','skipped'].includes(task.status) && task.last_result) {
         result.append(make('small', reasons[task.last_result] || task.last_result));
       }

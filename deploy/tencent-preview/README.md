@@ -29,7 +29,7 @@
 | ETF 报价 | `ashare-etf-liquidity.timer` | 交易时段每分钟第 16、49 秒合查沪深。若单边缺失或显著低于近期覆盖，短时切回分市场轮询，保持每轮至多一次请求 |
 | 套餐采样 | ashare-model-plan.timer | 常态每 30 秒唤醒。若近五分钟没有模型请求且缓存不足 85 秒则跳过，当期有效读数最多沿用 150 秒 |
 | 日线、成分及观察数据 | `ashare-preview-daily.timer`、`ashare-preview-reference.timer`、`ashare-preview-model.timer` | 盘后分批采集收盘数据，交易日 07:41 和 08:41 补上一交易日缺项。盘中每五分钟保留对应分钟的真实观测与新闻因子 |
-| 趋势观察与简报 | `ashare-trend-observations.timer`、`ashare-trend-brief.timer` | 每五分钟从日线缓存发布一次趋势快照。MiniMax 晚间生成 10 日简报，次日早上补生成失败的结果。已有当日简报时跳过调用 |
+| 趋势观察与简报 | `ashare-trend-observations.timer`、`ashare-trend-brief.timer` | 每五分钟从日线缓存生成完整趋势和申万首屏。10 日简报按北京时间周一至周五 07–08、20–23 时的第 12 和 42 分钟 17 秒检查，周末 10:12:17、15:12:17 补缺。相同交易日已有通过校验的简报时跳过调用 |
 | 盘后研究数据 | `ashare-cloud-research.timer` | 工作日 17:26、19:38、21:22，程序再次检查是否为交易日 |
 | 上市公司公告 | `ashare-company-announcements.timer` | 盘中每分钟第 28 秒查最新一页，盘外每十分钟错开采集并按需分页核对 |
 | 研报目录与摘要 | `ashare-research-report-collect.timer`、`ashare-research-report-summary.timer` | 盘中第 55 秒收集目录，每日 08:42、12:22、15:27、18:27、21:27 的第 49 秒复查滚动七天。摘要独立排队 |
@@ -252,6 +252,10 @@ done
 ```
 
 检查板块详情时应完整读取并解析响应，确认主图有有效坐标。银行 `801780.SI`、电子 `801080.SI` 和 PCB `885959.TI` 可作交叉样本。代理响应只用内存缓冲，超过缓冲区的部分通过流量控制发送。
+
+## 趋势简报交付检查
+
+控制台的趋势简报行分别显示定时器执行结果和最近交付日。进程正常结束后，若交付日落后于最近完整交易日，先看配额、冷却、内容核验或数据待齐等原因。对照 `quote-output/trends.json` 的 `expected_date`、`quote-output/trend-brief.json` 的 `trade_date` 和 `news/trend-brief-attempt.json` 的 `reason`。只有当期失败回执有效，已通过校验的同日简报优先。定时器改动需执行 `systemctl daemon-reload` 并重启 `ashare-trend-brief.timer`，再核对下一次触发时间。
 
 ## 首页分批加载
 

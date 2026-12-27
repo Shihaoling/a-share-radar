@@ -9,7 +9,7 @@
     sectors:['板块行情','layers'],calendar:['经济日历','clock'],trend:['指数趋势','activity']
   };
   const available=()=>Object.fromEntries(Array.from(document.querySelectorAll(
-    '#overview-indices,#market-glance,.market-overview [data-overview-section]'
+    '#overview-indices,#market-glance,.market-overview > [data-overview-section]'
   )).filter(node=>node.getClientRects().length).map(node=>[
     node.dataset.overviewSection||(node.id==='market-glance'?'glance':'indices'),node
   ]));
@@ -24,6 +24,7 @@
       const [label,ico]=columns[key];
       nav.append(h('button',{type:'button','data-jump':key,onClick:()=>dialog.close(key)},icon(ico,18),label));
     }
+    navigateGrid(nav,blocks);
     dialog.append(h('header',{},h('h2',{id:'jump-heading'},'跳至总览栏目'),
       h('button',{type:'button','aria-label':'关闭',onClick:close},icon('dismiss',18))),nav);
     dialog.addEventListener('click',e=>{if(e.target===dialog)close();});
@@ -35,6 +36,7 @@
       // Use the current node if a publication replaced the previous one.
       const target=available()[dialog.returnValue];
       if(!target){document.getElementById('overview-jump')?.focus({preventScroll:true});return;}
+      if(target.matches('details'))target.open=true;
       target.tabIndex=-1;
       target.focus({preventScroll:true});
       target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
@@ -75,10 +77,12 @@ import('/festivals.js?v=0bcc9d5adafb3bd2').catch(()=>{});
 if(window.customElements&&!customElements.get('index-orders')){
   customElements.define('index-orders',class extends HTMLElement{
     connectedCallback(){
-      if(!this.closest('#overview-trend'))return;
+      const chart=this.closest('#overview-trend');
+      if(!chart)return;
       const show=()=>{if(this.isConnected)window.GuanlanIndexOrders.mount(this);};
       if(window.GuanlanIndexOrders){show();return;}
-      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=731ad6b324bfc2b4')])
+      if(!navigator.connection?.saveData)readIndexOrders(chart.dataset.asset,true);
+      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=47fb05e188524855')])
         .then(show).catch(()=>{this.textContent='资金数据暂不可用';});
     }
     disconnectedCallback(){window.GuanlanIndexOrders?.detach(this);}

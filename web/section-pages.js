@@ -165,12 +165,11 @@ function trendOverview(packet,boards,groupName,snapshot,change,reveal){
 }
 
 function trendRoom(){
- const packet=state.demo?null:state.trends;
+ const {packet,groups,waiting}=openingTrend();
  const title=h('h2',{class:'sr-only'},'趋势观察室');
- if(!packet)return h('div',{},title,empty(state.demo?'演示模式':'等待趋势数据',state.demo?'切回真实数据查看已收盘走势。':'收盘日线处理完成后显示趋势。','activity'));
+ if(!packet)return h('div',{},title,trendWait());
  const totals=Object.keys(trendStates).map(Number).sort((a,b)=>a-b);
  const key=String(trendView.window), dates=packet.expected_date;
- const groups=[['sw','申万一级'],['exchange','交易所板块'],['ths','同花顺']].filter(([id])=>packet.boards.some(row=>row.group===id));
  const group=groups.some(([id])=>id===trendView.group)?trendView.group:groups[0]?.[0];
  const boards=packet.boards.filter(row=>row.group===group);
  const snapshot=comparableTrends(packet,boards,key),current=snapshot.eligible;
@@ -226,9 +225,9 @@ function trendRoom(){
   groups.length?segmented(groups,group,id=>change('group',id)):h('span',{},dates?'截至 '+dates:'交易日历待确认'),h('div',{class:'segmented','aria-label':'观察主周期'},
    trendWindows.map(n=>h('button',{type:'button',class:n===trendView.window?'active':'','aria-pressed':String(n===trendView.window),
     onClick:()=>change('window',n)},`${n} 日`)))),
-  trendOverview(packet,boards,groups.find(row=>row[0]===group)?.[1],snapshot,change,reveal),
+  waiting?trendWait():trendOverview(packet,boards,groups.find(row=>row[0]===group)?.[1],snapshot,change,reveal),
   trendBrief(dates),panel('主要指数',dates?'日线截至 '+dates:null,indices),
-  panel('板块整体与龙头',`${boards.filter(current).length} / ${boards.length} 个板块已有最新 ${key} 日判断`,boardPane),
+  !waiting&&panel('板块整体与龙头',`${boards.filter(current).length} / ${boards.length} 个板块已有最新 ${key} 日判断`,boardPane),
   h('details',{class:'panel secondary-details trend-method','data-reader-key':'trend-method'},h('summary',{},'周期与分档规则'),
    h('div',{class:'mini-info'},h('p',{},'默认看 10 个交易日。5 日用于观察近期变化，20 日用于看更长一段走势。三列都以各标的最后一根可用日线为终点。'),
     h('p',{},'幅度分数是带方向的区间对数涨跌，除以此前 40 个交易日的典型日波动，再除以窗口天数的平方根。典型日波动取日对数涨跌绝对值的中位数除以 0.67449，至少需要 35 个有效日。'),

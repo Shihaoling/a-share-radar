@@ -70,6 +70,23 @@ class ModelPlan(unittest.TestCase):
         row["interval"]["remaining"]=6
         self.assertFalse(plan.allowance({**row,"fresh":True},self.now)["digest"])
 
+    def test_close_brief_is_a_daily_digest_and_keeps_every_other_budget_gate(self):
+        state=plan.decode(response(self.now,18),self.now)
+        state["interval"].update(start=self.now-17200,end=self.now+800)
+        plan.save(self.root,state)
+        self.assertEqual(plan.tier("trend_brief"),"digest")
+        def gate(scope,dt=0):
+            return plan.delay(scope,path=self.db,now=self.now+dt,reserve=True)
+        self.assertGreater(gate("news_analysis"),0)
+        self.assertEqual(gate("trend_brief"),0)
+        self.assertGreater(gate("trend_brief",4),0)
+        self.assertGreater(gate("market_reading",9),0)
+        self.assertEqual(gate("research_assistant_answer",9),0)
+        self.assertGreater(gate("trend_brief",151),0)
+        state["interval"]["remaining"]=0
+        plan.save(self.root,dict(state,checked_at=self.now+160))
+        self.assertGreater(gate("trend_brief",160),0)
+
     def test_slots_protect_other_jobs_and_do_not_create_false_billings(self):
         plan.save(self.root,plan.decode(response(self.now,90),self.now))
         def gate(k,t):return plan.delay(k,path=self.db,now=self.now+t,reserve=True)

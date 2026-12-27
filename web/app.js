@@ -100,9 +100,10 @@ function indexLiquidity(item){
 function indexStudy(item){
  const V=window.GuanlanValuations, code=overviewIndexCode(item);
  if(!V||!code||state.demo)return null;
- if(!overviewStudy)overviewStudy=h('section',{'aria-label':'指数估值与成交'});
+ if(!overviewStudy)overviewStudy=h('section',{'aria-label':'指数估值与成交','data-lazy-study':true});
  V.mount(overviewStudy,'index',code,item.name,indexLiquidity(item));
  if(indexView.fundamentals==='market')return overviewStudy;
+ delete overviewStudy.dataset.overviewSection;
  if(!overviewStudyFold)overviewStudyFold=h('details',{class:'overview-index-study-fold','data-reader-key':'overview-index-research'},
   h('summary',{},'更多指数研究指标'));
  if(overviewStudy.parentNode!==overviewStudyFold)overviewStudyFold.append(overviewStudy);
@@ -1016,6 +1017,23 @@ window.GuanlanAssistantPage = function(){
  }
  return {...context,subjects};
 };
+function navigateGrid(nav,blocks){
+ const targets=Array.from(nav.querySelectorAll('button,a'));
+ if(blocks){
+  const here=targets.filter(b=>blocks[b.dataset.jump]?.getBoundingClientRect().top<=Math.max(110,innerHeight*.2));
+  const current=scrollY+innerHeight>=document.documentElement.scrollHeight-3?targets.at(-1):here.at(-1)||targets[0];
+  current?.setAttribute('aria-current','location');
+ }
+ nav.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+  const i=targets.indexOf(e.target);
+  if(i<0||!['Home','End','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+  const columns=Math.max(1,getComputedStyle(nav).gridTemplateColumns.split(' ').length);
+  const next={Home:0,End:targets.length-1,ArrowLeft:i-1,ArrowRight:i+1,ArrowUp:i-columns,ArrowDown:i+columns};
+  e.preventDefault();
+  targets[next[e.key]]?.focus();
+ });
+}
 function showAllPages(){
  if(document.getElementById('nav-picker')?.open)return;
  let selected=null;
@@ -1025,7 +1043,7 @@ function showAllPages(){
    h('button',{type:'button','aria-label':'关闭栏目',onClick:close},icon('dismiss',18))),
   h('nav',{'aria-label':'全部研究栏目'},
    pages.map(([id,title,ico])=>h('button',{type:'button','data-pick-page':id,'aria-current':id===state.page?'page':null,
-    onClick:()=>{selected=id;close();}},icon(ico,19),title)),
+    onPointerdown:e=>primeSection(id,e),onClick:()=>{selected=id;close();}},icon(ico,19),title)),
    h('a',{href:'/valuations/'},icon('chart',19),'估值筛选')),
   relayOnly?h('footer',{},h('a',{href:'./training-progress/'},icon('activity',16),'采集进度'),
    h('a',{href:'./account/'},icon('shield',16),'账户')):null);
@@ -1034,6 +1052,7 @@ function showAllPages(){
   const rect=dialog.getBoundingClientRect();
   if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)close();
  });
+ navigateGrid(dialog.querySelector('nav'));
  const followLocation=()=>{selected=null;close();};
  window.addEventListener('hashchange',followLocation,{once:true});
  dialog.addEventListener('close',()=>{
@@ -1056,6 +1075,7 @@ function mainNav(page){
   const short={overview:'总览',sectors:'板块',news:'资讯',trend:'趋势',settings:'设置'};
   const buttons=new Map(pages.map(([id,label,ico])=>[id,h('button',{
    type:'button',title:label,'aria-label':label,'data-main-page':id,onClick:()=>go(id),
+   onPointerenter:e=>primeSection(id,e),onFocus:e=>primeSection(id,e),onPointerdown:e=>primeSection(id,e),
   },icon(ico,18),h('span',{class:short[id]?'nav-full-name':null},label),
    short[id]?h('span',{class:'nav-short-name','aria-hidden':'true'},short[id]):null)]));
   mainNavigation={buttons,element:h('nav',{class:'nav','aria-label':'主导航'},[...buttons.values(),h('a',{href:'/valuations/',class:'nav-external',title:'估值筛选','aria-label':'估值筛选'},icon('chart',18),h('span',{class:'nav-full-name'},'估值筛选'),h('span',{class:'nav-short-name','aria-hidden':'true'},'估值'))])};
@@ -1072,12 +1092,28 @@ function mainNav(page){
 // views together exactly once, independently of the live-data requests.
 const sectionURL=document.currentScript?.dataset?.sections;
 let sectionStatus=document.currentScript?.src?'idle':'ready';
-function ensureSectionViews(){
+let sectionIntent;
+function primeSection(id,event){
+ if(sectionStatus!=='idle'||!sectionURL||!['sectors','trend','news','reports','settings'].includes(id)||
+    document.hidden||navigator.connection?.saveData||navigator.connection?.effectiveType?.includes('2g'))return;
+ if(event.type==='pointerdown'){
+  if(event.pointerType==='touch'&&event.isPrimary)ensureSectionViews(true);
+  return;
+ }
+ const target=event.currentTarget;
+ if(event.type==='focus'?!target.matches(':focus-visible'):event.pointerType!=='mouse')return;
+ clearTimeout(sectionIntent);
+ sectionIntent=setTimeout(()=>{
+  if(!document.hidden&&target.isConnected&&target.matches(':hover,:focus-visible'))ensureSectionViews(true);
+ },140);
+}
+function ensureSectionViews(warm=false){
  if(sectionStatus!=='idle')return;
  sectionStatus='loading';
  const finish=available=>{
-  sectionStatus=available?'ready':'failed';
-  if(!['overview','indices','funds','stocks'].includes(state.page))renderAfterRefresh();
+  const requested=!['overview','indices','funds','stocks'].includes(state.page);
+  sectionStatus=available?'ready':warm&&!requested?'idle':'failed';
+  if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
  Promise.all([fundAsset('/section-pages.css?v=0b3ada8361ac0b9e',true),sectionURL?fundAsset(sectionURL):null])
@@ -2326,6 +2362,23 @@ function overview(d){
    return block;
   }));
 }
+function openingTrend(){
+ const small=state.overviewMarketTrends;
+ const packet=state.demo?null:state.trends||(small?.subset==='sw'&&overviewTrendsFeed.valid(small)?small:null);
+ const partial=packet?.subset==='sw';
+ const groups=[['sw','申万一级'],['exchange','交易所板块'],['ths','同花顺']].filter(([id])=>
+  partial?packet.groups.includes(id):packet?.boards.some(row=>row.group===id));
+ const waiting=partial&&groups.some(([id])=>id===trendView.group)&&trendView.group!=='sw';
+ return {packet,groups,waiting};
+}
+function trendWait(){
+ const task=publications.get('trends');
+ if(state.demo)return empty('演示模式','切回真实数据查看已收盘走势。','activity');
+ if(task?.failures)return h('section',{class:'panel section-loading'},'完整趋势暂时无法读取',
+  button('重新加载',()=>{if(!task.pending){task.retryAt=0;refreshFeed(trendFeed);}}));
+ return h('section',{class:'panel section-loading',role:'status'},'正在读取板块与龙头趋势',
+  h('div',{class:'opening-track','aria-hidden':true}));
+}
 function trendDigest(){
  const packet=state.demo?null:state.overviewMarketTrends||state.trends;
  return panel('指数趋势','近 10 个交易日',packet?.market.length?h('div',{class:'forecast-digest'},packet.market.slice(0,3).map(row=>
@@ -2433,6 +2486,32 @@ async function loadVisibleAnnouncementAnalyses(){
 // restored. Reserve only the visible bottom and let the reader scroll away.
 let searchFloor=0,searchChange=0;
 let overviewScrollUntil=0;
+// A feed can land after pointerdown but before the browser synthesizes a
+// click. Keep that control mounted until the gesture resolves. Quotes are
+// committed immediately, and only the latest pending render is replayed.
+let heldControl=null;
+function releaseControl(){
+ const held=heldControl;
+ if(!held)return;
+ heldControl=null;
+ clearTimeout(held.timer);
+ if(held.pending)requestAnimationFrame(()=>{
+  if(!state.away&&state.page===held.page&&held.target.isConnected)renderPublicationChange();
+ });
+}
+document.addEventListener('pointerdown',event=>{
+ if(event.isPrimary===false||event.button!==0)return;
+ releaseControl();
+ const target=event.target.closest?.('#app :is(button,a,summary,select,label,input)');
+ if(target)heldControl={target,page:state.page,id:event.pointerId,timer:setTimeout(releaseControl,2500)};
+},true);
+document.addEventListener('pointerup',event=>{
+ if(!heldControl||heldControl.id!==event.pointerId)return;
+ clearTimeout(heldControl.timer);
+ heldControl.timer=setTimeout(releaseControl,event.pointerType==='touch'?360:40);
+},true);
+for(const event of ['click','pointercancel'])document.addEventListener(event,releaseControl,true);
+for(const event of ['blur','pagehide'])window.addEventListener(event,releaseControl);
 function setSearchFloor(y=0){
  const next=Math.max(0,Math.ceil(y));
  if(next===searchFloor)return;
@@ -2631,6 +2710,25 @@ function fetchPublished(url,options={},timeoutMs,controller=null){
  request.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
  return fetch(url,{...options,signal:request.signal});
 }
+// Begin the selected mainland snapshot alongside the optional plot reader.
+const openingOrders=new Map();
+function readIndexOrders(code,warm=false){
+ if(!mainlandIndexOrder.includes(code)||document.hidden)return;
+ let first=openingOrders.get(code);
+ if(first&&Date.now()-first.at<10000){
+  if(!warm)openingOrders.delete(code);
+  return first.response;
+ }
+ openingOrders.delete(code);
+ const response=fetchPublished('/data/capital-flows/index-orders-'+code+'.json',
+  {credentials:'omit',cache:'no-cache'},6500).catch(()=>null);
+ if(warm){
+  first={at:Date.now(),response};
+  openingOrders.set(code,first);
+  setTimeout(()=>{if(openingOrders.get(code)===first)openingOrders.delete(code);},10000);
+ }
+ return response;
+}
 function requestSnapshot(fetcher=fetchPublished,cacheBust=null,previous){
  const options={cache:cacheBust===null?'no-cache':'no-store'},suffix=cacheBust===null?'':`?t=${cacheBust}`;
  const parse=response=>{if(!response.ok)throw responseError(response);return response.json();};
@@ -2742,8 +2840,10 @@ function validMarketReading(packet){
 const overviewDashboardFeed={file:'workspace-view',fallback:'overview-view',key:'overviewData',label:'行情目录',
  pages:['overview','sectors','news'],
  interval:300000,timeoutMs:60000,valid:p=>Boolean(p.generated_at&&records(p.market)&&records(p.sectors)&&validateSnapshot(p))};
-const overviewTrendsFeed={file:'overview-trends',key:'overviewMarketTrends',label:'指数趋势',pages:['overview'],
- interval:300000,source:'trend_observations',valid:p=>records(p.market)&&p.market.every(row=>typeof row.name==='string'&&validTrendRow(row))};
+const overviewTrendsFeed={file:'overview-trends',key:'overviewMarketTrends',label:'指数趋势',pages:['overview','trend'],
+ interval:300000,source:'trend_observations',valid:p=>records(p.market)&&p.market.every(row=>typeof row.name==='string'&&validTrendRow(row))&&
+  (p.subset===undefined||p.subset==='sw'&&Array.isArray(p.groups)&&p.groups.includes('sw')&&trendFeed.valid(p)&&
+    p.boards.length>0&&p.boards.every(row=>row.group==='sw'))};
 const feeds=[
  overviewDashboardFeed,overviewTrendsFeed,
  {...overviewDashboardFeed,file:'overview-view',fallback:null,key:'sectorHistory',label:'行业日线',pages:['overview','sectors']},
@@ -2853,6 +2953,7 @@ function visiblePublication(spec){
  if(spec===dashboardFeed)return !relayOnly||state.page==='settings'||state.demo;
  if(spec.key==='sectorHistory')return relayOnly&&!state.demo&&['overview','sectors'].includes(state.page)&&state.taxonomy==='sw'&&!usingThsRadar();
  if(spec===trendFeed&&state.page==='overview')return !relayOnly&&!state.demo;
+ if(spec===overviewTrendsFeed&&state.page==='trend')return !state.trends;
  if(spec.pages&&!spec.pages.includes(state.page))return false;
  if(spec.key==='marketFundamentals'||spec.key==='chinaBondYields')return relayOnly&&!state.demo&&Boolean(window.GuanlanFundamentals);
  if(spec.key==='etfShareMoves'||spec.key==='dailyFlows')return relayOnly&&!state.demo;
@@ -2890,6 +2991,7 @@ function loadVisibleDirectoryFeeds(){
   const now=Date.now();
   if(state.page==='overview')restoreOverviewCache();
   if(state.page==='news')restoreNewsDesk();
+  if(state.page==='sectors')window.GuanlanValuations?.read?.('/data/workspace-liquidity.json').catch(()=>{});
   if(state.page==='reports')restoreReportCatalog();
   else if(visiblePublication(dashboardFeed)&&(!state.data||now-(publications.get('data')?.lastStartedAt||0)>=300000))refreshDashboard();
   const due=feeds.filter(spec=>{
@@ -2911,6 +3013,7 @@ function publicationNotice(){
   `${spec.label}暂时读取失败，${state[spec.key]?'保留上次数据':'等待首次成功读取'}`).join('。')));
 }
 function renderAfterRefresh(){
+ if(heldControl?.target.isConnected&&heldControl.page===state.page){heldControl.pending=true;return;}
  if(window.GuanlanGesture?.hold(document.getElementById('app'),renderAfterRefresh))return;
  const focus=document.activeElement;
  if(composingSearch&&focus?.id===composingSearch)return;

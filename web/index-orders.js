@@ -509,9 +509,9 @@
     if(book.loading||book.next>Date.now()&&book.day===today&&(!busy||book.next-Date.now()<15000))return;
     book.loading=true;book.day=today;cache.set(code,book);
     try{
-      const response=await fetchPublished('/data/capital-flows/index-orders-'+code+'.json',
-        {credentials:'omit',cache:'no-cache'},6500);
-      if(!response.ok)throw Error();
+      const response=await (typeof readIndexOrders==='function'?readIndexOrders(code):
+        fetchPublished('/data/capital-flows/index-orders-'+code+'.json',{credentials:'omit',cache:'no-cache'},6500));
+      if(!response?.ok)throw Error();
       const p=await response.json();
       if(!valid(p,code,today))throw Error();
       if(current(book.cloud,p))book.cloud=p;

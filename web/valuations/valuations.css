@@ -62,3 +62,19 @@ main.vd-root{width:min(1150px,95vw);margin:32px auto 65px;display:grid;gap:17px}
 @media(max-width:660px){.etf-moves-columns{grid-template-columns:1fr}.etf-move-side+.etf-move-side{padding-top:5px}.val-capital .val-flow-grid{column-gap:16px}}
 .val-detail .val-basics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin:0 0 1rem}
 .val-detail .val-basics dd{font-variant-numeric:tabular-nums}.val-detail .val-basics small{display:block;line-height:1.45}
+/* Headline metrics also select the chart. Keep the whole tile tappable. */
+.val-detail .val-basics>div{position:relative;border:1px solid var(--v-line);border-radius:12px;min-width:0;padding:10px 12px;overflow-wrap:anywhere}
+.val-detail .val-show-series{color:var(--v-accent);background:none;font:inherit;text-align:left;line-height:1.45;padding:0;border:0;cursor:pointer}
+.val-show-series::after{content:"";position:absolute;inset:0;border-radius:12px}
+.val-show-series:focus-visible::after{outline:2px solid var(--v-accent);outline-offset:2px}
+.val-basics>div:has([aria-pressed=true]){border-color:var(--v-accent);background:color-mix(in srgb,var(--v-accent) 7%,transparent)}
+.val-basics>div:has(.val-show-series:hover){border-color:var(--v-accent)}
+.val-detail .val-chart-stats:not(:empty){display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0;gap:6px;line-height:1.55;font-variant-numeric:tabular-nums}
+.val-chart-stats div{position:relative;min-width:0;padding:7px 10px;border-radius:10px;overflow-wrap:anywhere;background:color-mix(in srgb,var(--v-accent) 5%,transparent)}
+.val-chart-stats dt,.val-chart-stats small{display:block;font-size:.74rem;font-weight:400;color:var(--v-sub)}
+.val-chart-stats dd{font-size:.91rem;font-weight:600}
+.val-chart-stats button{font:inherit;color:var(--v-accent);padding:0;background:none;border:0;cursor:pointer}
+.val-chart-stats button::after{content:"";position:absolute;inset:0;border-radius:10px}
+.val-chart-stats button[aria-pressed=true]::after,.val-chart-stats button:focus-visible::after{box-shadow:inset 0 0 0 1.5px var(--v-accent)}
+.val-chart-stats button:hover::after{background:color-mix(in srgb,var(--v-accent) 7%,transparent)}
+@media(max-width:480px){.val-detail .val-basics>div{padding:8px}.val-detail .val-basics{gap:7px}.val-chart-stats div{padding:7px 5px}.val-chart-stats dd{font-size:.8rem}.val-chart-stats small{font-size:.69rem}}

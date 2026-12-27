@@ -17,6 +17,15 @@ class CompactTests(unittest.TestCase):
         continued='q:after{content:"one\\\n   two"}'
         self.assertEqual(compact_style(continued),continued)
 
+    def test_history_renderer_is_lazy_on_workbench_and_preloaded_on_details(self):
+        reader = WEB / "valuations/history.js"
+        path = "/valuations/history.js?v=" + hashlib.sha256(reader.read_bytes()).hexdigest()[:16]
+        self.assertIn(path, (WEB / "valuations/details.js").read_text())
+        self.assertNotIn(path, (WEB / "index.html").read_text())
+        for page in ("asset", "sector"):
+            self.assertIn('rel="preload" as="script" href="' + path + '"',
+                          (WEB / page / "index.html").read_text())
+
     def test_cycle_reader_is_lazy_and_versioned(self):
         body=(WEB/"cycle-entry.js").read_text()
         for name in ("cycle-charts.js","cycle-charts.css"):
