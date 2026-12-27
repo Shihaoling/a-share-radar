@@ -138,6 +138,65 @@ async def exercise(browser, url, width, directory):
     await page.close()
 
 
+async def check_trend_delivery(browser, url, width):
+    """Delay an isolated fixture until the reader is already searching the board list."""
+    page = await browser.new_page(viewport={"width": width, "height": 840}, locale="zh-CN",
+                                  timezone_id="Asia/Shanghai", reduced_motion="reduce")
+    page.set_default_timeout(18000)
+    release = asyncio.Event()
+    errors, requests = [], []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    document_id = "stock-api-news-" + "a" * 24
+    path = "data/cloud-articles/" + "1" * 64 + ".json"
+    body = "这段文字由浏览器测试提供，用于核对正文是否按需加载。"
+    packet = {}
+
+    async def delay(route):
+        await release.wait()
+        await route.fulfill(json=packet)
+
+    async def story(route):
+        requests.append(route.request.url)
+        await route.fulfill(json={"status": "complete", "id": document_id, "full_text": body})
+
+    await page.route("**/data/trend-brief.json*", delay)
+    await page.route("**/" + path + "*", story)
+    try:
+        await page.goto(url.split("#")[0]+"#trend", wait_until="domcontentloaded", timeout=60000)
+        search = page.locator("#trend-search")
+        await search.wait_for()
+        label = await page.locator(".panel:has(> #trend-index-table) .panel-subtitle").inner_text()
+        day = re.search(r"\d{4}-\d{2}-\d{2}", label).group()
+        stamp = day + "T15:00:00+08:00"
+        packet.update(schema_version=1, source="minimax_trend_brief", generated_at=stamp, status="ready",
+                      trade_date=day, period_start=day, window=10, cases=[],
+                      sections={key: {"text": "检验简报晚到后阅读位置保持稳定。", "refs": ["S1"]}
+                                for key in ("market", "economy", "global")},
+                      references={"S1": {"title": "测试原文", "source": "测试快讯", "published_at": stamp,
+                                         "id": document_id, "kind": "reported", "article_text_url": "./"+path}})
+        await search.evaluate("e=>{e.scrollIntoView({block:'center',behavior:'instant'});e.focus({preventScroll:true})}")
+        await search.fill("行")
+        before = (await search.bounding_box())["y"]
+        assert not await page.locator(".brief-topics").count()
+        release.set()
+        parents = page.locator(".brief-topics .brief-sources")
+        await parents.first.wait_for()
+        after = (await search.bounding_box())["y"]
+        assert abs(after-before) < 2, (width, before, after)
+        assert await search.evaluate("e=>e===document.activeElement&&e.value==='行'")
+        assert not requests
+        for i in range(2):
+            panel = parents.nth(i)
+            await panel.locator(":scope > summary").click()
+            await panel.locator(".weekly-headline summary").click()
+            await panel.get_by_text(body, exact=True).wait_for()
+        assert len(requests) == 1 and not errors, (requests, errors)
+        print(f"{width}px · delayed brief, search position and article reuse passed", flush=True)
+    finally:
+        release.set()
+        await page.close()
+
+
 async def check_asset_delivery(browser, url):
     """Withhold CSS, then fail each entry file once in a fresh context."""
     for target in ("slow-style","style","main","tools","permanent-style","permanent-main","permanent-tools"):
@@ -287,6 +346,8 @@ async def main():
                 await check_asset_delivery(browser,args.url)
             for width in args.width:
                 await exercise(browser,args.url,width,args.screens)
+                if args.delivery:
+                    await check_trend_delivery(browser,args.url,width)
         finally:
             await browser.close()
 

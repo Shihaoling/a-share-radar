@@ -7,7 +7,7 @@ function renderKeepFocus(id,pos){
  const point={left:window.scrollX,top:window.scrollY,behavior:'instant'};
  renderAfterRefresh();
  restoreSearch(id,pos);
- if(Number.isFinite(point.top))window.scrollTo(point);
+ if(id!=='trend-search'&&Number.isFinite(point.top))window.scrollTo(point);
 }
 
 function trendDate(row,expected){
@@ -82,12 +82,6 @@ function leaderOverview(board,packet,key){
  return `龙头 ${board.leaders.length} 只 · ${[...counts].map(([label,count])=>`${label} ${count}`).join(' · ')}`;
 }
 
-function briefReferences(ids,packet){
- const items=ids.map(id=>packet.references[id]).filter(Boolean);
- return items.length?h('ul',{class:'brief-references'},items.map(row=>h('li',{},
-  h('span',{},`${row.source} · ${dateText(row.published_at)} `),link(row.title,row.url)))):null;
-}
-
 function trendBrief(expected){
  if(!relayOnly||state.demo)return null;
  const packet=state.trendBrief;
@@ -95,17 +89,17 @@ function trendBrief(expected){
  const range=`${packet.period_start} 至 ${packet.trade_date} · ${packet.window} 个交易日`;
  if(expected&&packet.trade_date>expected)return null;
  const historical=packet.trade_date!==expected||packet.window!==trendView.window;
- const date=range+' · 更新于 '+dateText(packet.generated_at);
+ const date=h('span',{class:'brief-dates'},h('span',{},range),h('span',{},'更新于 '+dateText(packet.generated_at)));
  const intro=h('div',{class:'brief-topics'},briefTopics.map(([key,label])=>{
   const row=packet.sections[key];
   return h('article',{},h('h4',{},label),h('p',{},row?.text||'本期可复核资料不足。'),
-   row?briefReferences(row.refs,packet):null);
+   row?briefReferences(row.refs,packet,key):null);
  }));
  const cases=packet.cases.length?h('div',{class:'brief-cases'},h('h4',{},'极端走势与事件'),
-  packet.cases.map(row=>h('article',{class:'brief-case'},h('div',{class:'brief-case-title'},h('strong',{},row.name),
+  packet.cases.map(row=>h('article',{class:'brief-case'},h('div',{class:'brief-case-title'},h('strong',{},trendSubject(row)),
    trendBadge(row),h('span',{class:`numeric ${sign(row.return_pct)}`},pct(row.return_pct)),
    h('span',{class:'trend-evidence'},`${row.start_date||packet.period_start} 至 ${row.as_of||packet.trade_date}`)),
-   h('p',{},row.text),briefReferences(row.refs,packet)))):null;
+   h('p',{},row.text),briefReferences(row.refs,packet,row.id)))):null;
  const body=h('div',{class:'brief-body'},intro,cases);
  return historical?h('details',{class:'panel historic-trend','data-reader-key':'brief-history-'+packet.trade_date},
   h('summary',{},packet.trade_date!==expected?'往期市场简报':'其他周期简报',h('span',{},range)),body):panel('近期市场简报',date,body);
@@ -196,7 +190,7 @@ function trendRoom(){
   chosen?.focus({preventScroll:true});
   chosen?.scrollIntoView({block:'center'});
  };
- const indices=h('div',{class:'table-wrap','data-list-scroll':'trend-indices'},h('table',{class:'trend-table'},trendHeaders('指数','market'),
+ const indices=h('div',{id:'trend-index-table',class:'table-wrap','data-list-scroll':'trend-indices'},h('table',{class:'trend-table'},trendHeaders('指数','market'),
   h('tbody',{},sortedTrends(packet.market,trendView.sorts.market,dates).map(row=>h('tr',{},h('th',{scope:'row'},relayOnly?assetResearchLink('index',row,row.name)||row.name:row.name,longChart(row)),
    ...trendCells(row),h('td',{},trendDate(row,dates)))))));
  const table=h('div',{class:'table-wrap','data-list-scroll':'trend-boards'},h('table',{class:'trend-table'},trendHeaders('板块整体','boards'),h('tbody',{},

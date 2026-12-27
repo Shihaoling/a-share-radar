@@ -170,3 +170,53 @@ class TrendPreviewTests(unittest.TestCase):
             result = json.loads(path.read_bytes())
             self.assertNotIn("subset", result)
             self.assertEqual(result["market"], packet["market"])
+
+class TrendSourceReaderTests(unittest.TestCase):
+    def test_adds_only_verified_public_bodies_without_regenerating_the_brief(self):
+        import hashlib
+        import json
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from datetime import datetime
+        from unittest.mock import patch
+        import trend_brief as worker
+
+        now = datetime(2026, 12, 27, 10, 12, tzinfo=worker.SHANGHAI)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(worker, "STATE", Path(tmp)), \
+                patch.object(worker, "shanghai_now", return_value=now), patch.object(worker, "infer_article") as model:
+            root = Path(tmp)
+            (root / "news").mkdir()
+            path = root / "quote-output/trend-brief.json"
+            refs = {}
+            published = "2026-12-25T12:05:00+08:00"
+            with closing(sqlite3.connect(root / "news/news.sqlite3")) as db:
+                db.execute("CREATE TABLE articles (id TEXT PRIMARY KEY, payload TEXT, day TEXT, published TEXT)")
+                for idx, label in enumerate(("valid", "missing", "wrong_id", "revised", "ambiguous", "ambiguous", "source", "rumor")):
+                    title = "公开快讯 " + label
+                    refs[label] = dict(title=title, source="财联社", published_at=published, kind="reported")
+                    ident = f"stock-api-news-{idx:024x}"
+                    row = dict(id=ident, title=title, source="财联社" if label != "source" else "其他",
+                               published_at=published, full_text="原文内容", credibility="rumor" if label == "rumor" else "reliable")
+                    db.execute("INSERT INTO articles VALUES (?,?,?,?)",
+                               (ident, json.dumps(row), "2026-12-25", published))
+                    if label != "missing":
+                        filename = hashlib.sha256(ident.encode()).hexdigest() + ".json"
+                        worker.publish(root / "news-output/articles" / filename, {
+                            "id": "other" if label == "wrong_id" else ident, "status": "complete",
+                            "full_text": "另一条正文" if label == "revised" else "原文内容"})
+                db.commit()
+            worker.publish(path, {"trade_date": "2026-12-25", "status": "ready", "method": worker.VERSION,
+                                  "generated_at": published, "references": refs})
+            worker.main()
+            ready = worker.read(path)
+            self.assertEqual(ready["generated_at"], published)
+            self.assertEqual([key for key, r in ready["references"].items() if r.get("article_text_url")], ["valid"])
+            verified = ready["references"]["valid"]
+            self.assertEqual(verified["article_text_characters"], 4)
+            self.assertRegex(verified["article_text_url"], r"^\./data/cloud-articles/[a-f0-9]{64}\.json$")
+            self.assertNotIn("原文内容", path.read_text())
+            stamp = path.stat().st_mtime_ns
+            worker.main()
+            self.assertEqual(path.stat().st_mtime_ns, stamp)
+            model.assert_not_called()

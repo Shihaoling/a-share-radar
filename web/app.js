@@ -1116,7 +1116,7 @@ function ensureSectionViews(warm=false){
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=0b3ada8361ac0b9e',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=d7a84eff39c97bdd',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;
@@ -2362,6 +2362,26 @@ function overview(d){
    return block;
   }));
 }
+function briefReferences(ids,packet,scope){
+ const items=ids.map(id=>packet.references[id]).filter(Boolean);
+ if(!items.length)return null;
+ const key='brief-ref-'+packet.trade_date+'-'+scope;
+ const sources=h('ul',{class:'brief-references'},items.map(row=>{
+  const archived=row.kind==='reported'&&/^(?:channel|stock-api)-news-[a-f0-9]{24}$/.test(row.id||'')&&
+   /^\.\/data\/cloud-articles\/[a-f0-9]{64}\.json$/.test(row.article_text_url||'');
+  return h('li',{},h('small',{},row.source+' · '+dateText(row.published_at)),
+   archived?newsTextCard(row,h('span',{},row.title),key+'-'+row.id):link(row.title,row.url));
+ }));
+ return h('details',{class:'brief-sources','data-reader-key':key},
+  h('summary',{},icon('file',13),'资料来源',h('span',{},String(items.length)),icon('arrow',13)),sources);
+}
+function trendSubject(row){
+ const code=row.id||'';
+ if((row.group==='theme'&&thsCode.test(code))||(row.group==='industry'&&/^\d{6}\.SI$/.test(code)))
+  return h('a',{href:'./sector/?code='+encodeURIComponent(code),class:'directory-details',
+   'aria-label':'查看'+row.name+'的板块详情'},row.name);
+ return ['stock','index'].includes(row.group)?assetResearchLink(row.group,row,row.name)||row.name:row.name;
+}
 function openingTrend(){
  const small=state.overviewMarketTrends;
  const packet=state.demo?null:state.trends||(small?.subset==='sw'&&overviewTrendsFeed.valid(small)?small:null);
@@ -3030,6 +3050,17 @@ function renderAfterRefresh(){
  // A new dispatch may be prepended while a reader is midway through the list.
  // Pin the same visible item instead of keeping the old pixel offset.
  let anchored=null;
+ // A late brief can insert several screens above a reader already in a table.
+ // Preserve its visual position, including a search completed through an IME.
+ if(state.page==='trend'&&window.scrollY>0){
+  for(const id of ['trend-board-table','trend-index-table']){
+   const box=document.getElementById(id)?.getBoundingClientRect?.();
+   if(box&&box.bottom>30&&box.top<window.innerHeight*.6){
+    anchored={id,top:box.top};
+    break;
+   }
+  }
+ }
  if(state.page==='news'&&!search&&window.scrollY>0){
   const bar=document.querySelector?.('.topbar')?.getBoundingClientRect?.();
   const top=bar&&bar.top<=0?Math.max(0,bar.bottom):0;
@@ -3070,6 +3101,7 @@ function renderAfterRefresh(){
   if(anchored){
    const same=document.getElementById(anchored.id);
    if(same)scroll.top=window.scrollY+(same.querySelector('header')||same).getBoundingClientRect().top-anchored.top;
+   if(search?.id==='trend-search'&&focus.value&&scroll.top>window.scrollY)setSearchFloor(scroll.top);
   }
   if(window.scrollY!==scroll.top||window.scrollX!==scroll.left)window.scrollTo(scroll);
  }

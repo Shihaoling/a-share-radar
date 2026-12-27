@@ -735,3 +735,42 @@ html:has(.read-pair[open]) {overflow:hidden}
   #app .settings-grid .form-row:has(.outline-button) {display:grid;justify-items:start}
   #app .settings-grid .source-row :is(.pill,.validation-badge) {white-space:normal}
 }
+
+/* Keep each observation window beside its return. Only an explicit expansion
+   loads a cited bulletin, leaving the trend table and current filters in place. */
+#app .trend-room .brief-dates {display:flex;align-items:center;flex-wrap:wrap;gap:3px 12px}
+#app .trend-room .brief-dates span {white-space:nowrap}
+#app .trend-room .brief-topics article,
+#app .trend-room .brief-case {display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;
+ border:1px solid var(--workspace-edge);border-radius:14px;padding:15px;background:var(--workspace-light),var(--workspace-base)}
+#app .trend-room :is(.brief-topics,.brief-cases):has(.brief-sources[open]) {align-items:start}
+#app .trend-room .brief-topics article:has(.brief-sources[open]),
+#app .trend-room .brief-cases .brief-case:has(.brief-sources[open]) {border-color:color-mix(in srgb,var(--workspace-accent) 46%,var(--workspace-edge))}
+#app .trend-room .brief-body p {font-size:13px;line-height:1.8}
+#app .trend-room .brief-topics h4 {display:flex;align-items:center;gap:8px;font-size:14px}
+#app .trend-room .brief-topics h4::before {content:"";width:4px;height:13px;border-radius:4px;background:var(--workspace-accent)}
+#app .trend-room .brief-cases {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
+#app .trend-room .brief-cases>h4 {grid-column:1/-1;margin:0}
+#app .trend-room .brief-case-title {min-height:26px;gap:6px 9px}
+#app .trend-room .brief-case-title a {font-size:14px;font-weight:650}
+#app .trend-room .brief-case-title .numeric {font-size:15px;font-weight:620}
+#app .trend-room .brief-case-title .trend-evidence {margin:0 0 0 auto;white-space:nowrap;letter-spacing:0;font-size:12px}
+#app .trend-room .brief-sources {margin-top:auto;padding-top:10px}
+#app .trend-room .brief-sources>summary {display:flex;align-items:center;gap:5px;color:var(--workspace-accent);
+ font-size:12px;font-weight:550;cursor:pointer;width:fit-content;min-height:28px}
+#app .trend-room .brief-sources>summary::-webkit-details-marker {display:none}
+#app .trend-room .brief-sources>summary span {font-variant-numeric:tabular-nums}
+#app .trend-room .brief-sources[open]>summary svg:last-child {transform:rotate(90deg)}
+#app .trend-room .brief-references {margin:2px 0 0;font-size:13px;overflow-wrap:anywhere}
+#app .trend-room .brief-references li {border-top:1px solid var(--workspace-edge);padding:9px 0 0;margin:8px 0 0}
+#app .trend-room .brief-references li>small {display:block;font-size:12px;color:var(--market-muted);margin-bottom:3px}
+#app .trend-room .brief-references :is(a,.weekly-headline>summary) {color:var(--workspace-accent);font-size:13px}
+#app .trend-room .brief-references .news-article-body {max-height:min(42vh,360px);font-size:13px;line-height:1.8;white-space:pre-line}
+#app .trend-room .brief-references .weekly-headline>summary>span {flex:1;min-width:0}
+#app .trend-room .brief-references .weekly-headline>summary>svg {flex-shrink:0}
+@media(max-width:900px){
+ #app .trend-room .brief-cases {grid-template-columns:1fr}
+ #app .trend-room .brief-body p {font-size:14px}
+ #app .trend-room .brief-sources>summary {min-height:34px}
+ #app .trend-room .brief-case-title .trend-evidence {flex-basis:100%;margin:0 0 5px}
+}
