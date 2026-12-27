@@ -3072,6 +3072,19 @@ function renderAfterRefresh(){
  // A new dispatch may be prepended while a reader is midway through the list.
  // Pin the same visible item instead of keeping the old pixel offset.
  let anchored=null;
+ // While the first packets arrive, keep a visible date control under the
+ // pointer. Prefer the one closest to the middle of the viewport.
+ if(state.page==='overview'&&window.scrollY>0&&!search){
+  const center=window.innerHeight/2;
+  let distance=center*.8;
+  for(const id of ['fundamental-day','bond-yield-year','flow-date','economic-pick']){
+   const box=document.getElementById(id)?.getBoundingClientRect?.();
+   if(box?.height&&Math.abs(box.top-center)<distance){
+    distance=Math.abs(box.top-center);
+    anchored={id,top:box.top};
+   }
+  }
+ }
  // A late brief can insert several screens above a reader already in a table.
  // Preserve its visual position, including a search completed through an IME.
  if(state.page==='trend'&&window.scrollY>0){

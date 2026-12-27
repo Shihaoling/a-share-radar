@@ -9,7 +9,8 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 HTML = """<!doctype html><html lang="zh-CN" data-market-theme="night">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/market-theme.css"><script defer src="/liquid-glass.js"></script>
-<body style="margin:0;min-height:2000px"><main id="app" style="padding-top:760px">
+<body style="margin:0;min-height:2000px"><main id="app" style="padding:760px 0 680px">
+<div class="market-overview"><div id="late-feed"></div>
 <div class="segmented" id="period">
 <button aria-pressed="true">1个月</button><button aria-pressed="false">2015 至今</button></div>
 <input id="pin" aria-label="定位交易日" type="date" value="2024-03-04" min="2024-02-28" max="2024-03-04">
@@ -19,7 +20,7 @@ HTML = """<!doctype html><html lang="zh-CN" data-market-theme="night">
 <dialog class="cycle-dialog"><div class="cy-dates">
 <input aria-label="起始日期" type="date" min="2015-01-01" max="2026-12-25" value="2024-01-01">
 <input aria-label="结束日期" type="date" min="2015-01-01" max="2026-12-25" value="2026-12-25">
-</div></dialog></main></body></html>"""
+</div></dialog></div></main></body></html>"""
 
 
 def respond(route):
@@ -74,6 +75,17 @@ def check(browser, width, height, quiet):
 
     open_picker("#pin")
     assert page.evaluate("scrollY") == y
+    # A slow card can finish loading after the picker has opened. The field
+    # and its calendar should stay together, even when the card shrinks again.
+    def positions():
+        return page.evaluate("""() => ['#pin','#gl-date-panel'].map(q=>
+          document.querySelector(q).getBoundingClientRect().top)""")
+    fixed = positions()
+    for delta in (439, 2400, 0):
+        page.evaluate("h=>document.querySelector('#late-feed').style.height=h+'px'", delta)
+        page.wait_for_timeout(95)
+        now = positions()
+        assert all(abs(x-z) < 1.1 for x, z in zip(fixed, now)), (fixed, now)
     assert panel.locator('[data-date="2024-03-02"]').is_disabled()
     assert page.evaluate("""() => [0,1,2].every(()=>GuanlanGlass.hold(
       document.querySelector('#app'),()=>window.redraws++)) && !redraws""")
@@ -89,6 +101,12 @@ def check(browser, width, height, quiet):
     assert not panel.count() and page.evaluate("scrollY") == y
     assert page.evaluate("events") == ["input", "change"]
     assert not page.locator("[data-gl-open]").count()
+    open_picker("#pin")
+    page.evaluate("window.scrollBy({top:75,behavior:'instant'})")
+    panel.wait_for(state="detached")
+    assert abs(page.evaluate("scrollY") - y - 75) < 2
+    page.evaluate("y=>window.scrollTo({top:y,behavior:'instant'})", y)
+    page.wait_for_timeout(80)
     open_picker("#announcement-date")
     page.keyboard.press("End")
     page.keyboard.press("Enter")

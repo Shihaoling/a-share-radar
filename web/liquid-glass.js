@@ -204,6 +204,6 @@
   skin.rel='stylesheet';
   skin.href='/glass-controls.css?v=6dd531c8fec8085f';
   skin.fetchPriority='low';
-  skin.onload=()=>import('/glass-controls.js?v=08215c67ce2eb5e3').catch(()=>{});
+  skin.onload=()=>import('/glass-controls.js?v=78c75b526d8afaa7').catch(()=>{});
   document.head.append(skin);
 })();

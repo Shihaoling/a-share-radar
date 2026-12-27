@@ -395,6 +395,35 @@
     field.setAttribute('aria-haspopup','dialog');field.setAttribute('aria-expanded','true');
     field.setAttribute('aria-controls',layer.id);field.dataset.glOpen='';
     place();focusInside(focusTarget);
+    // A late overview card can resize independently of the normal feed redraw.
+    // Keep the active input under its picker, but never counter a user's scroll.
+    const overview=field.closest('.market-overview');
+    const pin=overview&&inside===document.body&&window.ResizeObserver;
+    let alignedY=window.scrollY;
+    function aligned(){
+      if(Math.abs(window.scrollY-alignedY)<=1)return true;
+      if(!pin||window.scrollY>=alignedY)return false;
+      // If the page shrinks under the viewport, the browser can clamp scrollY
+      // to the new bottom even before ResizeObserver delivers the size change.
+      const scroller=document.scrollingElement;
+      const limit=scroller.scrollHeight-scroller.clientHeight;
+      return alignedY>limit&&Math.abs(window.scrollY-limit)<=1;
+    }
+    if(pin){
+      let top=field.getBoundingClientRect().top,width=innerWidth;
+      const shifts=new ResizeObserver(()=>{
+        if(closed||!field.isConnected||!aligned())return;
+        const current=field.getBoundingClientRect().top;
+        if(width===innerWidth&&Math.abs(current-top)>1){
+          window.scrollBy({top:current-top,behavior:'instant'});
+        }
+        alignedY=window.scrollY;
+        top=field.getBoundingClientRect().top;width=innerWidth;
+        place();
+      });
+      shifts.observe(overview);
+      cleanup.push(()=>shifts.disconnect());
+    }
     cleanup.push(listen(document,'keydown',keys,true),
       listen(document,'pointerdown',e=>{if(!layer.contains(e.target)&&field!==e.target)close(false)},true),
       // WebKit gives the parent dialog focus between pointerdown and click
@@ -403,7 +432,10 @@
         if(e.target!==inside&&!layer.contains(e.target)&&field!==e.target)close(false);
       },true),
       listen(window,'resize',position,{passive:true}),
-      listen(document,'scroll',e=>{if(!layer.contains(e.target))close(false)},{passive:true,capture:true}),
+      listen(document,'scroll',e=>{
+        if(e.target===document&&aligned())return;
+        if(!layer.contains(e.target))close(false);
+      },{passive:true,capture:true}),
       listen(window,'pagehide',()=>close(false)),
       listen(document,'visibilitychange',()=>{if(document.hidden)close(false)}),
       listen(layer,'toggle',e=>{if(e.newState==='closed')close(false)}));
