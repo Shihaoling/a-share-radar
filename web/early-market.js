@@ -134,7 +134,7 @@
       // The quote chart does not need the assistant or the macro readers.
       // Once styles arrive, overlap their transfer with the rest of main.
       if(page==='overview'||page==='indices'){
-        const tools=links.querySelector('link[data-bundle="tools"]');
+        const tools=links.querySelector('link[data-bundle=tools]');
         if(tools){
           tools.remove();
           tools.fetchPriority='low';
