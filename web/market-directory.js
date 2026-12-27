@@ -577,9 +577,9 @@
     // Fall back to the complete directory on legacy or incomplete snapshots.
     let rows;
     const cached=cache.get('search');
-    if(!force&&!(cached?.expires>Date.now())&&window.GuanlanValuations?.read){
+    if((force||!(cached?.expires>Date.now()))&&window.GuanlanValuations?.read){
       try{
-        const p=await window.GuanlanValuations.read('/data/index-liquidity.json');
+        const p=await window.GuanlanValuations.read('/data/index-liquidity.json',force);
         if(p?.schema_version===1&&Array.isArray(p.index)&&p.index.length>=6&&p.index.length<=2048&&
           p.index.every(r=>Array.isArray(r)&&typeof r[0]==='string'&&/^(?:\d{6}\.(?:SH|SZ)|HSI|HKTECH|HKAH|DJI|SPX|IXIC)$/.test(r[0])&&
             typeof r[1]==='string'&&r[1].trim())&&new Set(p.index.map(r=>r[0])).size===p.index.length){

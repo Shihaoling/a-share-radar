@@ -1347,6 +1347,8 @@ async function runRefreshChecks(source) {
   const hongKongStart=requests.length;
   await api.refresh();
   const hongKongCalls=requests.slice(hongKongStart);
+  assert.equal(hongKongCalls.find(row=>row.file==='index-market.json')?.options.priority,'high');
+  assert.equal(hongKongCalls.filter(row=>row.file==='daily-market.json').length,1,'failed compact read must share the ordinary full-market fallback');
   assert.equal(hongKongCalls.find(row=>row.file==='daily-market.json')?.options.priority,'high');
   assert.ok(hongKongCalls.findIndex(row=>row.file==='daily-market.json')<hongKongCalls.findIndex(row=>row.file==='today-intraday.json'));
   for(const file of ['view.json','trends.json','cloud-news.json','cloud-research.json','company-announcements.json']){

@@ -21,12 +21,12 @@ async function mount(type,code,publication) {
   const nodes=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],node('div')]));
   const calls=[],charts=[],timers=new Map(),events={};let seq=0;
   const context=vm.createContext({Intl,URLSearchParams,AbortController,Date,
-    window:{AssetChart:{mount:(host,data,options)=>charts.push({host,data,options})}},
+    window:{addEventListener:(name,fn)=>{events[name]=fn;},AssetChart:{mount:(host,data,options)=>charts.push({host,data,options})}},
     document:{getElementById:id=>nodes[id],hidden:false,createElement:node,createDocumentFragment:()=>node('fragment'),
       addEventListener:(name, action)=>{events[name]=action;}},
     location:{search:'?type='+type+'&code='+encodeURIComponent(code)},
     setTimeout(fn,ms){timers.set(++seq,{fn,ms});return seq;},clearTimeout(id){timers.delete(id);},
-    fetch:async url=>{calls.push(url);return {ok:publication.status===200,status:publication.status,json:async()=>publication.data};}});
+    fetch:async url=>{calls.push(url);return {ok:publication.status===200,status:publication.status,headers:{get:name=>name==='Retry-After'?publication.retry:null},json:async()=>publication.data};}});
   vm.runInContext(script,context);
   const tick=async()=>{const first=timers.entries().next().value;assert.ok(first);timers.delete(first[0]);await first[1].fn();await new Promise(resolve=>setImmediate(resolve));};
   await new Promise(resolve=>setImmediate(resolve));
@@ -34,6 +34,24 @@ async function mount(type,code,publication) {
 }
 async function checks() {
   const doc={status:200,data:sample()},page=await mount('stock','000001.sz',doc),n=page.nodes;
+  const failed={status:503},offline=await mount('stock','000001.sz',failed);
+  const button=offline.nodes['research-retry'];
+  assert.ok(!button.hidden&&!button.disabled);
+  const delay=offline.timers.values().next().value.ms;
+  assert.ok(delay>=2500&&delay<3500,delay);
+  failed.data=sample();failed.status=200;
+  button.onclick();button.onclick();offline.events.online();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(offline.calls.length,2);
+  assert.ok(button.hidden);
+  assert.equal(offline.timers.size,1);
+  assert.equal(offline.nodes['asset-price'].textContent,'11.12');
+  const stalled=await mount('stock','000001.sz',{status:429,retry:'18'});
+  assert.ok(stalled.nodes['research-retry'].disabled);
+  stalled.nodes['research-retry'].onclick();stalled.events.online();
+  assert.equal(stalled.calls.length,1);
+  const blocked=stalled.timers.values().next().value.ms;
+  assert.ok(blocked>=17000&&blocked<=18000,blocked);
   const text=()=>flatten(n['research-groups']);
   assert.deepEqual(page.calls,['../data/asset-research/stock/000001.SZ.json']);
   assert.equal(n['asset-title'].textContent,'平安银行');

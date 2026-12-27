@@ -189,6 +189,17 @@
     preload.href=sections;
     document.head.append(preload);
   }
+  if(page==='indices'){
+    // Same URLs and fetch modes as the router. The browser shares them with
+    // the client as soon as it can mount, without executing scripts twice.
+    for(const href of ['/index-room.js?v=765fdf3cad66b9b5','/index-room.css?v=f15efe0d4b37f0f5',
+                       '/market-directory.js?v=4f1be035452521a4']){
+      const link=document.createElement('link');
+      link.rel='preload';
+      link.as=href.includes('.css?')?'style':'script';
+      link.href=href;document.head.append(link);
+    }
+  }
   const foreign = ['HSI','HKTECH','HKAH','SPX','IXIC','DJI'].includes(new URLSearchParams(location.search).get('index'));
   // Missing minutes have no price, even when a line spans the gap.
   function drawSession(data,day){
@@ -304,7 +315,7 @@
       input.addEventListener('compositionend',()=>delete input.dataset.ime);
       box.append(input);
     }
-    if(page!=='overview'&&page!=='news-policy'||foreign||box.childElementCount)return;
+    if(page!=='overview'&&page!=='indices'&&page!=='news-policy'||foreign||box.childElementCount)return;
     let data;
     try { data=JSON.parse(document.getElementById('market-opening')?.content?.textContent); }
     catch { return; }
@@ -368,7 +379,7 @@
   if(document.readyState==='loading'){
     document.addEventListener('readystatechange',preview,{once:true});
     // A slow stylesheet at the end of the document can postpone readyState.
-    const ready=()=>document.getElementById(fast?'opening-readings':page==='overview'?'market-extra':'fund-pane-listed');
+    const ready=()=>document.getElementById(fast?'opening-readings':page==='indices'?'market-opening':page==='overview'?'market-extra':'fund-pane-listed');
     if(!ready()){
       const waiting=new MutationObserver(()=>{
         if(ready()||window.GuanlanAppStarted){
@@ -408,7 +419,8 @@
     }
   }
   const initial = {
-    overview: foreign ? ['daily-market','live-quotes'] : ['live-quotes'],
+    overview: foreign ? ['index-market','live-quotes'] : ['live-quotes'],
+    indices: ['live-quotes','index-liquidity','overview-index-intraday','index-market','index-recovery'],
     news: ['cloud-news','policy-watch'],
     'news-announcements': ['company-announcements'],
     'news-policy': ['policy-watch'],
@@ -423,7 +435,7 @@
   const queue = new Map();
   for (const file of Object.hasOwn(initial,page)?initial[page]:[]) {
     const ctrl = new AbortController();
-    const timer = setTimeout(()=>{ctrl.abort();queue.delete(file);},file==='funds'?10000:45000);
+    const timer = setTimeout(()=>{ctrl.abort();queue.delete(file);},file==='funds'?10000:file.startsWith('index-')?6200:45000);
     const priority=quiet||file==='funds'?'low':'high';
     const start=()=>fetch('./data/'+(file==='funds'?'funds-list':file)+'.json',{cache:'no-cache',priority,signal:ctrl.signal});
     const promise=start()

@@ -684,6 +684,79 @@ class UsageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usage.workspace_liquidity({"schema_version":1,"items":{"stock:000001.SZ":{}}})
 
+    def test_index_session_keeps_raw_observations_and_no_unrelated_symbols(self):
+        points = [["2026-12-24T09:31:00+08:00", 3456.18]]
+        hsi = {"id": "HKTECH", "market": "HK", "history": [{"date": "2026-12-23", "close": 3450}]}
+        bars = {d: {"date": d, "close": 3500.01} for d in ("2026-12-25", "2026-12-23", "2026-12-24")}
+        raw = {"source": "sxdata_daily", "schema_version": 1, "trade_date": "2026-12-25",
+               "bars": {"sh000001": bars, "ignored": bars}, "stocks": {"ignored": {}},
+               "global_indices": {"HKTECH": hsi, "other": {}},
+               "global_intraday": {"HKTECH": {"points": points, "previous_close": 3450}, "other": {}}}
+        data = usage.index_market(raw)
+        self.assertEqual(data["global_indices"], {"HKTECH": hsi})
+        self.assertEqual(data["global_intraday"], {"HKTECH": raw["global_intraday"]["HKTECH"]})
+        self.assertEqual(data["bars"], {"sh000001": {d: bars[d] for d in sorted(bars)[-2:]}})
+        self.assertEqual(data["stocks"], {})
+        self.assertEqual(len(raw["bars"]["sh000001"]), 3)
+        for bad in ({"source": "wrong"}, {"bars": {"sh000001": {"2026-12-24": {"date": "2026-12-25"}}}}):
+            with self.assertRaises(ValueError):
+                usage.index_market({**raw, **bad})
+
+    def test_index_recovery_keeps_previous_and_live_sessions_independent(self):
+        old = {"trade_date": "2026-12-25", "series": {"sh000001": [["15:00", 3100]], "other": []},
+               "recovered": {"sh000001": [["14:59", 3102]], "other": [["14:59", 1200]]}}
+        raw = {"source": "sxdata_minute_recovery", "schema_version": 1, "trade_date": "2026-12-28",
+               "generated_at": "2026-12-28T08:05:00+08:00", "series": {}, "previous_session": old}
+        small = usage.index_recovery(raw)
+        self.assertEqual(small["series"], {})
+        self.assertEqual(small["trade_date"], "2026-12-28")
+        for key in ("series", "recovered"):
+            self.assertEqual(small["previous_session"][key], {"sh000001": old[key]["sh000001"]})
+        self.assertEqual(small["previous_session"]["trade_date"], old["trade_date"])
+        self.assertNotIn("other", json.dumps(small))
+        with self.assertRaises(ValueError):
+            usage.index_recovery({**raw, "series": None})
+
+    def test_index_valuation_catalog_is_versioned_and_never_uses_an_etf_row(self):
+        source = self.state/"quote-output/valuation-history/catalog.json"
+        out = self.state/"request-usage/public-index-valuations.json"
+        m = {"pe": {"as_of": "2026-11-30", "value": 15.2}, "pb": {"as_of": "2026-11-30", "value": 0}}
+        i = {"code": "HSI", "kind": "index", "metrics": m}
+        full = {"schema_version": 1, "items": [{**i, "kind": "fund", "metrics": {}}, i]}
+        site = self.state/"site"
+        site.mkdir()
+        versions = {}
+        usage.write_snapshot(source, full)
+        usage.publish_feeds(self.state, versions, site)
+        self.assertEqual(json.loads(out.read_bytes())["items"], [i])
+        v = usage.file_version(out)
+        usage.publish_feeds(self.state, versions, site)
+        self.assertEqual(usage.file_version(out), v)
+        m["pe"]["value"] = 16.5
+        usage.write_snapshot(source, full)
+        usage.publish_feeds(self.state, versions, site)
+        self.assertEqual(json.loads(out.read_bytes())["items"][0]["metrics"], m)
+        with self.assertRaises(ValueError):
+            usage.index_valuations({"schema_version": 1, "items": [full["items"][0]]})
+
+    def test_valuation_screen_preserves_dates_disclosure_denominators_and_zero(self):
+        metrics = {"pb": {"value": 0, "percentile": 0, "as_of": "2026-11-12"},
+                   "pe": {"value": 0.9, "percentile": None, "as_of": "2026-11-10"},
+                   "dv_ttm": {"value": 2, "cross_section_comparable": False},
+                   "unit_nav": {"value": 1.25}, "unpublished": {"value": None}}
+        s = {"code": "000001.SZ", "kind": "stock", "name": "示例", "taxonomy": "A股",
+             "as_of": "2026-11-12", "metrics": metrics, "private": "ignore"}
+        packet = {"schema_version": 1, "items": [s, {**s, "kind": "sector"},
+                                                  {**s, "code": "000002.SZ", "metrics": {}}]}
+        actual = usage.valuation_screen(packet, "stock")
+        self.assertEqual(len(actual["rows"]), 2)
+        self.assertEqual(actual["rows"][0], ["000001.SZ", "示例", "A股", "2026-11-12",
+            {"pb": [0, 0], "pe": [0.9, None, "2026-11-10"], "dv_ttm": [2, None, None, False]}])
+        self.assertEqual(actual["rows"][1][-1], {})
+        self.assertEqual(len(usage.valuation_screen(packet, "sector")["rows"]), 1)
+        with self.assertRaises(ValueError):
+            usage.valuation_screen(packet, "fund")
+
     def test_index_projection_tracks_only_valid_public_names_and_independent_updates(self):
         directory = self.state / "quote-output/equities/search.json"
         flow = self.state / "quote-output/valuation-history/liquidity.json"

@@ -26,7 +26,7 @@ from disclosure_interest import publish as publish_interest
 from public_snapshot_db import file_version, readonly, snapshot_query
 from recovery_receipts import board_gaps, schedule
 from quote_cadence import Cadence, period_keys, rows as quote_rows, window_key
-from market_opening import FILES as OPENING_FILES, market_opening, published_facts, settled_session
+from market_opening import FILES as OPENING_FILES, INDICES, market_opening, published_facts, settled_session
 
 MINUTE_RETENTION = 8*86400
 HOUR_RETENTION = 366*86400
@@ -870,7 +870,7 @@ def public_training_progress(raw):
     return result
 
 
-def project_file(source,target,transform,previous,dependency=None):
+def project_file(source,target,transform,previous,dependency=None,*,decoded=None):
     try:
         version = file_version(source)
     except FileNotFoundError:
@@ -878,7 +878,17 @@ def project_file(source,target,transform,previous,dependency=None):
     if dependency is not None:
         version = (version,dependency)
     if version!=previous or not target.is_file():
-        write_snapshot(target,transform(json.loads(source.read_bytes())))
+        # A changed quotation catalog feeds three subsets in a single pass.
+        # Share that decode only within this publication, never across versions.
+        if decoded is None:
+            packet = json.loads(source.read_bytes())
+        else:
+            key = (source, version)
+            if key not in decoded:
+                decoded.clear()
+                decoded[key] = json.loads(source.read_bytes())
+            packet = decoded[key]
+        write_snapshot(target,transform(packet))
     return version
 
 
@@ -1044,6 +1054,105 @@ def index_liquidity(packet, directory, version):
     if names:
         compact["index"] = names
     return compact
+
+
+# These projections read existing public files. They never call an upstream,
+# substitute a tracker or change a timestamp. Do not project over a missing file.
+GLOBAL_INDICES = frozenset(("HSI", "HKTECH", "HKAH", "DJI", "SPX", "IXIC"))
+
+
+def index_market(packet):
+    """Keep each global series intact. Domestic tiles use the latest two closes."""
+    if (packet.get("schema_version") != 1 or packet.get("source") != "sxdata_daily"
+            or not isinstance(packet.get("bars"), dict)):
+        raise ValueError("invalid daily market")
+    result = {"schema_version": 1, "source": packet["source"], "trade_date": packet.get("trade_date"),
+              "bars": {}, "stocks": {}}
+    for code, rows in packet["bars"].items():
+        if code not in INDICES:
+            continue
+        if not isinstance(rows, dict) or any(not isinstance(r, dict) or r.get("date") != d for d, r in rows.items()):
+            raise ValueError("invalid index closes")
+        result["bars"][code] = {d: rows[d] for d in sorted(rows)[-2:]}
+    for field in ("global_indices", "global_intraday"):
+        rows = packet.get(field) or {}
+        if not isinstance(rows, dict):
+            raise ValueError("invalid global markets")
+        result[field] = {code: row for code, row in rows.items() if code in GLOBAL_INDICES}
+    if not result["bars"] and not result["global_indices"]:
+        raise ValueError("empty index market")
+    return result
+
+
+def index_recovery(packet):
+    """Both sessions need the actual observations as well as recovered minutes."""
+    if packet.get("schema_version") != 1 or packet.get("source") != "sxdata_minute_recovery":
+        raise ValueError("invalid recovery")
+
+    def session(body):
+        day = body.get("trade_date")
+        if not isinstance(day, str) or not isinstance(body.get("series"), dict):
+            raise ValueError("missing recovery session")
+        result = {"trade_date": day}
+        for field in ("series", "recovered"):
+            source = body.get(field, {})
+            if not isinstance(source, dict):
+                raise ValueError("invalid minute series")
+            result[field] = {code: rows for code, rows in source.items() if code in INDICES}
+        return result
+
+    result = {k: packet[k] for k in ("schema_version", "source", "generated_at", "last_sample") if k in packet}
+    result.update(session(packet))
+    if packet.get("previous_session") is not None:
+        result["previous_session"] = session(packet["previous_session"])
+    return result
+
+
+def index_valuations(packet):
+    """Project the index rows from the exact catalog used by the valuation screen."""
+    if packet.get("schema_version") != 1 or not isinstance(packet.get("items"), list):
+        raise ValueError("invalid valuation catalog")
+    items = []
+    for row in packet["items"]:
+        if row.get("kind") != "index":
+            continue
+        code = row.get("code")
+        if not isinstance(code, str) or not isinstance(row.get("metrics"), dict):
+            raise ValueError("invalid index valuation")
+        items.append({k: row[k] for k in ("kind", "code", "name", "taxonomy", "as_of", "metrics") if k in row})
+    if not items:
+        raise ValueError("empty index valuations")
+    return {"schema_version": 1, "generated_at": packet.get("generated_at"), "items": items}
+
+
+def valuation_screen(packet, kind):
+    """Only public filter inputs. Keep even empty instruments in the denominator."""
+    if kind not in ("sector", "stock", "fund") or packet.get("schema_version") != 1 or not isinstance(packet.get("items"), list):
+        raise ValueError("invalid valuation screen")
+    rows = []
+    for item in packet["items"]:
+        if item.get("kind") != kind:
+            continue
+        if not isinstance(item.get("code"), str) or not isinstance(item.get("metrics"), dict):
+            raise ValueError("invalid valuation row")
+        metrics = {}
+        for name, metric in item["metrics"].items():
+            # Unit NAV isn't a cross-sectional filter. Preserve zero and
+            # incomparable observations separately for the disclosure count.
+            if name == "unit_nav" or metric.get("value") is None:
+                continue
+            cell = [metric["value"], metric.get("percentile")]
+            different = metric.get("as_of") and metric["as_of"] != item.get("as_of")
+            if different or metric.get("cross_section_comparable") is False:
+                cell.append(metric.get("as_of"))
+            if metric.get("cross_section_comparable") is False:
+                cell.append(False)
+            metrics[name] = cell
+        rows.append([item["code"], item.get("name"), item.get("taxonomy"), item.get("as_of"), metrics])
+    if not rows:
+        raise ValueError("empty valuation screen")
+    return {"schema_version": 1, "kind": kind, "generated_at": packet.get("generated_at"),
+            "as_of": packet.get("as_of"), "rows": rows}
 
 
 def live_health(state):
@@ -1302,16 +1411,27 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         revision = file_version(directory)
     except OSError:
         revision = None
+    catalog = state / "quote-output/valuation-history/catalog.json"
+    decoded = {}
     for name, source, project in (
         ("economic-calendar-current", state/"quote-output/economic-calendar.json", current_calendar),
         ("workspace-view", state/"request-usage/public-overview-view.json", workspace_view),
         ("workspace-liquidity", state/"quote-output/valuation-history/liquidity.json", workspace_liquidity),
+        ("index-market", state/"quote-output/daily-market.json", index_market),
+        ("index-recovery", state/"quote-output/minute-recovery.json", index_recovery),
+        ("index-valuations", catalog, index_valuations),
+        ("sector-valuations", catalog, lambda raw: valuation_screen(raw, "sector")),
+        ("stock-valuations", catalog, lambda raw: valuation_screen(raw, "stock")),
+        ("fund-screen", state/"quote-output/fund-valuations/catalog.json", lambda raw: valuation_screen(raw, "fund")),
         ("index-liquidity", state/"quote-output/valuation-history/liquidity.json",
          lambda raw: index_liquidity(raw, directory, revision)),
     ):
         try:
+            if source != catalog:
+                decoded.clear()
             versions[name] = project_file(source, state/"request-usage"/("public-"+name+".json"),
-                                          project, versions.get(name), revision if name == "index-liquidity" else None)
+                                          project, versions.get(name), revision if name == "index-liquidity" else None,
+                                          decoded=decoded if source == catalog else None)
             if strict and source.exists() and versions[name] is None:
                 failed.append(name)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):

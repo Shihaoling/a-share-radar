@@ -137,6 +137,8 @@
 #app .segmented button.active {background:var(--market-surface);color:var(--workspace-accent);box-shadow:0 1px 3px #102d5024,inset 0 1px 0 #ffffff35;font-weight:600}
 #app .text-button {font-size:13px;color:var(--workspace-accent)}
 #app .market-overview {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--workspace-gap);overflow-anchor:none}
+/* Expanding an event at the end of the calendar must not pin the footer. */
+#app .market-overview + .footnote {overflow-anchor:none}
 #app .market-overview>* {margin-block:0;min-width:0}
 #app .overview-index-heading {align-items:center;gap:20px}
 /* Text outside cards needs extra contrast while the sky passes through midtones. */

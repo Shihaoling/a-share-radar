@@ -158,7 +158,32 @@ const RadarResearch = (() => {
     shared.hidden=!same;shared.textContent=same?caption(data.quote_at,data.quote_basis):'';
     get('asset-price-time').hidden=Boolean(same);get('asset-change-time').hidden=Boolean(same);
   }
-  function mount(type,code,standalone=false,onData) {
+  // One abortable read is shared by the early entry and the mounted view.
+  // Validate the identity before requesting a file and again before display.
+  function begin(type,code) {
+    if (!valid(type,code)) return null;
+    const url='../data/asset-research/'+type+'/'+encodeURIComponent(code)+'.json';
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),10000);
+    const result=(async()=>{
+      try {
+        const response=await fetch(url,{cache:'no-cache',signal:controller.signal,priority:'high'});
+        if (!response.ok) {
+          const error=new Error(String(response.status));
+          const retry=response.headers?.get?.('Retry-After');
+          if (retry) error.retryAt=/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry);
+          throw error;
+        }
+        const data=await response.json();
+        if (!payload(data,type,code)) throw new Error('schema');
+        return {data};
+      } catch (error) {
+        return {error};
+      } finally { clearTimeout(timeout); }
+    })();
+    return {controller,result};
+  }
+  function mount(type,code,standalone=false,onData,opening=null) {
     const status=document.getElementById('research-status');
     if (!valid(type,code)) {status.textContent='代码或市场类型无效，请从行情目录选择标的。';return;}
     if (standalone) {
@@ -171,7 +196,16 @@ const RadarResearch = (() => {
         if (type === 'index') fundLink.href = '../funds/?index=' + encodeURIComponent(code);
       }
     }
-    let last=null, lastMetrics='', lastQuote='', timer=null, active=null, restart=false, failures=0;
+    let last=null, lastMetrics='', lastQuote='', timer=null, active=null, restart=false, failures=0, retryAt=0;
+    const retry=document.getElementById('research-retry');
+    if (retry) {
+      retry.hidden=true;
+      retry.onclick=()=>{
+        if (document.hidden || active || Date.now()<retryAt) return;
+        clearTimeout(timer);
+        void refresh();
+      };
+    }
     const host=document.getElementById('asset-chart');
     let chartKey;
     function renderChart(data) {
@@ -186,21 +220,22 @@ const RadarResearch = (() => {
       } catch {host.textContent='行情图暂时无法绘制。';}
     }
     renderChart(null);
-    const url='../data/asset-research/'+type+'/'+encodeURIComponent(code)+'.json';
     function schedule(wait) {
       clearTimeout(timer);
-      if (!document.hidden) timer=setTimeout(refresh,wait);
+      if (!document.hidden) timer=setTimeout(refresh,Math.min(2147483647,wait));
     }
     async function refresh() {
       if (document.hidden || active) return;
-      const abort=new AbortController();
-      active=abort;
-      const timeout=setTimeout(()=>abort.abort(),10000);
+      if (retryAt>Date.now()) {schedule(retryAt-Date.now());return;}
+      const request=opening||begin(type,code);
+      opening=null;
+      active=request.controller;
+      if (retry) retry.disabled=true;
+      let transient=false;
       try {
-        const response=await fetch(url,{cache:'no-cache',signal:abort.signal});
-        if (!response.ok) throw new Error(String(response.status));
-        const data=await response.json();
-        if (!payload(data,type,code)) throw new Error('schema');
+        const {data,error}=await request.result;
+        if (error) throw error;
+        if (active.signal.aborted||restart||document.hidden) return;
         if (!document.hidden && (!last || !(stamp(last.generated_at)>stamp(data.generated_at)))) {
           const today=localTime.format(new Date()).replaceAll('/','-').slice(0,10);
           const values=JSON.stringify([today,data.metrics]);
@@ -216,18 +251,26 @@ const RadarResearch = (() => {
           last=data;
         } else if (!document.hidden && last) researchSummary(last);
         failures=0;
+        retryAt=0;
+        if (retry) retry.hidden=true;
       } catch (error) {
         if (!document.hidden && !restart) {
           failures=Math.min(failures+1,5);
+          transient=!last&&failures<=3&&!['403','404','429','schema'].includes(error.message);
+          if (Number.isFinite(error.retryAt)) retryAt=error.retryAt;
+          if (retry) retry.hidden=false;
           const message=last?'研究数据暂时无法更新，当前显示最近成功读取的数据。':
             error.message==='404'?'当前标的暂无已发布的研究数据，稍后自动再查。':'研究数据暂时无法读取，稍后自动重试。';
           if (status.textContent!==message) status.textContent=message;
           if (onData) onData(last,true);
         }
       } finally {
-        clearTimeout(timeout);
         active=null;
-        schedule(restart?0:refreshInterval(new Date(),last,failures));
+        if (retry) retry.disabled=retryAt>Date.now();
+        const normal=refreshInterval(new Date(),last,failures);
+        const wait=transient?Math.min(normal,2500*2**(failures-1)+new Date().getMilliseconds()):normal;
+        const remaining=retryAt-Date.now();
+        schedule(remaining>0?Math.max(1000,remaining):restart?0:wait);
         restart=false;
       }
     }
@@ -237,6 +280,12 @@ const RadarResearch = (() => {
       if (active) restart=true;
       else void refresh();
     });
+    if (typeof window!=='undefined') window.addEventListener?.('online',()=>{
+      if (!failures||active||document.hidden||Date.now()<retryAt) return;
+      clearTimeout(timer);
+      void refresh();
+    });
+    if (document.hidden&&opening) {opening.controller.abort();opening=null;}
     void refresh();
   }
   function refreshInterval(now,data,failures=0,activeDelay=5000) {
@@ -257,12 +306,27 @@ const RadarResearch = (() => {
     const until=opening*60000-ms;
     return until<base ? Math.min(base,until+500+now.getMilliseconds()) : base;
   }
-  return {valid,stamp,payload,metricCard,mount,refreshInterval};
+  return {valid,stamp,payload,metricCard,mount,refreshInterval,begin};
 })();
 
-if (typeof document!=='undefined' && document.getElementById('asset-detail')) {
+if (typeof document!=='undefined' && (document.getElementById('asset-detail')||document.currentScript?.hasAttribute?.('data-asset-entry'))) {
   const query=new URLSearchParams(location.search);
-  const type=query.get('type')||'';
-  if (type==='stock' || type==='index') RadarResearch.mount(type,(query.get('code')||'').toUpperCase(),true);
-  else document.getElementById('research-status').textContent='标的类型无效，请从行情目录选择股票或指数。';
+  const type=query.get('type')||'',code=(query.get('code')||'').toUpperCase();
+  const standalone=type==='stock'||type==='index';
+  const mount=opening=>{
+    if (standalone) RadarResearch.mount(type,code,true,null,opening);
+    else document.getElementById('research-status').textContent='标的类型无效，请从行情目录选择股票或指数。';
+  };
+  // On direct entry the async script may beat the header and the deferred chart.
+  // Overlap the request with their download and keep only one render path.
+  if (document.readyState==='loading'||document.readyState==='interactive'&&!window.AssetChart) {
+    const opening=standalone&&!document.hidden?RadarResearch.begin(type,code):null;
+    const ready=()=>{
+      document.removeEventListener('DOMContentLoaded',ready);
+      window.removeEventListener('load',ready);
+      mount(opening);
+    };
+    document.addEventListener('DOMContentLoaded',ready);
+    window.addEventListener('load',ready);
+  } else mount(null);
 }

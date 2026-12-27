@@ -22,7 +22,7 @@
     q.daily?'收盘':q.time?chinaClock.format(q.time).slice(0,5):'';
   // Draw only the observed path; use trading time to omit the noon break.
   function trace(item,day,cls) {
-    const global=isGlobalIndex(item),entry=state.cloudDaily?.global_intraday?.[item.id];
+    const global=isGlobalIndex(item),entry=indexMarket()?.global_intraday?.[item.id];
     const axis=global&&entry?.date===day?globalTicks(entry):null;
     const points=global?axis?.ticks:storedSession(item,day);
     if(!points||points.length<3)return null;
@@ -42,25 +42,40 @@
       s('circle',{cx:100,cy:path.at(-1)[1],r:1.8,fill:'currentColor'}));
     return svg;
   }
+  // Quote, directory and recovery updates arrive independently. Cache just
+  // the current inputs per tile. A replaced minute series (even a correction
+  // with an unchanged closing price) must redraw the sparkline.
+  const drawn=new Map();
   function paint(d) {
     if(room.ready&&root.isConnected&&state.preferences.autoRefresh){
       const rec=payload.get(tab);
       if(rec?.until<Date.now())read(tab);
-      if(lookup&&expires<Date.now())directory(false);
+      if((lookup||failed)&&expires<Date.now())directory(false);
     }
     const byId=new Map(d.market.map(x=>[x.id,x]));
     for(const [id,tile] of tiles){
-      const item=byId.get(id)||state.cloudDaily?.global_indices?.[id];
+      const item=byId.get(id)||indexMarket()?.global_indices?.[id];
       const ref=item&&isGlobalIndex(item)&&globalReference(item);
       const q=ref||(item&&displayQuote(item));
       const stale=!q||indexQuotePending(item,q)||!Number.isFinite(q.price);
       const day=q?.date||q?.day;
       const title=item?.name||lookup?.(V.codeOf(id)).find(x=>x.code===V.codeOf(id))?.name||V.codeOf(id);
+      if(!stale){
+        const global=isGlobalIndex(item);
+        const feed=global?indexMarket()?.global_intraday?.[id]:indexIntradayFeed(item);
+        const recovery=global?null:recoveredIndexMinutes();
+        const inputs=[title,day,q.price,q.change_pct,q.time,q.daily,ref?.timestamp,ref?.atClose,
+          item.live_quote?.quote_timestamp,item.live_quote?.price,item.live_quote?.timestamp_quality,
+          feed,recovery];
+        const old=drawn.get(id);
+        if(old&&inputs.every((x,i)=>Object.is(x,old[i])))continue;
+        drawn.set(id,inputs);
+      }else drawn.delete(id);
       tile.setAttribute('aria-label',title+' · '+(stale?'行情待更新':num(q.price)+'，'+pct(q.change_pct))+'，查看走势');
       const kind=sign(q?.change_pct);
       const meta=h('div',{class:'ix-quote-name'},h('strong',{},title),
         stale?null:h('time',{dateTime:day,title:day},day.slice(5)+' '+clock(q,item,ref)));
-      tile.replaceChildren(meta,stale?quoteLoading(true,byId.has(id)||id.startsWith('s')?['liveQuotes','cloudDaily']:['cloudDaily']):
+      tile.replaceChildren(meta,stale?quoteLoading(true,byId.has(id)||id.startsWith('s')?['liveQuotes','indexDaily']:['indexDaily']):
         h('div',{class:'ix-quote'},h('b',{},num(q.price)),h('span',{class:'ix-change '+kind},pct(q.change_pct)),trace(item,day,kind)));
     }
   }
@@ -78,10 +93,18 @@
   function read(key,force=false){
     const last=payload.get(key);
     if(last&&(last.job||!force&&last.until>Date.now()))return;
-    const url=key==='activity'?'/data/index-liquidity.json':'/data/valuation-history/catalog.json';
+    const url=key==='activity'?'/data/index-liquidity.json':'/data/index-valuations.json';
     const rec={data:last?.data};
     payload.set(key,rec);
-    rec.job=V.read(url).then(p=>{
+    const metrics=V.read(url,force).then(packet=>{
+      if(key==='valuation'&&(packet?.schema_version!==1||!Array.isArray(packet.items)||!packet.items.length||
+        !packet.items.every(row=>row?.kind==='index'&&typeof row.code==='string'&&row.metrics)))throw Error('index values');
+      return packet;
+    }).catch(error=>{
+      if(key!=='valuation'||window.GuanlanLeaving?.())throw error;
+      return V.read('/data/valuation-history/catalog.json',force);
+    });
+    rec.job=metrics.then(p=>{
       if(!p.items||p.schema_version!==1)throw Error('index metrics');
       let rows;
       if(key==='activity'){

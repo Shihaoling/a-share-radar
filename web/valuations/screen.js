@@ -13,18 +13,44 @@
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
   function grouped(s){return s.taxonomy || (s.kind==='fund'?(s.code.endsWith('.OF')?'场外公募':'场内基金'):kinds[s.kind]);}
   function option(text,value){const n=node('option',text);n.value=value;return n;}
-  async function load(k){
-    const scope=k==='fund'?'fund':'market';
-    if(!requests[scope])requests[scope]=V.read(scope==='fund'?'/data/fund-valuations/catalog.json':'/data/valuation-history/catalog.json').then(p=>{
-      if(!Array.isArray(p.items))throw Error();packets[scope]=p;return p;
-    }).catch(e=>{delete requests[scope];throw e;});
-    return requests[scope];
+  function unpack(k,p){
+    if(p?.schema_version!==1)throw Error('screen schema');
+    if(k==='index'){
+      if(!Array.isArray(p.items)||!p.items.length||p.items.some(r=>r?.kind!==k||!r.code||!r.name||!r.metrics))throw Error('index screen');
+      return p;
+    }
+    if(p.kind!==k||!Array.isArray(p.rows)||!p.rows.length)throw Error('screen rows');
+    return {items:p.rows.map(([code,name,taxonomy,as_of,cells])=>{
+      if(typeof code!=='string'||!code||!cells||typeof cells!=='object'||Array.isArray(cells))throw Error('screen row');
+      const metrics=Object.create(null);
+      for(const key of keys[k]){
+        const c=cells[key];
+        if(c===undefined)continue;
+        if(!Array.isArray(c)||c.length<2||!Number.isFinite(c[0])||c[1]!==null&&!Number.isFinite(c[1]))throw Error('screen cell');
+        metrics[key]={value:c[0],percentile:c[1],as_of:c[2]||as_of,cross_section_comparable:c[3]!==false};
+      }
+      return {kind:k,code,name,taxonomy,as_of,metrics};
+    })};
+  }
+  function load(k,force){
+    if(requests[k])return requests[k];
+    const url='/data/'+(k==='fund'?'fund-screen':k+'-valuations')+'.json';
+    const full='/data/'+(k==='fund'?'fund-valuations':'valuation-history')+'/catalog.json';
+    requests[k]=V.read(url,force).then(p=>unpack(k,p)).catch(async error=>{
+      if(window.GuanlanLeaving?.()||kind!==k)throw error;
+      const p=await V.read(full,force);
+      if(p?.schema_version!==1||!Array.isArray(p.items))throw Error('screen catalog');
+      const items=p.items.filter(s=>s?.kind===k&&s.code&&s.metrics);
+      if(!items.length)throw Error('empty screen');
+      return {items};
+    }).then(p=>packets[k]=p).finally(()=>{delete requests[k];});
+    return requests[k];
   }
   function range(id){return $(id).value===''?null:$(id).valueAsNumber;}
   function inRange(value,low,high){return (low===null||Number.isFinite(value)&&value>=low)&&(high===null||Number.isFinite(value)&&value<=high);}
   function clear(){searchTerm='';document.body.style.minHeight='';for(const id of ['lo','hi','plo','phi','search'])$(id).value='';$('tax').value='';selectedBin=null;page=0;}
   function setOptions(){
-    const packet=packets[kind==='fund'?'fund':'market'];
+    const packet=packets[kind];
     const all=packet.items.filter(s=>s.kind===kind);
     $('tax').replaceChildren(option('全部',''),...Array.from(new Set(all.map(grouped))).sort().map(s=>option(s,s)));
     metricOptions(all);
@@ -85,7 +111,7 @@
     }
   }
   function render(){
-    const packet=packets[kind==='fund'?'fund':'market'];if(!packet)return;
+    const packet=packets[kind];if(!packet)return;
     const key=$('metric').value, term=searchTerm.trim().toLowerCase(), tax=$('tax').value;
     const lo=range('lo'),hi=range('hi'),plo=range('plo'),phi=range('phi');
     const invalid=(lo!==null&&hi!==null&&lo>hi)||(plo!==null&&phi!==null&&plo>phi)||[plo,phi].some(x=>x!==null&&(x<0||x>100));
@@ -93,6 +119,7 @@
     const rows=[];
     for(const s of list){const m=s.metrics?.[key];if(!invalid&&m?.cross_section_comparable!==false&&Number.isFinite(m?.value)&&inRange(m.value,lo,hi)&&inRange(m.percentile,plo,phi))rows.push({s,m});}
     chart(rows,key);
+    if(!bins[selectedBin])selectedBin=null;
     const available=list.filter(s=>Number.isFinite(s.metrics?.[key]?.value)).length;
     $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+list.length.toLocaleString()+' 个标的披露此指标。';
     const bin=bins[selectedBin], matched=bin?rows.filter(r=>r.m.value>bin.low&&r.m.value<=bin.high):rows;
@@ -111,18 +138,42 @@
     }
     $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page<=0;$('next').disabled=page>=pages-1;
   }
-  async function choose(k,initialMetric){
+  let selection=0;
+  const fields=['tax','lo','hi','plo','phi','search','sort'];
+  function restore(s){
+    if(!s)return;
+    for(const id of fields){
+      const el=$(id),value=s[id];
+      if(typeof value==='string'&&(!el.options||[...el.options].some(o=>o.value===value)))el.value=value;
+    }
+    metricOptions(packets[kind].items,s.metric);
+    searchTerm=search.value;
+    if(Number.isSafeInteger(s.page))page=s.page;
+    if(Number.isSafeInteger(s.bin)&&s.metric===$('metric').value)selectedBin=s.bin;
+  }
+  async function choose(k,initialMetric,saved,force=false){
+    const token=++selection;
     kind=k;clear();$('sectors').hidden=true;
     for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.dataset.kind===k));
     $('rows').replaceChildren();$('chart').replaceChildren();$('chart-title').textContent=kinds[k]+'估值分布';$('scope').textContent='';$('chart-note').textContent='';$('count').textContent='正在读取'+kinds[k]+'目录…';
-    try{await load(k);if(k!==kind)return;setOptions();
+    $('page').textContent='';$('prev').disabled=$('next').disabled=true;
+    $('metric').replaceChildren();$('tax').replaceChildren();
+    try{await load(k,force);if(token!==selection)return;setOptions();
       if(initialMetric&&[...$('metric').options].some(o=>o.value===initialMetric))$('metric').value=initialMetric;
+      if(!searchTerm)restore(saved);
       render();}
-    catch{if(k===kind){$('count').replaceChildren(document.createTextNode('暂时无法读取目录　'));const b=node('button','重试');b.onclick=()=>choose(k);$('count').append(b);}}
+    catch{
+      if(token!==selection)return;
+      $('count').replaceChildren(document.createTextNode('暂时无法读取目录　'));
+      const b=node('button','重试');b.type='button';b.onclick=()=>choose(k,initialMetric,saved,true);$('count').append(b);
+    }
   }
-  for(const [k,title] of Object.entries(kinds)){const b=node('button',title);b.type='button';b.dataset.kind=k;b.onclick=()=>choose(k);$('tabs').append(b);}
+  for(const [k,title] of Object.entries(kinds)){
+    const b=node('button',title);b.type='button';b.dataset.kind=k;
+    b.onclick=()=>{if(k!==kind||!packets[k]&&!requests[k])choose(k);};$('tabs').append(b);
+  }
   for(const id of ['metric','tax','lo','hi','plo','phi','sort'])$(id).addEventListener('input',e=>{if(e.isComposing)return;
-    if(id==='tax'){const packet=packets[kind==='fund'?'fund':'market'];if(packet)metricOptions(packet.items,$('metric').value);}
+    if(id==='tax'){const packet=packets[kind];if(packet)metricOptions(packet.items,$('metric').value);}
     page=0;selectedBin=null;render();});
   const search=$('search');
   let searchTerm='',composing=false;
@@ -137,12 +188,23 @@
   search.addEventListener('compositionend',()=>{composing=false;filterSearch();});
   search.addEventListener('input',e=>{if(!composing&&!e.isComposing)filterSearch();});
   $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
-  $('reset').onclick=()=>{clear();if(packets[kind==='fund'?'fund':'market'])setOptions();$('sort').selectedIndex=0;render();};
+  $('reset').onclick=()=>{clear();if(packets[kind])setOptions();$('sort').selectedIndex=0;render();};
   window.GuanlanScreenContext=()=>{
     const chosen=bins[selectedBin];
     return {page:'valuations',asset_kind:kind,metric:$('metric').value,taxonomy:$('tax').value,query:$('search').value.trim(),
       lo:range('lo'),hi:range('hi'),plo:range('plo'),phi:range('phi'),bin_min:chosen?.low,bin_max:chosen?.high,sort:$('sort').value};
   };
   const query=new URLSearchParams(location.search),initial=query.get('kind');
-  choose(Object.hasOwn(kinds,initial)?initial:'sector',query.get('metric'));
+  // Keep filters on the existing history entry. No saved search in the URL,
+  // persistent storage or a new tab.
+  window.addEventListener('guanlan:save-view',event=>{
+    if(!event.detail||!packets[kind])return;
+    const filters={kind,metric:$('metric').value,bin:selectedBin,page};
+    for(const id of fields)filters[id]=$(id).value;
+    event.detail.valuation=filters;
+  });
+  const reading=window.GuanlanNavigation?.reading?.();
+  const saved=reading?.route===location.pathname+location.search+location.hash&&reading.valuation;
+  if(saved&&Object.hasOwn(kinds,saved.kind))choose(saved.kind,saved.metric,saved);
+  else choose(Object.hasOwn(kinds,initial)?initial:'sector',query.get('metric'));
 })();

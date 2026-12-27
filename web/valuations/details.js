@@ -28,15 +28,19 @@ window.GuanlanValuations = (() => {
     const value=String(raw||'').toUpperCase(), m=/^(SH|SZ)(\d{6})$/.exec(value);
     return m?m[2]+'.'+m[1]:value;
   }
-  function read(url) {
+  function read(url,force=false) {
     let entry=store.get(url);
-    if (!entry || Date.now()>entry.expires) {
-      const promise=fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(18000)})
+    if (!entry || !entry.busy&&(force===true||Date.now()>entry.expires)) {
+      // Reuse the actual pending fetch. WebKit does not always coalesce a
+      // fetch preload with the identical request made by both index panels.
+      const opening=!entry&&url==='/data/index-liquidity.json'&&window.GuanlanFirstRead?.take?.('index-liquidity');
+      const request=()=>fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(18000)});
+      const promise=(opening?opening.then(r=>r||request()):request())
         .then(r=>{if(!r.ok)throw Error('读取失败');return r.json();});
-      entry={promise,value:entry?.value,expires:Date.now()+(url.endsWith('etf-liquidity.json')||url.endsWith('.HK.json')?27500:180000)};store.set(url,entry);
+      entry={promise,busy:true,value:entry?.value,expires:Date.now()+(url.endsWith('etf-liquidity.json')||url.endsWith('.HK.json')?27500:180000)};store.set(url,entry);
       // Render resolved liquidity immediately when a live list replaces its rows.
-      promise.then(value=>{if(url.endsWith('liquidity.json'))entry.value=value;},
-        ()=>{if(store.get(url)===entry)entry.expires=Date.now()+5000;});
+      promise.then(value=>{entry.busy=false;if(url.endsWith('liquidity.json'))entry.value=value;},
+        ()=>{entry.busy=false;if(store.get(url)===entry)entry.expires=Date.now()+5000;});
     }
     return entry.promise;
   }
