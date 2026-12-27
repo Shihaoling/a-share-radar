@@ -757,6 +757,19 @@ class UsageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usage.valuation_screen(packet, "fund")
 
+    def test_fund_preview_keeps_off_exchange_choices_and_unpriced_denominators(self):
+        def row(code, values):
+            return [code, "示例", None, "2026-11-12", values]
+        screen={"kind":"fund", "schema_version":1, "rows":[
+            row("100001.OF", {"holding_pb":[2,5]}), row("510002.SH", {"premium_pct":[0,0]}),
+            row("510003.SH", {}), row("100004.OF", {"premium_pct":[1,None,None,False]})]}
+        data=usage.primary_screen(screen,"fund")
+        self.assertEqual(dict((k,n) for k,n,_ in data["groups"]),{"场外公募":2,"场内基金":2})
+        self.assertEqual(next(opts for group,_,opts in data["groups"] if group=="场外公募"),["holding_pb"])
+        self.assertEqual(data["rows"],[screen["rows"][1],screen["rows"][3]])
+        with self.assertRaises(ValueError):
+            usage.primary_screen(screen,"stock")
+
     def test_index_projection_tracks_only_valid_public_names_and_independent_updates(self):
         directory = self.state / "quote-output/equities/search.json"
         flow = self.state / "quote-output/valuation-history/liquidity.json"

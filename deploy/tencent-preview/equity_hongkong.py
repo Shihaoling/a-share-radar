@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 from equity_board import (PRIVATE, PUBLIC, HK, HK_CODE, WATCHED, number, recent_hk_day,
                           session, watched, last_completed, trading, decode, mixed_members,
                           encode, QUOTE_KEYS, publish_first, COUNTERS, counter_code)
+from hk_board_close import close_fields, positive, published_close
 from relay_quotes import publish
 from pipeline.calendar import shanghai_now
 from research_valuation import read_packet
@@ -232,10 +233,10 @@ def received(db, tag, now, count, wait=0):
 
 
 def settle_board(day, rows, terms, listed):
-    """Attach only verified fields to a matching same-day close.
+    """Keep the raw last trade and publish a distinct official closing sheet.
 
-    Keep the actual quote time. The two reports arrive independently, so
-    retain the first board's confirmations when the second one arrives.
+    Both boards can arrive independently. Neither the auction close nor its
+    change is ever inserted into an observed minute.
     """
     catalog = read_packet(PUBLIC/"catalog.json")
     by_code = {r[0]:r for r in catalog.get("HK", []) if len(r)>=4 and r[0] in listed}
@@ -254,17 +255,35 @@ def settle_board(day, rows, terms, listed):
         else:
             units[code]=unit
         by_code[code][2]=unit
-    publish(PRIVATE/"currencies.json", {"day":day,"items":units})
-    publish(PUBLIC/"catalog.json",catalog)
+    if terms:
+        publish(PRIVATE/"currencies.json", {"day":day,"items":units})
+        publish(PUBLIC/"catalog.json",catalog)
     snapshot = read_packet(PUBLIC/"hk.json")
-    if snapshot.get("day")!=day or snapshot.get("fields")!=list(QUOTE_KEYS):
+    target = date.fromisoformat(day)
+    windows = session("HK", target)
+    if not windows or (snapshot.get("day") or "") > day:
         return
+    if snapshot.get("day") != day:
+        snapshot = {"schema":1, "schema_version":1, "source":"hk_equity_quote",
+                    "day":day, "fields":list(QUOTE_KEYS), "items":{}, "no_trades":{}, "as_of":day}
+    if snapshot.get("fields")!=list(QUOTE_KEYS):
+        return
+    final = dict(published_close(snapshot).get("items", {}))
     confirmed = set(snapshot.get("confirmed",[]))
-    for code,_,close,prior,_,high,low,volume,amount,_ in rows:
-        item = snapshot.get("items",{}).get(code)
-        if not item or code not in by_code:
+    for code,observed,close,prior,opening,high,low,volume,amount,source in rows:
+        if (observed != day or source != "hkex" or code not in by_code or not positive(close)
+                or not positive(volume) or not valid_lines(day, code, listed[code] or FIRST, day)):
             continue
-        quote = decode(code,item)
+        item = snapshot.get("items",{}).get(code)
+        quote = decode(code,item) if item else {}
+        if quote.get("quote_date") != day:
+            quote = {}
+        raw = {"close":close, "previous_close":prior, "open":opening, "high":high,
+               "low":low, "volume":volume, "amount":amount}
+        result = close_fields(quote, {k:v for k,v in raw.items() if positive(v)})
+        # A day-only stamp is a close, never a manufactured trade timestamp.
+        final[code] = encode(dict(result, quote_timestamp=day))
+        confirmed.discard(code)
         if (quote.get("quote_date")!=day or quote.get("price")!=close or
                 quote.get("volume")!=volume or prior and quote.get("previous_close")!=prior):
             continue
@@ -272,9 +291,51 @@ def settle_board(day, rows, terms, listed):
             quote["amount"]=amount
             snapshot["items"][code]=encode(quote)
         confirmed.add(code)
+    if not final:
+        return
+    end = datetime.combine(target, windows[-1][1], HK)
+    snapshot["hkex_close"] = {"day":day, "source":"hkex", "session_end":end.isoformat(), "items":final}
     snapshot["confirmed"]=sorted(confirmed)
     publish(PUBLIC/"hk.json",snapshot)
     publish_first("HK",by_code,snapshot)
+
+
+def committed_closes(db, day, codes):
+    """Read the same merged bars as detail/history, by the (code,day) primary key."""
+    rows = []
+    for code in codes:
+        row = db.execute("""SELECT code,day,close,previous,opening,high,low,volume,amount,source
+                             FROM prices WHERE code=? AND day=? AND source='hkex'""",(code,day)).fetchone()
+        if row:
+            rows.append(row)
+    return rows
+
+
+def repair_board(db, now, listed, snapshot):
+    """Restore an already collected close after an outage or an older publication."""
+    day = recent_hk_day(now).isoformat()
+    if ((snapshot.get("day") or "") > day or day != last_completed("HK",now).date().isoformat()
+            or trading(now)):
+        return False
+    if snapshot.get("day") == day and (sheet := published_close(snapshot, now)):
+        # A crash between the atomic writes can leave only the small first page behind.
+        first = read_packet(PUBLIC/"hk-first.json")
+        if first.get("day") == day and first.get("hkex_total") == len(sheet["items"]):
+            return False
+        catalog = read_packet(PUBLIC/"catalog.json")
+        by_code = {r[0]:r for r in catalog.get("HK", []) if len(r)>=4 and r[0] in listed}
+        if not by_code:
+            return False
+        publish_first("HK", by_code, snapshot)
+        return True
+    if not db.execute("SELECT 1 FROM receipts WHERE tag IN (?,?) AND count>0",
+                      ("main-v2/"+day,"gem/"+day)).fetchone():
+        return False
+    rows = committed_closes(db,day,listed)
+    if not rows:
+        return False
+    settle_board(day,rows,{},listed)
+    return True
 
 
 def exchange_due(now, records):
@@ -343,8 +404,9 @@ def capture(db, now, listed, *, fetch=None):
     with db:
         db.executemany(INSERT_BAR, rows)
         if day == recent_hk_day(now).isoformat() and not trading(now):
+            committed = committed_closes(db,day,(r[0] for r in rows))
             db.execute("INSERT OR REPLACE INTO publications VALUES (?,?,?)",
-                       (tag,day,json.dumps([rows,terms],separators=(",",":"),allow_nan=False)))
+                       (tag,day,json.dumps([committed,terms],separators=(",",":"),allow_nan=False)))
         received(db, tag, now, len(rows), 60*86400)
         if not gem:
             received(db, "official/"+day, now, len(rows), 60*86400)
@@ -576,7 +638,10 @@ def run(seconds=46):
         db.executescript(SCHEMA)
         capture(db, now, listed)
         if not trading(now):
-            finish_unconfirmed(db,now,listed,read_packet(PUBLIC/"hk.json"))
+            snapshot=read_packet(PUBLIC/"hk.json")
+            finish_unconfirmed(db,now,listed,snapshot)
+            if repair_board(db,now,listed,snapshot):
+                print("HK board restored from exchange closes",flush=True)
         if now.minute == 20:
             with db:
                 db.execute("DELETE FROM minutes WHERE day<?", ((now.date()-timedelta(days=8)).isoformat(),))

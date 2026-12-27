@@ -33,10 +33,12 @@ window.GuanlanValuations = (() => {
     if (!entry || !entry.busy&&(force===true||Date.now()>entry.expires)) {
       // Reuse the actual pending fetch. WebKit does not always coalesce a
       // fetch preload with the identical request made by both index panels.
-      const opening=!entry&&url==='/data/index-liquidity.json'&&window.GuanlanFirstRead?.take?.('index-liquidity');
+      const early=!entry&&window.GuanlanAssetRead?.url===url&&window.GuanlanAssetRead;
+      if (early)delete window.GuanlanAssetRead;
+      const opening=early?.promise||!entry&&url==='/data/index-liquidity.json'&&window.GuanlanFirstRead?.take?.('index-liquidity');
       const request=()=>fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(18000)});
-      const promise=(opening?opening.then(r=>r||request()):request())
-        .then(r=>{if(!r.ok)throw Error('读取失败');return r.json();});
+      const promise=(opening?opening.then(r=>r||(!leaving&&request())):request())
+        .then(r=>{if(!r?.ok)throw Error('读取失败');return r.json();});
       entry={promise,busy:true,value:entry?.value,expires:Date.now()+(url.endsWith('etf-liquidity.json')||url.endsWith('.HK.json')?27500:180000)};store.set(url,entry);
       // Render resolved liquidity immediately when a live list replaces its rows.
       promise.then(value=>{entry.busy=false;if(url.endsWith('liquidity.json'))entry.value=value;},
@@ -44,11 +46,11 @@ window.GuanlanValuations = (() => {
     }
     return entry.promise;
   }
-  function detail(kind,code) {
+  function detail(kind,code,force=false) {
     if(!['fund','index','stock','sector'].includes(kind)||!/^(?:[0-9]{5,6}R?\.[A-Z]{2}|HSI|HKTECH|HKAH|SPX|DJI|IXIC)$/.test(code)) return Promise.resolve(null);
     if(kind==='fund') {
       if(!/^[0-9]{6}\.(OF|SZ|SH)$/.test(code))return Promise.resolve(null);
-      const shard=from=>read('/data/fund-valuations/'+code.slice(from,6)+'.json').then(p=>p.items?.[code]);
+      const shard=from=>read('/data/fund-valuations/'+code.slice(from,6)+'.json',force).then(p=>p.items?.[code]);
       // Older publishers and a rolling upgrade may only have the larger partition.
       const cache=window.GuanlanFundCache;
       const request=shard(3).catch(()=>null).then(item=>{
@@ -57,7 +59,7 @@ window.GuanlanValuations = (() => {
       });
       return cache?.inFlight ? cache.inFlight(request) : request;
     }
-    return read('/data/valuation-history/'+kind+'/'+code+'.json');
+    return read('/data/valuation-history/'+kind+'/'+code+'.json',force);
   }
   async function daily(kind,code){
     if(!window.GuanlanCycles?.valuationReader||
@@ -352,7 +354,8 @@ window.GuanlanValuations = (() => {
     if(s.loading||Date.now()<s.loaded)return;
     s.loading=true;
     const extension=daily(kind,code);
-    Promise.all([detail(kind,code),loadHistory()]).then(([packet,renderHistory])=>{
+    const force=s.force===true;s.force=false;
+    Promise.all([detail(kind,code,force),loadHistory()]).then(([packet,renderHistory])=>{
       if(mounted.get(host)!==s)return;
       if(packet?.code!==code||packet.kind!==kind)packet=null;
       if(packet?.name&&(!s.lastName||s.lastName===code)){
@@ -384,7 +387,7 @@ window.GuanlanValuations = (() => {
     }).catch(()=>{
       if(mounted.get(host)!==s)return;
       const msg=el('p','估值资料暂未取得。','val-muted'), retry=el('button','重新读取');retry.type='button';
-      retry.onclick=()=>{s.loaded=0;mount(host,kind,code,name);};
+      retry.onclick=()=>{s.force=true;s.loaded=0;mount(host,kind,code,name);};
       if(!s.packet)s.chart.replaceChildren(el('h3','估值与历史比较'),msg,retry);
       s.loaded=Date.now()+12000;
     }).finally(()=>{s.loading=false;});

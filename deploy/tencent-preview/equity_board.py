@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 
 from global_indices import SESSIONS, last_completed, session
 from pipeline.calendar import shanghai_now
+from hk_board_close import close_row, published_close
 from pipeline.data_service import gate_state
 from pipeline.stock_api import _Client, _Failure
 from relay_common import STATE, relay_client
@@ -359,6 +360,9 @@ def first_page(market, catalog, feed):
                 and str(row[idx["quote_timestamp"]]).startswith(day+"T")
                 and number(row[idx["price"]],positive=True) is not None)
     clean = {c:r for c,r in items.items() if c in catalog and valid(r)}
+    sheet = published_close(feed) if market == "HK" else {}
+    closes = {c:r for c,r in sheet.get("items", {}).items() if c in catalog and close_row(c,r,fields,day)}
+    clean.update(closes)
     if not clean:
         return None
     available = {code for code,row in idle.items() if code in catalog and code not in clean
@@ -382,10 +386,13 @@ def first_page(market, catalog, feed):
     if market=="HK":
         views["internet"] = group(INTERNET.intersection(catalog))
     wanted = {r[0] for view in views.values() for r in view["rows"]}
-    return {"schema":1, "market":market, "day":day, "fields":fields, "views":views,
-            "as_of":max(r[idx["quote_timestamp"]] for r in clean.values()),
-            "items":{c:clean[c] for c in sorted(wanted.intersection(clean))},
-            "no_trades":{c:idle[c] for c in sorted(wanted.intersection(available))}}
+    packet = {"schema":1, "market":market, "day":day, "fields":fields, "views":views,
+              "as_of":max(r[idx["quote_timestamp"]] for r in clean.values()),
+              "items":{c:clean[c] for c in sorted(wanted.intersection(clean))},
+              "no_trades":{c:idle[c] for c in sorted(wanted.intersection(available))}}
+    if closes:
+        packet["hkex_total"] = len(closes)
+    return packet
 
 
 def publish_first(market,catalog,feed):
@@ -541,6 +548,9 @@ def collect(now, *, seed=False, batches=4, fetch=fetch_batch):
         payload = {"schema":1, "schema_version":1, "source":"hk_equity_quote",
                    "day":day, "fields":QUOTE_KEYS, "items":items,
                    "as_of":max((v[2] for v in items.values()), default=None), "no_trades":idle}
+        # A late same-day seed can add true ticks but cannot undo a settlement.
+        if prior.get("day") == day and (settled := published_close(prior, now)):
+            payload["hkex_close"] = settled
         publish(path, payload)
         publish_first("HK",listed_hk,payload)
     publish(PRIVATE / "cursor.json", {"offset": next_cursor})

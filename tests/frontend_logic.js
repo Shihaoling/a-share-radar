@@ -1339,9 +1339,12 @@ async function runRefreshChecks(source) {
   assert.ok(overviewFiles.includes('economic-calendar-current.json'));
   assert.ok(overviewFiles.indexOf('economic-calendar-current.json')<overviewFiles.indexOf('daily-market.json'));
   assert.ok(overviewFiles.includes('economic-calendar.json'),'missing compact publication must request the full calendar');
-  for(const key of ['cloudDaily','relayIntraday','minuteRecovery','liveQuotes']){
+  assert.equal(requests.slice(requestStart).find(row=>row.file==='index-market.json')?.options.priority,'high');
+  assert.equal(overviewFiles.filter(f=>f==='daily-market.json').length,1);
+  // Simulate a separate cold foreign-index entry after the domestic rail.
+  for(const key of ['indexDaily','cloudDaily','relayIntraday','minuteRecovery','liveQuotes']){
     const task=api.publications.get(key);
-    if(task){task.retryAt=0;task.lastStartedAt=0;}
+    if(task){task.retryAt=0;task.lastStartedAt=0;task.failures=0;}
   }
   api.indexView.selected.china='HKTECH';
   const hongKongStart=requests.length;

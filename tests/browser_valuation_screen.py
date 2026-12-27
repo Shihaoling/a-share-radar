@@ -13,7 +13,7 @@ def check(browser, width):
     context = browser.new_context(offline=True, viewport={"width": width, "height": 860},
                                   has_touch=width < 800, is_mobile=width < 800)
     page = context.new_page()
-    errors, reads = [], []
+    errors, reads, stocks = [], [], []
     page.on("pageerror", lambda e: errors.append(str(e)))
     date = "2026-12-25"
     rows = [[f"{i:06}.SZ", "测试科技" + str(i), "A股", date,
@@ -41,7 +41,13 @@ def check(browser, width):
             return route.fulfill(json={"schema_version": 1, "items": [
                 {"kind": "index", "name": "示例", "code": "000300.SH", "as_of": date,
                  "metrics": {"pe": {"value": 20}, "pb": {"value": 1.7}}}]})
+        if path == "/data/stock-primary.json":
+            stocks.append("preview")
+            return route.fulfill(json={"schema_version": 1, "kind": "stock", "primary": "pe_ttm",
+                                       "groups": [["A股", 59, ["pe_ttm", "pb"]]],
+                                       "rows": [[*r[:4], {"pe_ttm": r[4]["pe_ttm"]}] for r in rows[:57]]})
         if path == "/data/stock-valuations.json":
+            stocks.append("all")
             return route.fulfill(json={"schema_version": 1, "kind": "stock", "rows": rows})
         return route.fulfill(json={"items": {}, "authenticated": False, "favorites": []})
 
@@ -54,9 +60,16 @@ def check(browser, width):
     page.locator("#vd-tabs [data-kind=stock]").click()
     expect(page.locator("#vd-rows tr")).to_have_count(25)
     expect(page.locator("#vd-count")).to_contain_text("57 个")
+    expect(page.locator("#vd-chart-note")).to_contain_text("57 / 59")
+    page.locator("#vd-tabs [data-kind=index]").click()
+    expect(page.locator("#vd-rows tr")).to_have_count(1)
+    page.locator("#vd-tabs [data-kind=stock]").click()
+    expect(page.locator("#vd-count")).to_contain_text("57 个")
+    assert stocks == ["preview"]
     page.select_option("#vd-tax", "A股")
     page.select_option("#vd-metric", "pb")
     expect(page.locator("#vd-chart-note")).to_contain_text("58 / 59")
+    assert stocks == ["preview", "all"]
     page.fill("#vd-search", "科技")
     page.fill("#vd-lo", "1")
     page.select_option("#vd-sort", "high")

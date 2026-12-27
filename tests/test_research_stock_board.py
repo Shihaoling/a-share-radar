@@ -108,6 +108,19 @@ class StockBoardTests(unittest.TestCase):
         self.assertIn("香港时间",answer)
         self.assertIn("500.00港元",self.ask("腾讯股价")["answer"])
 
+    def test_board_and_assistant_resolve_official_prices_only_after_session_end(self):
+        day=self.feed["day"]
+        self.feed["hkex_close"]={"source":"hkex","day":day,"session_end":day+"T16:10:00+08:00",
+                                 "items":{"00700.HK":[499,-1.75,day,1.4e9,None,None]}}
+        (self.market/"hk.json").write_text(json.dumps(self.feed))
+        self.assertEqual(board.row(self.store,"HK","00700.HK",day)["price"],500)
+        self.now=self.store.now=datetime.fromisoformat(day+"T16:45:00+08:00")
+        self.assertEqual(board.row(self.store,"HK","00700.HK",day)["price"],499)
+        text=self.ask("腾讯今日收盘价是多少")["answer"]
+        self.assertIn("499.00港元",text)
+        self.assertNotIn("500.00港元",text)
+        self.assertIn("港交所收盘",self.ask()["answer"])
+
     def test_hk_stock_close_during_auction(self):
         self.now=self.store.now=datetime.fromisoformat("2026-12-21T16:06:00+08:00")
         self.feed["items"]["00700.HK"][2]="2026-12-21T16:04:22+08:00"

@@ -11,6 +11,7 @@ import math
 
 from cycle_history import hongkong, sqlite_read
 from equity_board import HK, HK_CODE, HK_UNITS, decode, recent_hk_day, session, last_completed, COUNTERS, counter_code
+from hk_board_close import close_fields
 from relay_quotes import publish
 from research_factors import _entry
 from research_valuation import read_packet
@@ -156,13 +157,8 @@ def detail(store,code,now,*,read_only=False,quote_only=False):
                  (not quote or (quote.get("price")==close["close"] and quote.get("volume")==close.get("volume"))))
     q=dict(quote)
     if close and (not quote or official or checked):
-        if q and q.get("price")!=close["close"]:
-            for key in ("market_cap","hk_market_cap","pe","pb","annual_yield"):
-                q.pop(key,None)
-        q.update(close,price=close["close"],quote_date=day)
-        if close.get("previous_close"):
-            q["change_pct"]=(close["close"]/close["previous_close"]-1)*100
-        q.pop("quote_timestamp",None)
+        q=close_fields(quote,close)
+        q["quote_date"]=day
         idle=False
     at=q.get("quote_timestamp") or q.get("quote_date")
     basis="live" if q.get("quote_timestamp") else "close"

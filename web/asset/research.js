@@ -306,7 +306,7 @@ const RadarResearch = (() => {
     const until=opening*60000-ms;
     return until<base ? Math.min(base,until+500+now.getMilliseconds()) : base;
   }
-  return {valid,stamp,payload,metricCard,mount,refreshInterval,begin};
+  return {valid,stamp,payload,metricCard,mount,refreshInterval,begin,researchSummary};
 })();
 
 if (typeof document!=='undefined' && (document.getElementById('asset-detail')||document.currentScript?.hasAttribute?.('data-asset-entry'))) {
@@ -321,11 +321,36 @@ if (typeof document!=='undefined' && (document.getElementById('asset-detail')||d
   // Overlap the request with their download and keep only one render path.
   if (document.readyState==='loading'||document.readyState==='interactive'&&!window.AssetChart) {
     const opening=standalone&&!document.hidden?RadarResearch.begin(type,code):null;
-    const ready=()=>{
+    let started=false,summary;
+    function preview(){
+      if (started||!summary||document.hidden||document.readyState==='loading') return;
+      RadarResearch.researchSummary(summary);
+    }
+    if (opening) {
+      // Reuse the same valuation request when the chart scripts become ready.
+      const url='/data/valuation-history/'+type+'/'+code+'.json';
+      if (!window.GuanlanValuations && typeof AbortSignal!=='undefined' && AbortSignal.timeout) {
+        window.GuanlanAssetRead={url,promise:fetch(url,{signal:AbortSignal.timeout(18000),priority:'high'})
+          .catch(()=>null)};
+      }
+      opening.result.then(({data})=>{summary=data;preview();});
+      document.addEventListener('readystatechange',preview);
+    }
+    function plotted(event){
+      // All chart prerequisites precede the deferred plot. Other panels and
+      // the assistant are independent and may arrive substantially later.
+      if(event.target?.hasAttribute?.('data-asset-plot'))ready();
+    }
+    function ready(){
+      if (started)return;
+      started=true;
+      document.removeEventListener('readystatechange',preview);
       document.removeEventListener('DOMContentLoaded',ready);
+      document.removeEventListener('load',plotted,true);
       window.removeEventListener('load',ready);
       mount(opening);
-    };
+    }
+    document.addEventListener('load',plotted,true);
     document.addEventListener('DOMContentLoaded',ready);
     window.addEventListener('load',ready);
   } else mount(null);

@@ -1147,7 +1147,7 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=4f1be035452521a4'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=269f1f7938d92b96'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
@@ -1181,7 +1181,7 @@ function mountDirectory(){
 // the directory sort even while the reader is on the other end of the page.
 let indexPanel;
 function indexAssets(){
- return Promise.all([fundAsset('/index-room.js?v=765fdf3cad66b9b5'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=4f1be035452521a4')]);
+ return Promise.all([fundAsset('/index-room.js?v=765fdf3cad66b9b5'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=269f1f7938d92b96')]);
 }
 function indicesPage(d){
  if(!indexPanel)indexPanel=h('div',{class:'index-room'});
@@ -3509,7 +3509,13 @@ function refreshDashboard(){
 function overviewCoreFeed(spec){
  if(spec.key==='liveQuotes')return true;
  const overseas=indexView.region==='foreign'||globalIndexOrder.includes(indexView.selected[indexView.region]);
- return overseas?spec.key===(state.cloudDaily||publications.get('indexDaily')?.failures?'cloudDaily':'indexDaily'):spec.key==='overviewIndexIntraday'||spec.key==='minuteRecovery';
+ const first=!state.cloudDaily&&!publications.get('indexDaily')?.failures;
+ if(overseas)return spec.key===(first?'indexDaily':'cloudDaily');
+ // The opening rail also contains HK indices. Start their small view before
+ // large offscreen archives, and leave constrained connections on one read.
+ if(spec.key==='indexDaily')return first&&!window.navigator?.connection?.saveData&&
+   !/2g/.test(window.navigator?.connection?.effectiveType);
+ return spec.key==='overviewIndexIntraday'||spec.key==='minuteRecovery';
 }
 const overviewNextKeys=['marketReading','weekendBrief','economicCalendar','cloudDaily','marketFundamentals','relayStocks','overviewData',
  'dailyFlows','chinaBondYields','etfShareMoves','relayIntraday','minuteRecovery','sectorHot','thsCatalog'];

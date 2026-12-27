@@ -11,6 +11,8 @@ import math
 import re
 from zoneinfo import ZoneInfo
 
+from hk_board_close import close_row, published_close
+
 LOCAL=ZoneInfo("Asia/Shanghai")
 NEW_YORK=ZoneInfo("America/New_York")
 US={"DJI","SPX","IXIC"}
@@ -105,7 +107,14 @@ def project(body,kind,field):
     elif field=="items" and body.get("source")=="hk_equity_quote":
         if body.get("fields",[])[:3]!=["price","change_pct","quote_timestamp"]:
             return {}
+        sheet=published_close(body)
+        official=sheet.get("items",{})
+        for code,entry in official.items():
+            if close_row(code,entry,body["fields"],body.get("day")):
+                add("stock",code,sheet["session_end"],entry[1],"收盘")
         for code,entry in rows.items():
+            if close_row(code,official.get(code),body["fields"],body.get("day")):
+                continue
             if (isinstance(entry,list) and len(entry)>2 and isinstance(entry[2],str) and
                 entry[2][:10]==body.get("day") and re.fullmatch(r"[0-9]{5}\.HK",code)):
                 add("stock",code,entry[2],entry[1],"分时")

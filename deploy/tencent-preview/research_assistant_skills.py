@@ -1355,6 +1355,14 @@ class Published:
                 latest_closed=last_completed("HK", self.now).date().isoformat()
                 if quote.get("quote_basis")=="close" and date_of(quote.get("quote_at"))>latest_closed:
                     quote={}
+                if snapshot.get("quote_source")=="hkex" and snapshot["quote_timestamp"]<=latest_closed:
+                    settled=snapshot["quote_timestamp"]
+                    if settled>=date_of(quote.get("quote_at")):
+                        quote.update(price=snapshot["price"],quote_at=settled,quote_basis="close")
+                        for key in ("change_pct","change_at","change_basis"):
+                            quote.pop(key,None)
+                        if number(snapshot.get("change_pct")):
+                            quote.update(change_pct=snapshot["change_pct"],change_at=settled,change_basis="close")
                 stock_board.add_hk_facts(study,snapshot,quote,packet)
             if not snapshot and kind == "stock" and not hk:
                 snapshot = daily.get("stocks", {}).get(code, {})

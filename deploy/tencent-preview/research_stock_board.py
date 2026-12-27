@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 from global_indices import SESSIONS, session
+from hk_board_close import close_row, published_close
 from pipeline.calendar import is_trading_day
 
 SCOPES = {"internet":"港股互联网科技", "HK":"港股", "CN":"A 股"}
@@ -108,17 +109,22 @@ def row(store, market, code, day):
     if not day or feed.get("schema")!=1 or feed.get("day")!=day or code not in catalog(store,market):
         return {}
     fields=feed.get("fields")
-    values=(feed.get("items") or {}).get(code)
+    official=published_close(feed,store.now).get("items",{}).get(code) if market=="HK" else None
+    closed=bool(isinstance(fields,list) and close_row(code,official,fields,day))
+    values=official if closed else (feed.get("items") or {}).get(code)
     if not (isinstance(fields,list) and isinstance(values,list) and
             all(isinstance(k,str) for k in fields) and len(set(fields))==len(fields)):
         return {}
     q=dict(zip(fields,values))
-    try:
-        stamp=datetime.fromisoformat(q["quote_timestamp"])
-        if stamp.tzinfo is None or stamp>store.now or stamp.astimezone(SESSIONS["HK"]).date().isoformat()!=day:
+    if closed:
+        q.update(quote_basis="close",quote_source="hkex")
+    else:
+        try:
+            stamp=datetime.fromisoformat(q["quote_timestamp"])
+            if stamp.tzinfo is None or stamp>store.now or stamp.astimezone(SESSIONS["HK"]).date().isoformat()!=day:
+                return {}
+        except (TypeError,ValueError,KeyError):
             return {}
-    except (TypeError,ValueError,KeyError):
-        return {}
     if not number(q.get("price")) or q["price"]<=0:
         return {}
     q["currency"]=hk_unit(store,code) if market=="HK" else "元"
@@ -150,7 +156,11 @@ def board_answer(store, context, question, summary):
     if not valid:
         return f"{SCOPES[section]}本页 {len(codes)} 只股票暂无 {day} 的成交报价。",[]
     latest=max(q["quote_timestamp"] for _,q in valid)
-    title=f"{SCOPES[section]}本页 {len(codes)} 只股票，最新报价 {day} {latest[11:19]} [1]"
+    official=sum(q.get("quote_source")=="hkex" for _,q in valid)
+    timing=(f"{day} 港交所收盘数据" if official==len(valid) else
+            f"{day}，其中 {official} 只采用港交所收盘数据，其余报价截至 {latest[11:19]}" if official else
+            f"最新报价 {day} {latest[11:19]}")
+    title=f"{SCOPES[section]}本页 {len(codes)} 只股票，{timing} [1]"
     lines=[title+"。"]
     if moves and (summary or "成交额" not in request):
         up=sum(v>0 for v,_ in moves)

@@ -256,7 +256,8 @@
     const {rows,total,counts}=view;
     if(!Number.isSafeInteger(total)||total<1||!Array.isArray(rows)||rows.length!==Math.min(size,total)
         ||!Array.isArray(counts)||counts.length!==4||counts.some(n=>!Number.isSafeInteger(n)||n<0)
-        ||counts.reduce((a,b)=>a+b,0)>total||!packet.as_of?.startsWith(packet.day+'T'))return null;
+        ||counts.reduce((a,b)=>a+b,0)>total||!(packet.as_of?.startsWith(packet.day+'T')||
+          mk==='HK'&&packet.as_of===packet.day&&packet.hkex_total>0))return null;
     const seen=new Set();
     for(const row of rows){
       const code=row?.[0];
@@ -390,8 +391,9 @@
         const td=el('td','field-'+key);
         if(key==='quote_timestamp'){
           const ts=q?.quote_timestamp||idle?.[0];
-          td.textContent=ts?ts.slice(11,19):'—';
-          td.title=ts?day+' '+ts.slice(11,19):'';
+          const close=r.kind==='HK'&&q&&ts===day;
+          td.textContent=close?'收盘':ts?ts.slice(11,19):'—';
+          td.title=close?day+' · 港交所收盘':ts?day+' '+ts.slice(11,19):'';
         }else if(key==='price'&&!q){
           td.textContent=idle?'未成交':'待更新';td.classList.add('stock-missing');
         }else{
@@ -422,7 +424,13 @@
         const active=b.dataset.scope===scope;
         b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
       }
-      status.textContent=[period,usable&&feed.as_of?'最新报价 '+feed.as_of.slice(11,19):failed?'行情读取失败':'行情更新中…',
+      // Official closes and actual intraday ticks have distinct time bases.
+      // A closing auction is never treated as a sampled minute.
+      const sheet=usable&&mk==='HK'&&feed.hkex_close;
+      const closes=sheet?.source==='hkex'&&sheet.day===period&&sheet.session_end?.startsWith(period+'T')&&
+        Date.parse(sheet.session_end)<=Date.now()?sheet.items:null;
+      const closed=usable&&mk==='HK'?(preview?feed.hkex_total:closes&&Object.keys(closes).length):0;
+      status.textContent=[period,closed?'收盘行情':usable&&feed.as_of?'最新报价 '+feed.as_of.slice(11,19):failed?'行情读取失败':'行情更新中…',
         '价格和成交额单位为'+unit].filter(Boolean).join(' · ');
       notice.hidden=true;notice.replaceChildren();
       if(failed||!directory&&!preview){
@@ -430,7 +438,8 @@
         notice.textContent=failed?(usable?'本轮未能刷新，保留上次同日读数。':'目录或行情尚未载入。'):'正在载入股票目录…';
         if(failed)notice.append(button('重新读取',()=>reload(true),'outline-button'));
       }
-      const sourceTag=mk==='HK'?(feed?.confirmed?.length?
+      const sourceTag=closed?'港交所收盘数据 · 全市场 '+closed.toLocaleString('zh-CN')+' 只。其余标的保留实际报价时间。':
+        mk==='HK'?(feed?.confirmed?.length?
         '腾讯行情 · 港交所已核对 '+feed.confirmed.length.toLocaleString('zh-CN')+' 只收盘价和成交量。':
         '腾讯行情 · 各股报价时间见表内。'):'沪深北交易行情 · 按各股实际报价时间展示。';
       source.textContent=scope==='internet'?'选取网站关注的港股互联网与科技公司。'+sourceTag:sourceTag;
@@ -447,7 +456,12 @@
       const selected=preview?preview.rows.map(row=>item(mk,row)):filter().slice();
       const total=preview?preview.total:selected.length;
       const positions=usable?Object.fromEntries(feed.fields.map((v,i)=>[v,i])):{};
-      const get=r=>usable&&feed.items[r.code],idle=r=>usable&&feed.no_trades?.[r.code];
+      const get=r=>{
+        const row=closes?.[r.code];
+        return Array.isArray(row)&&row[2]===period&&row.length===feed.fields.length&&Number.isFinite(row[0])&&row[0]>0?
+          row:usable&&feed.items[r.code];
+      };
+      const idle=r=>usable&&!get(r)&&feed.no_trades?.[r.code];
       const raw=(r,key)=>get(r)?.[positions[key]];
       let [up,flat,down,untraded]=preview?.counts||[0,0,0,0];
       if(!preview)for(const r of selected){
@@ -529,7 +543,14 @@
         if(!reading&&(norm(query)||page>0||sort!=='amount'||direction!==-1))paint();
       });
       const getFeed=load(mk.toLowerCase(),force?0:24000).then(d=>{
-        if(!quotes[mk]||d.day>quotes[mk].day||d.day===quotes[mk].day&&(d.as_of||'')>=(quotes[mk].as_of||''))quotes[mk]=d;
+        const prior=quotes[mk];
+        if(!prior||d.day>prior.day)quotes[mk]=d;
+        else if(d.day===prior.day){
+          const recent=(d.as_of||'')>=(prior.as_of||'')?d:prior;
+          // A slower raw response cannot replace an already received close.
+          const closed=mk==='HK'&&(d.hkex_close||prior.hkex_close);
+          quotes[mk]=closed?{...recent,hkex_close:closed}:recent;
+        }
       });
       const results=await Promise.allSettled([getRows,getFeed]);
       if(job!==n||!host.isConnected)return;

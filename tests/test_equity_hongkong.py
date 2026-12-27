@@ -102,6 +102,17 @@ class HongKongHistoryTest(unittest.TestCase):
             self.assertEqual(publish.call_args.args[1][0][0],CODE)
             self.assertEqual(db.execute("SELECT count(*) FROM publications").fetchone(),(0,))
 
+    def test_published_rows_use_the_committed_previous_and_open(self):
+        from datetime import datetime
+        now=datetime.fromisoformat(DAY+"T21:00:00+08:00")
+        with closing(sqlite3.connect(":memory:")) as db, patch.object(h,"settle_board") as publish:
+            db.executescript(h.SCHEMA)
+            db.execute(h.INSERT_BAR,(CODE,DAY,340,345,346,348,339,5,1700,"tencent_checked"))
+            row=(CODE,DAY,341,None,None,347.6,339,7,2400,"hkex")
+            with patch.object(h,"exchange_rows",return_value=[row]):
+                h.capture(db,now,LISTED,fetch=lambda url:REPORT)
+            self.assertEqual(publish.call_args.args[1][0][2:5],[341,345,346])
+
     def test_main_publication_failure_does_not_defer_gem(self):
         import datetime as dt
         now=dt.datetime.fromisoformat("2026-12-18T21:00:00+08:00")
@@ -144,6 +155,49 @@ class HongKongHistoryTest(unittest.TestCase):
                 self.assertEqual(snap["items"][code][8],6600. if good else None)
                 self.assertEqual(snap["items"][code][2],q[2])
                 self.assertEqual(h.read_packet(h.PUBLIC/"catalog.json")["HK"][0][2],"CNY")
+
+    def test_restore_short_day_from_committed_closes_keeps_true_ticks(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from datetime import datetime
+        day="2026-12-24"
+        now=datetime.fromisoformat("2026-12-27T09:00:00+08:00")
+        date=day+"T11:59:59+08:00"
+        codes={"03328.HK":"2011-03-01","00700.HK":"2004-06-16"}
+        raw=board.encode(dict(price=8,previous_close=9,change_pct=-11,quote_timestamp=date,
+                              volume=20,turnover_rate=2,pe=18,pb=1.5,amount=160))
+        snap={"day":day,"fields":list(board.QUOTE_KEYS),"items":{"03328.HK":raw},
+              "no_trades":{"00700.HK":[date,400]}}
+        with TemporaryDirectory() as tmp, patch.object(h,"PRIVATE",Path(tmp)), \
+             patch.object(h,"PUBLIC",Path(tmp)/"out"), patch.object(board,"PUBLIC",Path(tmp)/"out"), \
+             closing(sqlite3.connect(":memory:")) as db:
+            h.publish(h.PUBLIC/"hk.json",snap)
+            h.publish(h.PUBLIC/"catalog.json",{"HK":[[c,c,"HKD",d] for c,d in codes.items()]})
+            db.executescript(h.SCHEMA)
+            db.executemany(h.INSERT_BAR,[("03328.HK",day,9.9,9,None,10,8,50,455,"hkex"),
+                                         ("00700.HK",day,402,400,None,402,398,10,4010,"hkex")])
+            h.received(db,"main-v2/"+day,now,2)
+            self.assertFalse(h.repair_board(db,datetime.fromisoformat(day+"T11:50:00+08:00"),codes,snap))
+            self.assertTrue(h.repair_board(db,now,codes,snap))
+            full=h.read_packet(h.PUBLIC/"hk.json")
+            self.assertEqual(full["items"],snap["items"])
+            self.assertFalse(h.repair_board(db,now,codes,full))
+            close=full["hkex_close"]
+            self.assertEqual(close["session_end"],day+"T12:10:00+08:00")
+            q=dict(zip(board.QUOTE_KEYS,close["items"]["03328.HK"]))
+            self.assertEqual(q["quote_timestamp"],day)
+            self.assertAlmostEqual(q["change_pct"],10)
+            for k in ("pb","pe","turnover_rate"):
+                self.assertIsNone(q[k])
+            first=h.read_packet(h.PUBLIC/"hk-first.json")
+            self.assertEqual(first["views"]["HK"]["counts"],[2,0,0,0])
+            self.assertFalse(first["no_trades"])
+            self.assertEqual(first["items"]["00700.HK"][0],402)
+            h.publish(h.PUBLIC/"hk-first.json",{"day":day})
+            self.assertTrue(h.repair_board(db,now,codes,full))
+            self.assertEqual(h.read_packet(h.PUBLIC/"hk-first.json"),first)
+            self.assertFalse(h.repair_board(db,now,codes,full))
+            self.assertFalse(h.repair_board(db,now,codes,dict(snap,day="2026-12-28")))
 
     def test_exchange_precedence(self):
         self.assertFalse(h.exchange_rows(REPORT,"2026-12-21",LISTED))

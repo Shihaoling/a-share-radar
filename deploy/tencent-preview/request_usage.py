@@ -1155,6 +1155,26 @@ def valuation_screen(packet, kind):
             "as_of": packet.get("as_of"), "rows": rows}
 
 
+def primary_screen(screen, kind):
+    """First metric over the full universe, with exact filter choices and denominators."""
+    if kind not in ("fund","stock") or screen.get("schema_version") != 1 or screen.get("kind") != kind:
+        raise ValueError("invalid screen subset")
+    primary = "premium_pct" if kind == "fund" else "pe_ttm"
+    choices = {}
+    rows = []
+    for code,name,tax,day,metrics in screen["rows"]:
+        group = tax or (("场外公募" if code.endswith(".OF") else "场内基金") if kind == "fund" else "股票")
+        summary = choices.setdefault(group, {"total":0, "metrics":set()})
+        summary["total"] += 1
+        summary["metrics"].update(k for k,m in metrics.items() if len(m)<4 or m[3] is not False)
+        if primary in metrics:
+            rows.append([code,name,tax,day,{primary:metrics[primary]}])
+    if not rows:
+        raise ValueError("missing primary valuation")
+    groups = [[k,v["total"],sorted(v["metrics"])] for k,v in sorted(choices.items())]
+    return {**screen, "primary":primary, "groups":groups, "rows":rows}
+
+
 def live_health(state):
     """Build the public health snapshot from current collector state, not a stale file."""
     now = shanghai_now()
@@ -1423,6 +1443,8 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         ("sector-valuations", catalog, lambda raw: valuation_screen(raw, "sector")),
         ("stock-valuations", catalog, lambda raw: valuation_screen(raw, "stock")),
         ("fund-screen", state/"quote-output/fund-valuations/catalog.json", lambda raw: valuation_screen(raw, "fund")),
+        ("stock-primary", state/"request-usage/public-stock-valuations.json", lambda raw: primary_screen(raw, "stock")),
+        ("fund-primary", state/"request-usage/public-fund-screen.json", lambda raw: primary_screen(raw, "fund")),
         ("index-liquidity", state/"quote-output/valuation-history/liquidity.json",
          lambda raw: index_liquidity(raw, directory, revision)),
     ):

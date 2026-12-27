@@ -43,8 +43,30 @@
       const items=p.items.filter(s=>s?.kind===k&&s.code&&s.metrics);
       if(!items.length)throw Error('empty screen');
       return {items};
-    }).then(p=>packets[k]=p).finally(()=>{delete requests[k];});
+    }).finally(()=>{delete requests[k];});
     return requests[k];
+  }
+  async function firstRead(k,initial,saved,force){
+    const primary=k==='fund'?'premium_pct':k==='stock'?'pe_ttm':null;
+    if(primary&&(!initial||initial===primary)&&!saved?.search&&(!packets[k]||packets[k].primary)){
+      try{
+        const p=await V.read('/data/'+k+'-primary.json',force);
+        if(p.primary!==primary||!Array.isArray(p.groups)||!p.groups.length||p.groups.some(([name,total,options])=>
+          typeof name!=='string'||!name||!Number.isSafeInteger(total)||total<1||
+          !Array.isArray(options)||options.some(key=>typeof key!=='string')))throw Error('coverage');
+        const preview=unpack(k,p), counts=new Map(p.groups.map(([name,n])=>[name,n]));
+        if(counts.size!==p.groups.length||!p.groups.some(group=>group[2].includes(primary)))throw Error('metric');
+        for(const s of preview.items){
+          const name=grouped(s),left=counts.get(name);
+          if(!s.metrics[primary]||!left)throw Error('inconsistent screen');
+          counts.set(name,left-1);
+        }
+        return {...preview,groups:p.groups,primary};
+      }catch(error){
+        if(window.GuanlanLeaving?.()||k!==kind)throw error;
+      }
+    }
+    return load(k,force);
   }
   function range(id){return $(id).value===''?null:$(id).valueAsNumber;}
   function inRange(value,low,high){return (low===null||Number.isFinite(value)&&value>=low)&&(high===null||Number.isFinite(value)&&value<=high);}
@@ -52,7 +74,8 @@
   function setOptions(){
     const packet=packets[kind];
     const all=packet.items.filter(s=>s.kind===kind);
-    $('tax').replaceChildren(option('全部',''),...Array.from(new Set(all.map(grouped))).sort().map(s=>option(s,s)));
+    const choices=packet.groups?packet.groups.map(group=>group[0]):Array.from(new Set(all.map(grouped)));
+    $('tax').replaceChildren(option('全部',''),...choices.sort().map(s=>option(s,s)));
     metricOptions(all);
     const summary=$('sectors');summary.replaceChildren();summary.hidden=kind!=='sector';
     if(kind!=='sector')return;
@@ -71,7 +94,10 @@
   }
   function metricOptions(all,prior){
     const tax=$('tax').value, known=new Set();
-    for(const s of all){
+    const groups=packets[kind].groups;
+    if(groups){
+      for(const [name,,options]of groups)if(!tax||tax===name)for(const option of options)known.add(option);
+    }else for(const s of all){
       if(s.kind!==kind||tax&&grouped(s)!==tax)continue;
       for(const [key,m] of Object.entries(s.metrics||{}))if(Number.isFinite(m.value)&&m.cross_section_comparable!==false)known.add(key);
     }
@@ -111,8 +137,9 @@
     }
   }
   function render(){
-    const packet=packets[kind];if(!packet)return;
+    const packet=packets[kind];if(!packet||selecting)return;
     const key=$('metric').value, term=searchTerm.trim().toLowerCase(), tax=$('tax').value;
+    if(packet.primary&&(term||key&&key!==packet.primary)){expand();return;}
     const lo=range('lo'),hi=range('hi'),plo=range('plo'),phi=range('phi');
     const invalid=(lo!==null&&hi!==null&&lo>hi)||(plo!==null&&phi!==null&&plo>phi)||[plo,phi].some(x=>x!==null&&(x<0||x>100));
     const list=packet.items.filter(s=>s.kind===kind&&(!tax||grouped(s)===tax)&&(!term||(s.name+' '+s.code).toLowerCase().includes(term)));
@@ -121,7 +148,8 @@
     chart(rows,key);
     if(!bins[selectedBin])selectedBin=null;
     const available=list.filter(s=>Number.isFinite(s.metrics?.[key]?.value)).length;
-    $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+list.length.toLocaleString()+' 个标的披露此指标。';
+    const total=packet.groups?packet.groups.reduce((n,[label,count])=>n+(!tax||tax===label?count:0),0):list.length;
+    $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+total.toLocaleString()+' 个标的披露此指标。';
     const bin=bins[selectedBin], matched=bin?rows.filter(r=>r.m.value>bin.low&&r.m.value<=bin.high):rows;
     const sort=$('sort').value;
     matched.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
@@ -138,39 +166,79 @@
     }
     $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page<=0;$('next').disabled=page>=pages-1;
   }
-  let selection=0;
+  let selection=0,expanding=0,selecting=false;
+  function filters(){
+    const values={kind,metric:$('metric').value,bin:selectedBin,page};
+    for(const id of fields)values[id]=id==='search'?searchTerm:$(id).value;
+    return values;
+  }
+  function pending(){
+    $('rows').replaceChildren();$('chart').replaceChildren();
+    $('chart-title').textContent=kinds[kind]+'估值分布';$('scope').textContent='';
+    $('chart-note').textContent='';$('count').textContent='正在读取'+kinds[kind]+'目录…';
+    $('page').textContent='';$('prev').disabled=$('next').disabled=true;
+  }
+  function unavailable(action){
+    const b=node('button','重试');b.type='button';b.onclick=action;
+    $('count').replaceChildren(document.createTextNode('暂时无法读取目录　'),b);
+  }
+  // A primary screen has every value of its metric, including the tails.
+  // Search or a different metric needs all names, even those without a value.
+  async function expand(force=false){
+    const token=selection,k=kind;
+    if(window.scrollY&&!document.body.style.minHeight)document.body.style.minHeight='calc(100dvh + '+Math.ceil(window.scrollY)+'px)';
+    pending();
+    if(expanding===token)return;
+    expanding=token;
+    try{
+      const full=await load(k,force);
+      if(selection!==token)return;
+      // The reader can change the query while the full list is on the wire.
+      const latest=filters();
+      packets[k]=full;
+      setOptions();restore(latest);render();
+    }catch{
+      if(selection===token&&(searchTerm||$('metric').value!==packets[k]?.primary))unavailable(()=>expand(true));
+    }finally{
+      if(expanding===token)expanding=0;
+      if(selection===token&&!searchTerm)document.body.style.minHeight='';
+    }
+  }
   const fields=['tax','lo','hi','plo','phi','search','sort'];
   function restore(s){
     if(!s)return;
     for(const id of fields){
+      if(id==='search'&&composing)continue;
       const el=$(id),value=s[id];
       if(typeof value==='string'&&(!el.options||[...el.options].some(o=>o.value===value)))el.value=value;
     }
     metricOptions(packets[kind].items,s.metric);
-    searchTerm=search.value;
+    if(!composing)searchTerm=search.value;
     if(Number.isSafeInteger(s.page))page=s.page;
     if(Number.isSafeInteger(s.bin)&&s.metric===$('metric').value)selectedBin=s.bin;
   }
   async function choose(k,initialMetric,saved,force=false){
     const token=++selection;
-    kind=k;clear();$('sectors').hidden=true;
+    selecting=true;kind=k;clear();$('sectors').hidden=true;
     for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.dataset.kind===k));
-    $('rows').replaceChildren();$('chart').replaceChildren();$('chart-title').textContent=kinds[k]+'估值分布';$('scope').textContent='';$('chart-note').textContent='';$('count').textContent='正在读取'+kinds[k]+'目录…';
-    $('page').textContent='';$('prev').disabled=$('next').disabled=true;
+    pending();
     $('metric').replaceChildren();$('tax').replaceChildren();
-    try{await load(k,force);if(token!==selection)return;setOptions();
+    try{
+      const packet=await firstRead(k,initialMetric,saved,force);
+      if(token!==selection)return;
+      selecting=false;packets[k]=packet;setOptions();
       if(initialMetric&&[...$('metric').options].some(o=>o.value===initialMetric))$('metric').value=initialMetric;
       if(!searchTerm)restore(saved);
       render();}
     catch{
       if(token!==selection)return;
-      $('count').replaceChildren(document.createTextNode('暂时无法读取目录　'));
-      const b=node('button','重试');b.type='button';b.onclick=()=>choose(k,initialMetric,saved,true);$('count').append(b);
+      selecting=false;delete packets[k];
+      unavailable(()=>choose(k,initialMetric,saved,true));
     }
   }
   for(const [k,title] of Object.entries(kinds)){
     const b=node('button',title);b.type='button';b.dataset.kind=k;
-    b.onclick=()=>{if(k!==kind||!packets[k]&&!requests[k])choose(k);};$('tabs').append(b);
+    b.onclick=()=>{if(k!==kind||!selecting&&!packets[k]&&!requests[k])choose(k);};$('tabs').append(b);
   }
   for(const id of ['metric','tax','lo','hi','plo','phi','sort'])$(id).addEventListener('input',e=>{if(e.isComposing)return;
     if(id==='tax'){const packet=packets[kind];if(packet)metricOptions(packet.items,$('metric').value);}
@@ -199,9 +267,7 @@
   // persistent storage or a new tab.
   window.addEventListener('guanlan:save-view',event=>{
     if(!event.detail||!packets[kind])return;
-    const filters={kind,metric:$('metric').value,bin:selectedBin,page};
-    for(const id of fields)filters[id]=$(id).value;
-    event.detail.valuation=filters;
+    event.detail.valuation=filters();
   });
   const reading=window.GuanlanNavigation?.reading?.();
   const saved=reading?.route===location.pathname+location.search+location.hash&&reading.valuation;

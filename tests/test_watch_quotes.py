@@ -45,6 +45,20 @@ class WatchListTests(unittest.TestCase):
         self.assertTrue(all(r["triggered"] for r in rows))
         self.assertFalse(any(r["triggered"] for r in self.collect("2026-12-22T10:50:00+08:00",[company,self.fund])))
 
+    def test_auction_on_a_short_hk_day_overrides_last_tick_for_watch_list(self):
+        code="03328.HK"
+        day="2026-12-24"
+        feed={"day":day,"schema_version":1,"source":"hk_equity_quote",
+              "fields":["price","change_pct","quote_timestamp"],
+              "items":{code:[8,-2,day+"T11:59:59+08:00"]},
+              "hkex_close":{"source":"hkex","day":day,"session_end":day+"T12:10:00+08:00",
+                            "items":{code:[9,1.25,day]}}}
+        out=watch.project(feed,"stock","items")
+        self.assertEqual(out["stock",code][1:3],(1.25,"收盘"))
+        self.assertEqual(out["stock",code][0].hour,12)
+        feed["hkex_close"]["day"]="2026-12-23"
+        self.assertEqual(watch.project(feed,"stock","items")["stock",code][1:3],(-2,"分时"))
+
     def test_last_close_wins_without_yesterday_or_stale_trigger(self):
         row={"id":"sh000001","quote_date":"2026-12-11","quote_timestamp":"2026-12-11T14:58:30+08:00",
              "change_pct":-1.312}
