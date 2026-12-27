@@ -125,8 +125,30 @@
     const text=basis?num(m.value)+'%':tab==='valuation'?num(m.value):V.fmt(m.value,m.unit,key);
     return {text,basis,day:m.as_of,value:m.value};
   }
+  let refIndex,refJob,refTime=0,refFailed=false,refBox,refRows=[];
+  function moreIndices(query){
+    refRows=[];refBox.hidden=true;
+    if(!query||filter||!window.GuanlanDirectory?.references)return;
+    if(!refJob&&Date.now()>=refTime){
+      refFailed=false;
+      refJob=window.GuanlanDirectory.references().then(find=>{
+        refIndex=find;refTime=Date.now()+1800000;
+      }).catch(()=>{refFailed=true;refTime=Date.now()+30000;}).finally(()=>{
+        refJob=null;
+        if(root?.isConnected&&!composition)draw();
+      });
+    }
+    const result=refIndex?.(query);
+    if(!result?.total)return;
+    refRows=result.rows;
+    refBox.hidden=false;
+    const title='指数估值 · '+result.total+' 个'+(result.total>refRows.length?'，显示前 '+refRows.length+' 个':'');
+    refBox.replaceChildren(h('h3',{},title),h('div',{},refRows.map(({code,name})=>
+      h('a',{href:'/asset/?type=index&code='+encodeURIComponent(code)},name,h('small',{},code)))));
+  }
   function draw(){
     const query=search.value.trim();
+    moreIndices(query);
     const records=lookup?.(query).filter(match)||[];
     const shown=new Set(records.map(r=>r.code));
     for(const [area,section] of sections){
@@ -153,11 +175,13 @@
       if(x==null||y==null)return (x==null)-(y==null);
       return direction*(x-y);
     });
-    visible=rows.map(x=>x.code);
+    visible=rows.map(x=>x.code).concat(refRows.map(x=>x.code));
     const issues=[];
     if(failed)issues.push('指数目录更新失败');
     if(data?.error)issues.push(tab==='activity'?'成交数据更新失败':'估值更新失败');
     status.replaceChildren(...(issues.length?[issues.join(' · '),button('重试',refresh)]:!lookup?['正在读取指数目录…']:
+      !rows.length&&refRows.length?[]:!rows.length&&query&&!filter&&refJob?['正在匹配指数估值…']:
+      !rows.length&&query&&!filter&&refFailed?['估值目录暂不可用',button('重新读取',()=>{refTime=0;draw();})]:
       !rows.length?['没有匹配的指数',button('清空筛选',()=>{filter='';search.value='';draw();})]:
       data?.job&&!data.data?['正在读取'+(tab==='activity'?'成交':'估值')+'数据…']:[]));
     status.hidden=!status.childNodes.length;
@@ -187,6 +211,9 @@
     }
     table.append(body);
     grid.replaceChildren(...(rows.length?[table]:[]));
+    const onlyRefs=!rows.length&&refRows.length>0&&!issues.length;
+    grid.closest('.ix-library').hidden=onlyRefs;
+    if(explorer)root.querySelector('.ix-ownership').hidden=onlyRefs;
     if(root.isConnected&&!composition)crumb();
   }
   function context(){
@@ -241,11 +268,12 @@
     }));
     board=h('div',{class:'ix-groups'},Object.entries(groups).map(createGroup));
     grid=h('div',{class:'ix-grid'});
+    refBox=h('section',{class:'panel ix-references',hidden:true,'aria-label':'指数估值'});
     heading=h('h3');status=h('div',{class:'ix-status',role:'status'});help=h('small');
     const funds=h('div',{class:'ix-ownership',hidden:true});
     host.replaceChildren(h('div',{class:'ix-head'},h('h2',{},'指数行情'),
       list([['','全部'],...Object.entries(names)]),h('label',{},icon('search',16),search)),board,
-      funds,h('section',{class:'panel ix-library'},h('div',{class:'ix-controls'},heading,list([['activity','成交'],['valuation','估值']]),help),
+      refBox,funds,h('section',{class:'panel ix-library'},h('div',{class:'ix-controls'},heading,list([['activity','成交'],['valuation','估值']]),help),
         status,grid));
     room.ready=true;
     read(tab);directory(false);draw();paint(d);

@@ -226,6 +226,13 @@
   box-shadow:inset 0 1px 2px var(--assistant-rim),inset 0 -2px 5px #4085b329;
 }
 #research-assistant .assistant-shade {display:none}
+/* Cover only the panel's final rectangle during clip-path reveal. */
+@media(min-width:621px) {
+  #research-assistant .assistant-revealing + .assistant-shade {
+    display:block;position:fixed;z-index:104;right:max(17px,env(safe-area-inset-right));
+    top:max(14px,env(safe-area-inset-top));bottom:max(14px,env(safe-area-inset-bottom));width:clamp(360px,25vw,560px)
+  }
+}
 #research-assistant .assistant-header {gap:9px;padding:17px;border-color:var(--assistant-edge)}
 #research-assistant .assistant-control {width:32px;height:32px;line-height:1;background:var(--assistant-sheet);border-color:var(--assistant-edge)}
 #assistant-page-context {font-size:12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}

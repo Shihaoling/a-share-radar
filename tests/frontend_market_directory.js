@@ -3,8 +3,13 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const js=fs.readFileSync('web/market-directory.js','utf8');
 const ctx={window:{}};
 vm.runInNewContext(fs.readFileSync('web/funds/names.js','utf8'),ctx);
-vm.runInNewContext(js.replace('window.GuanlanDirectory={bind,','window.GuanlanDirectory={item,results,href,previewFor,bind,'),ctx);
-const {item,results,href,previewFor}=ctx.window.GuanlanDirectory;
+vm.runInNewContext(js.replace('window.GuanlanDirectory={bind,','window.GuanlanDirectory={item,results,href,previewFor,knownIndex,bind,'),ctx);
+const {item,results,href,previewFor,knownIndex}=ctx.window.GuanlanDirectory;
+const published=item('reference',['930050.CSI','中证A50']);
+assert.equal(knownIndex(published,'930050.CSI','全部'),true);
+assert.equal(knownIndex(published,'中证A50','指数'),true);
+assert.equal(knownIndex(published,'中证A50','全部'),false);
+assert.equal(knownIndex(item('index',['000001.SH','上证指数']),'000001','全部'),false);
 const list=[
  item('listed',['510500.SH','中证500ETF','中证500']),
  item('otc',['006327.OF','易方达中证海外中国互联网50ETF联接(QDII)-A-CNY']),
@@ -30,6 +35,27 @@ for(const q of ['700','HK700','hk00700','700.hk','00700HK','txkg','腾讯','tenc
 for(const q of ['贵州茅台','gzmt','SH600519','600519.SH'])assert.equal(find(q)[0].code,'600519.SH');
 
 // A tiny preview can only answer an unsorted, unfiltered first-page request.
+// Numeric boundaries also apply to tracker aliases. Never silently send
+// somebody to A500 when no A50 issuer view is available.
+const fiveHundred=item('index',['000510.SH','中证A500']);
+const a500fund=item('listed',['999999.SH','某基金','中证A500']);
+for(const query of ['中证A50','中证50','中证 A５０','A50','中证a50指数']){
+ assert.equal(results([fiveHundred,a500fund],query,'全部').total,0,query);
+}
+const extra=[...list,fiveHundred,item('reference',['930050.CSI','中证A50']),
+ item('reference',['H30533.CSI','中国互联网50'])];
+for(const q of ['中证A50','中证 50','中证Ａ５０指数','930050','CSI930050','930050.csi']){
+ const r=results(extra,q,'全部');
+ assert.equal(href(r.rows[0]),'/asset/?type=index&code=930050.CSI',q);
+ assert.equal(r.unique,true);
+ assert.equal(results(extra,q,'指数').total,1);
+}
+assert.equal(results(extra,'中证A500','指数').rows[0].code,'000510.SH');
+assert.equal(results(extra,'中概互联网','指数').rows[0].code,'H30533.CSI');
+assert.equal(results(extra,'中证A50','基金').rows[0].code,'159593.SZ');
+assert.equal(results(extra,'930','指数').unique,false);
+assert.equal(results([fiveHundred,item('index',['000511.SH','中证A500'])],'中证A500','指数').unique,false);
+
 const initial={sort:'amount',direction:-1,query:'',page:0};
 const pack={day:'2026-12-21',market:'HK',as_of:'2026-12-21T10:19:00+08:00',
   views:{HK:{rows:[['00700.HK','腾讯控股']],total:1,counts:[1,0,0,0]}}};

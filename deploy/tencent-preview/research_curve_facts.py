@@ -12,13 +12,15 @@ from research_assistant_skills import number
 
 ISSUER_KEYS={"benchmark_issuer_pe_ttm","benchmark_issuer_yield"}
 FUND_CODE=re.compile(r"\d{6}\.(?:OF|SH|SZ)")
+REFERENCE_CODE=re.compile(r"(?:[A-Z][0-9]{5}|[0-9]{6})\.(?:CSI|CNI)")
 INDEX_CODE=re.compile(r"(?:000\d{3}\.SH|399\d{3}\.SZ)")
 
 
 def chart(store,kind,code):
     if (not isinstance(code,str) or not hasattr(store,"state") or not hasattr(store,"cache")
             or not ((kind=="fund" and FUND_CODE.fullmatch(code))
-                    or (kind in ("index","sector") and INDEX_CODE.fullmatch(code)))):
+                    or (kind in ("index","sector") and INDEX_CODE.fullmatch(code))
+                    or (kind=="index" and REFERENCE_CODE.fullmatch(code)))):
         return {}
     root=store.state/"asset-research/issuer-series"
     if not (root/"benchmarks.sqlite3").is_file():

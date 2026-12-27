@@ -138,7 +138,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
     select(selected,false);
     return box;
   }
-  function historyControls(metric, container, view, bounds) {
+  function historyControls(metric, container, view, bounds, reference) {
     const points=plotPoints(metric).filter(p=>Number.isFinite(p.value)&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)
       && Number.isFinite(Date.parse(p.date))).sort((a,b)=>a.date.localeCompare(b.date));
     if(!points.length)return;
@@ -186,6 +186,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
       start.value=requestedStart<first?first:requestedStart>last?last:requestedStart;
       end.value=requestedEnd<first?first:requestedEnd>last?last:requestedEnd;
       for(const [key,button] of buttons)button.setAttribute('aria-pressed',String(key===view.range));
+      if(reference)reference.hidden=view.citation!=='#'+metric.key+'/'+start.value+'/'+end.value;
       visible=points.filter(p=>p.date>=start.value&&p.date<=end.value);
       graphic.replaceChildren(historyChart(metric,visible,interval));
       const n=visible.filter(p=>p.estimated||p.anchor).length;
@@ -195,9 +196,36 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
     controls.append(group,dates);container.append(controls,graphic,interval,sample);
     paint();
   }
+  function citedReading(box,packet,rows,view){
+    const hash=window.location?.hash||'';
+    const link=/^#(issuer_pe_ttm|issuer_yield)\/(\d{4}-\d\d-\d\d)\/(\d{4}-\d\d-\d\d)$/.exec(hash);
+    if(!link||!packet||!['index','sector'].includes(packet.kind))return;
+    const [,key,from,to]=link;
+    if(from>to||![from,to].every(d=>Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d))return;
+    const series=rows.find(m=>m.key===key);
+    const points=series&&plotPoints(series);
+    const end=points?.find(p=>p.date===to);
+    if(!end||!points.some(p=>p.date===from)){
+      box.append(el('p','引用日期或发布口径暂不可用，下方为可查的估值。','val-muted'));
+      return;
+    }
+    const show=view.citation!==hash;
+    if(show)Object.assign(view,{citation:hash,chosen:key,range:'custom',start:from,end:to});
+    else if(view.chosen!==key||view.range!=='custom'||view.start!==from||view.end!==to)return;
+    const note=el('aside',null,'val-reference');
+    const reading=fmt(end.value,series.unit,key);
+    note.append(el('span','引用区间 · '+from+' 至 '+to),el('strong',series.label+'　'+reading+(end.estimated?' · 估算':'')));
+    box.append(note);
+    if(show&&window.scrollY<4)requestAnimationFrame(()=>{
+      if(note.isConnected&&window.scrollY<4&&window.location.hash===hash)
+        note.scrollIntoView({block:'start',behavior:'instant'});
+    });
+    return note;
+  }
   function renderHistory(box,packet,view) {
     const all=packet?.metrics||[], rows=all.filter(x=>Number.isFinite(x.value)||x.points?.some(p=>Number.isFinite(p.value)));
     box.replaceChildren(el('h3','估值与历史比较'));
+    const reference=citedReading(box,packet,rows,view);
     const tiles=new Map();
     let headline;
     if(packet && ['index','sector','fund'].includes(packet.kind)){
@@ -252,7 +280,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
     if(window.GuanlanCycles&&packet.kind&&packet.code) {
       const trigger=window.GuanlanCycles.button(()=>({
         kind:packet.kind,code:packet.code,name:packet.name||packet.directory?.name,metric:select.value,
-        requestedLabel:select.selectedOptions[0]?.textContent,metrics:rows,
+        requestedLabel:select.selectedOptions[0]?.textContent,metrics:rows,local:packet.local===true,
         navUnit:rows.find(m=>m.key==='unit_nav')?.unit||'披露币种/份'
       }),'历史区间');
       select.after(trigger);
@@ -275,7 +303,8 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
         const lower=m.minimum??prior[0], minimum=typeof m.unit==='string'&&m.unit.endsWith('/份')?navFormat.format(lower):isDividend(m.key)?lower.toFixed(4):fmt(lower);
         values.append(el('small','历史中位数 '+fmt(median,m.unit,m.key)+' · 区间 '+minimum+'–'+fmt(m.maximum??prior.at(-1),m.unit,m.key),'val-range'));
       }
-      historyControls(m,values,view,bounds);
+      if(reference)reference.hidden=true;
+      historyControls(m,values,view,bounds,reference);
       const notes=el('p',[m.basis,m.chartOnly?'':packet.sampling].filter(Boolean).join('。').replace(/。。+/g,'。'),'val-muted');
       values.append(notes);
       const sourceUrl=m.source_url||packet.source_url;

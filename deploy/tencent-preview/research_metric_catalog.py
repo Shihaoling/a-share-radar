@@ -17,6 +17,7 @@ PAGES = {
     "valuations": "估值筛选", "reports": "研报", "report-reader": "研报阅读", "funds": "基金专区", "otc-funds": "场外公募",
 }
 REPORT_ID = re.compile(r"[a-f0-9]{24}")
+REFERENCE_CODE = re.compile(r"(?:[A-Z][0-9]{5}|[0-9]{6})\.(?:CSI|CNI)")
 CODES = {
     "index": re.compile(r"[0-9]{6}\.(?:SH|SZ)"),
     "stock": re.compile(r"(?:[0-9]{6}\.(?:SH|SZ|BJ|NQ)|[0-9]{5,6}\.HK)"),
@@ -182,7 +183,9 @@ def parse_page(raw):
             if not isinstance(item, dict):
                 continue
             kind, code = item.get("type"), item.get("code")
-            if valid_subject(kind, code) and kind in SUBJECT_PAGES.get(page, set()):
+            reference=(kind=="index" and isinstance(code,str) and REFERENCE_CODE.fullmatch(code)
+                       and (page=="asset" or page=="overview" and raw.get("section")=="indices"))
+            if (reference or valid_subject(kind, code)) and kind in SUBJECT_PAGES.get(page, set()):
                 row = {"type": kind, "code": code}
                 if row not in output["subjects"]:
                     output["subjects"].append(row)

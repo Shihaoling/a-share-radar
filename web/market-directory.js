@@ -4,14 +4,16 @@
   if(window.GuanlanDirectory?.lookup)return;
   const internet = new Set('00700 09988 03690 09618 09888 01024 09999 09626 09961 00780 06618 00241 00772 03888 03896 00268 06060 01810 09901'.split(' ').map(n=>n+'.HK'));
   const aliases = {
+    'H30533.CSI':'中概互联网 中概互联 中概互联网50 中概互联50 中证海外中国互联网50',
+    '000688.SH':'上证科创板50成份 科创板50','000016.SH':'上证五十',
     HKTECH:'恒科 恒生科技 港股科技 HSTECH', HSI:'恒指 恒生 香港恒生', IXIC:'纳指 纳斯达克 NASDAQ',SPX:'标普 S&P500',DJI:'道指',
     '000001.SH':'上证综指 沪指 上证大盘', '399001.SZ':'深成指 深证成份', '399006.SZ':'创业板指数',
     '00700.HK':'腾讯 TENCENT', '09988.HK':'阿里 BABA ALIBABA 淘宝', '03690.HK':'美团 MEITUAN',
     '09618.HK':'京东 JD', '09888.HK':'百度 BAIDU', '09626.HK':'B站 BILI','09999.HK':'网易 NETEASE',
     '01024.HK':'快手 KUAISHOU', '01810.HK':'小米 XIAOMI','09961.HK':'携程 CTRIP TRIP'
   };
-  const types={index:'指数',HK:'港股',CN:'A股',listed:'场内基金',otc:'场外基金',sector:'板块'};
-  const scopeOf=kind=>['CN','HK'].includes(kind)?'股票':['listed','otc'].includes(kind)?'基金':types[kind];
+  const types={index:'指数',reference:'指数估值',HK:'港股',CN:'A股',listed:'场内基金',otc:'场外基金',sector:'板块'};
+  const scopeOf=kind=>kind==='reference'?'指数':['CN','HK'].includes(kind)?'股票':['listed','otc'].includes(kind)?'基金':types[kind];
   const norm=q=>String(q||'').normalize('NFKC').toUpperCase().replace(/[\s·\-_()]/g,'');
   const cache=new Map(), digits=/\d/;
   const el=(tag,cls,text)=>{
@@ -26,20 +28,42 @@
   function load(file,ttl=1800000){
     const saved=cache.get(file);
     if(ttl&&saved&&Date.now()<saved.expires)return saved.job;
-    const job=fetch('/data/equities/'+file+'.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)})
+    const indexOnly=file==='index-directory';
+    const job=fetch((indexOnly?'/data/':'/data/equities/')+file+'.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)})
       .then(r=>{if(!r.ok)throw Error('directory');return r.json();})
       .then(d=>{
         if(d?.schema!==1)throw Error('directory');
-        if(file==='catalog'||file==='search'){
-          const kinds=file==='catalog'?['HK','CN']:['index','sector','listed','otc'];
+        if(indexOnly){
+          if(!Array.isArray(d.index)||!d.index.length||d.index.length>2048||!Array.isArray(d.reference)||
+            d.reference.length>4096||[...d.reference,...d.index].some(r=>!Array.isArray(r)||typeof r[1]!=='string'||!r[1])||
+            d.reference.some(([c])=>!/^(?:[A-Z]\d{5}|\d{6})\.(?:CSI|CNI)$/.test(c))||
+            d.index.some(([c])=>!/^(?:\d{6}\.(?:SH|SZ)|HSI|HKTECH|HKAH|SPX|DJI|IXIC)$/.test(c)))throw Error('index directory');
+        }
+        if(file==='catalog'||file==='search'||indexOnly){
+          const kinds=indexOnly?['index','reference']:file==='catalog'?['HK','CN']:['index','sector','listed','otc'];
           // The index board needs only a few dozen names. Build the much larger
           // stock and fund search records only when those slices are read.
-          const master={};
+          const master={},prepare={};
           for(const kind of kinds){
             if(!Array.isArray(d[kind]))throw Error('directory');
-            let ready;
+            let ready,task;
             Object.defineProperty(master,kind,{enumerable:true,get:()=>ready??=d[kind].map(row=>item(kind,row))});
+            prepare[kind]=()=>task??=(async()=>{
+              if(ready||d[kind].length<1200)return master[kind];
+              const rows=[];
+              let start=performance.now();
+              for(const row of d[kind]){
+                rows.push(item(kind,row));
+                if(rows.length%128===0&&performance.now()-start>=4){
+                  await (window.scheduler?.yield?.()||new Promise(resolve=>setTimeout(resolve,0)));
+                  if(ready)return ready;
+                  start=performance.now();
+                }
+              }
+              return ready=rows;
+            })();
           }
+          Object.defineProperty(master,'prepare',{value:prepare});
           return master;
         }
         if(!Array.isArray(d.fields)||!d.items||!/^\d{4}-\d{2}-\d{2}$/.test(d.day))throw Error('quote');
@@ -57,7 +81,7 @@
     if(counter)alias.push(norm(counter),counter.slice(0,5));
     if(stock&&row[6])alias.push(norm(row[6]));
     if(aliases[code])alias.push(...aliases[code].split(' ').map(norm));
-    if(kind==='index'){
+    if(kind==='index'||kind==='reference'){
       // Some official abbreviations omit the suffix. Keep these matches in the index group.
       for(const term of [label,...alias])if(!term.endsWith('指数'))alias.push(term+'指数');
     }
@@ -73,7 +97,7 @@
       type:kind==='sector'&&tag?tag:types[kind]};
   }
   function prepare(value){
-    const q=norm(value).replace(/^([A-Z]{2})\.?(\d{1,6})$/, (all,p,n)=>
+    const q=norm(value).replace(/^(CSI|CNI)\.?([A-Z0-9]\d{5})$/,'$2.$1').replace(/^([A-Z]{2})\.?(\d{1,6})$/, (all,p,n)=>
       /^(?:HK|SZ|SH|BJ|OF|TI|SI)$/.test(p)?n.padStart(p==='HK'?5:6,'0')+'.'+p:all)
       .replace(/^(\d{1,5})(?:\.)?HK$/,(_,n)=>n.padStart(5,'0')+'.HK');
     const alias=q.replace(/中证50(?!\d)/g,'中证A50').replace(/沪深三百/g,'沪深300')
@@ -81,6 +105,17 @@
       .replace(/MSCI(?=A50(?!\d))/g,'MSCI中国');
     const number=/^\d+$/.test(q);
     return {q,number,hk:number&&q.length<=5?q.padStart(5,'0')+'.HK':'',terms:q===alias?[q]:[q,alias]};
+  }
+  // Keep a numeric name token intact. A50 must not match A500, even in
+  // benchmark aliases. Code prefixes are still useful while typing a ticker.
+  function position(label,term){
+    if(!term)return -1;
+    for(let i=label.indexOf(term);i>=0;i=label.indexOf(term,i+1)){
+      if(digits.test(term[0])&&digits.test(label[i-1]))continue;
+      if(digits.test(term.at(-1))&&digits.test(label[i+term.length]))continue;
+      return i;
+    }
+    return -1;
   }
   function score(r,probe){
     if(r.codeKey===probe.q||r.short===probe.q||r.code===probe.hk||(r.counter&&r.counter===probe.hk))return 0;
@@ -90,13 +125,9 @@
       if(r.alias.includes(t))best=Math.min(best,2);
       if(probe.number&&r.short.startsWith(t))best=Math.min(best,6);
       if(r.codeKey.startsWith(t))best=Math.min(best,6);
-      const pos=r.label.indexOf(t);
-      if(pos!==-1){
-        const split=digits.test(t.at(-1))&&digits.test(r.label[pos+t.length])||
-          digits.test(t[0])&&digits.test(r.label[pos-1]);
-        best=Math.min(best,split?9:pos===0?3:4);
-      }
-      if(best>5&&!probe.number&&r.alias.some(a=>a.includes(t)))best=5;
+      const pos=position(r.label,t);
+      if(pos!==-1)best=Math.min(best,pos===0?3:4);
+      if(best>5&&!probe.number&&r.alias.some(a=>position(a,t)>=0))best=5;
     }
     return best;
   }
@@ -111,21 +142,28 @@
       total++;
       if(buckets[value].length<limit)buckets[value].push(row);
     }
-    return {total,rows:buckets.flat().slice(0,limit)};
+    const lead=buckets.find(b=>b.length);
+    return {total,rows:buckets.flat().slice(0,limit),unique:lead?.length===1&&buckets.indexOf(lead)<6};
+  }
+  // A fully qualified index or an explicit index search is unambiguous
+  // before the much larger fund and equity catalogues have arrived.
+  function knownIndex(row,query,filter){
+    return row?.group==='指数'&&(filter==='指数'||
+        (row.code.includes('.')&&row.codeKey===prepare(query).q));
   }
   function href({kind,code}){
     const c=encodeURIComponent(code);
     if(kind==='sector')return '/sector/?code='+c;
     if(kind==='listed'||kind==='otc')return '/?code='+c+'#funds'+(kind==='otc'?'-otc':'');
     if(kind==='index'&&!code.includes('.'))return '/?index='+c+'#overview';
-    return '/asset/?type='+(kind==='index'?'index':'stock')+'&code='+c;
+    return '/asset/?type='+(kind==='index'||kind==='reference'?'index':'stock')+'&code='+c;
   }
   function bind(root){
     if(root.bound)return root.openList();
     const input=root.querySelector('input');
     const frame=el('div','omni-pop'),tabs=el('div','omni-tabs'),list=el('div','omni-items'),msg=el('p','omni-message');
     let filter='全部',cursor=-1,opened=false,composing=false,timer=0,loadId=0,ready=false,pending=false;
-    let records=[],unavailable=0,options=[];
+    let records=[],unavailable=0,options=[],direct=false,confirmed=false,hasIndices=false,lastTerm='';
     frame.hidden=true;root.bound=true;
     list.setAttribute('role','listbox');list.id='market-matches';list.setAttribute('aria-label','匹配标的');
     msg.setAttribute('role','status');
@@ -153,9 +191,13 @@
       const q=input.value.trim(),has=!!norm(q);
       for(const b of tabs.children)b.setAttribute('aria-pressed',String(filter===b.textContent));
       const starter=['000001.SH','HKTECH','00700.HK','09988.HK','513050.SH','006327.OF','HSI','000300.SH'];
-      const {rows,total}=has?results(records,q,filter):{rows:filter==='全部'?
+      const {rows,total,unique}=has?results(records,q,filter):{rows:filter==='全部'?
         starter.map(c=>records.find(x=>x.code===c)).filter(Boolean):
         records.filter(x=>x.group===filter).slice(0,8),total:0};
+      const selected=lastTerm===q&&cursor>=0?options[cursor]?.href:null;
+      lastTerm=q;
+      direct=!!unique;
+      confirmed=direct&&hasIndices&&knownIndex(rows[0],q,filter);
       list.replaceChildren();
       options=rows.map((r,i)=>{
         const a=el('a','omni-result');
@@ -170,22 +212,29 @@
         list.append(a);
         return a;
       });
-      choose(-1);list.scrollTop=0;
-      msg.textContent=pending?'正在读取目录…':unavailable===2?'暂时无法读取目录，点此重试':unavailable?'部分目录未载入，点此重试':
+      list.scrollTop=0;choose(selected?options.findIndex(a=>a.href===selected):-1);
+      msg.textContent=pending?'正在读取目录…':unavailable===3?'暂时无法读取目录，点此重试':unavailable?'部分目录未载入，点此重试':
         !has?'常用标的':!total?'没有匹配的标的，试试简称或代码':total>rows.length?'匹配 '+total.toLocaleString('zh-CN')+' 项，输入更多关键词可缩小范围':'共 '+total+' 项';
       msg.classList.toggle('retry',Boolean(unavailable));
     }
     async function read(){
       if(pending)return;
       const serial=++loadId;
-      pending=true;unavailable=0;
+      pending=true;unavailable=0;hasIndices=false;
       paint();
       const parts={};
-      await Promise.all(['catalog','search'].map(async name=>{
-        try{Object.assign(parts,await load(name));}
-        catch{unavailable++;}
+      await Promise.all(['index-directory','catalog','search'].map(async name=>{
+        try{
+          const section=await load(name);
+          for(const kind of Object.keys(section)){
+            if(serial!==loadId)return;
+            const part=await section.prepare[kind]();
+            if(!parts[kind]||name==='index-directory')parts[kind]=part;
+          }
+          if(name==='index-directory')hasIndices=true;
+        }catch{unavailable++;}
         if(serial!==loadId)return;
-        records=['index','HK','CN','listed','otc','sector'].flatMap(k=>parts[k]||[]);
+        records=['index','reference','HK','CN','listed','otc','sector'].flatMap(k=>parts[k]||[]);
         paint();
       }));
       pending=false;ready=!unavailable;paint();
@@ -204,7 +253,7 @@
       document.addEventListener('pointerdown',outside,true);
       document.addEventListener('focusin',outside);
       input.setAttribute('aria-expanded','true');
-      if(!ready||['search','catalog'].some(k=>!(cache.get(k)?.expires>Date.now())))read();else paint();
+      if(!ready||['search','catalog','index-directory'].some(k=>!(cache.get(k)?.expires>Date.now())))read();else paint();
     }
     root.openList=open;root.dismiss=close;
     msg.addEventListener('click',()=>{if(unavailable)read();});
@@ -224,8 +273,13 @@
       e.preventDefault();open();
       if(timer){clearTimeout(timer);timer=0;paint();}
       if(!options.length)return;
-      if(e.key==='Enter'&&pending)return;
-      if(e.key==='Enter'){options[Math.max(cursor,0)]?.click();return;}
+      if(e.key==='Enter'){
+        if(cursor<0&&!confirmed&&(!direct||pending||unavailable)){
+          msg.textContent=pending?'正在匹配标的…':'请选择要查看的标的，或使用方向键选择';
+          return;
+        }
+        options[Math.max(cursor,0)]?.click();return;
+      }
       choose((cursor+(e.key==='ArrowDown'?1:cursor<0?0:-1)+options.length)%options.length);
     });
     open();
@@ -611,5 +665,9 @@
     rows??=(await load('search',force?0:1800000)).index;
     return query=>query?results(rows,query,'指数',rows.length).rows:rows;
   }
-  window.GuanlanDirectory={bind,mount,lookup,indices,refresh:()=>board?.reload(true),context:()=>board?.context()};
+  async function references(force=false){
+    const directory=await load('index-directory',force?0:1800000);
+    return query=>results(directory.reference,query,'指数',24);
+  }
+  window.GuanlanDirectory={bind,mount,lookup,indices,references,refresh:()=>board?.reload(true),context:()=>board?.context()};
 })();

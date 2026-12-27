@@ -121,6 +121,11 @@ body main.vd-root {width:min(1150px,calc(100% - 40px));margin:0 auto;padding:24p
 .vd-root #vd-chart .vd-bin:is(:hover,:focus-visible,[aria-pressed=true]) i {opacity:1;background:linear-gradient(150deg,#26b699,#107b91)}
 .vd-root #vd-chart .vd-bin span {font-size:13px;font-weight:600}
 .vd-root .vd-table-scroll {scrollbar-width:thin}
+/* sector.css also styles generic tables. Resolve both row colours in this theme. */
+.vd-root .vd-table-scroll tbody tr {background:var(--market-surface,#fff);color:var(--v-ink)}
+.vd-root .vd-table-scroll tbody tr:nth-child(even) {background:var(--market-raised,#f1f7fc)}
+.vd-root .vd-table-scroll tbody tr:is(:hover,:focus-within) {background:var(--study-tint)}
+.vd-root .vd-table-scroll :is(td small,th) {color:var(--v-sub)}
 .vd-root .vd-table-scroll :is(th,td) {padding:13px 11px;line-height:1.5;font-variant-numeric:tabular-nums}
 .vd-root .vd-table-scroll th {background:var(--market-raised);font-size:12px}
 .vd-root .vd-table-scroll td a {color:var(--market-ink);font-weight:600;text-decoration:none}

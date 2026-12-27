@@ -25,6 +25,29 @@ DATES=['2026-12-21','2026-12-22','2026-12-23']
 
 
 class IssuerTests(unittest.TestCase):
+    def test_reference_codes_are_read_only_and_issuer_bound(self):
+        with TemporaryDirectory() as t:
+            state=Path(t)
+            root=state/"asset-research/issuer-series"
+            root.mkdir(parents=True)
+            path=root/"benchmarks.sqlite3"
+            body=dict(code="H30533",name="中国互联网50",source="CSI",rows=[["2026-12-24",19,1.2,None,None]],
+                      private_marker="not public")
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE benchmarks(ticker TEXT,body BLOB)")
+                db.execute("CREATE TABLE facts(name TEXT,body TEXT)")
+                db.execute("INSERT INTO benchmarks VALUES (?,?)",("H30533",b.pack(body)))
+                db.execute("INSERT INTO benchmarks VALUES (?,?)",("930050",b.pack(body)))
+                db.commit()
+            self.assertEqual(b.reference_directory(path),[["H30533.CSI","中国互联网50"]])
+            series=b.daily(state,"index","H30533.CSI")["benchmark"]
+            self.assertEqual(series["relation"],"issuer")
+            self.assertEqual(series["rows"],body["rows"])
+            self.assertNotIn("private_marker",series)
+            for kind,code in (("index","H30533.CNI"),("index","930050.CSI"),("sector","H30533.CSI"),
+                              ("fund","H30533.CSI"),("index","../H30533.CSI")):
+                self.assertEqual(b.daily(state,kind,code),{})
+
     def test_no_different_codes_revised_quotes_or_conflicting_fields(self):
         row={'indexCode':'000300','indexNameCn':'沪深300','tradeDate':'20261221','close':4012,'peg':12.31}
         self.assertEqual(csi.prices([row],row['indexCode'],DATES[-1])[1],{DATES[0]:[4012,12.31]})

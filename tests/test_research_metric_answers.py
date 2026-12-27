@@ -75,6 +75,37 @@ class MetricAnswers(unittest.TestCase):
     def turns(q,event):
         return [{"role":"user","text":q},{"role":"assistant","text":event["answer"]}]
 
+    def test_directory_benchmark_links_keep_subject_dates_and_issuer_series(self):
+        from benchmark_yields import pack
+        from contextlib import closing
+        import sqlite3
+        refs=[[CODES[1],"中证A50"],[CODES[3],"中国互联网50"]]
+        self.write("request-usage/public-index-directory.json",dict(schema=1,reference=refs))
+        directory=self.root/"asset-research/issuer-series"
+        directory.mkdir(parents=True)
+        with closing(sqlite3.connect(directory/"benchmarks.sqlite3")) as conn:
+            conn.execute("CREATE TABLE benchmarks (ticker TEXT PRIMARY KEY,body BLOB)")
+            for (code,name),dates in zip(refs,(self.cn.dates,self.cross.dates)):
+                series=dict(code=code[:6],name=name,source="CSI",rows=[
+                    [day,19.4,1.5,None,None] for day in (*dates,"2026-12-24","2026-12-25")])
+                conn.execute("INSERT INTO benchmarks VALUES (?,?)",(code[:6],pack(series)))
+            conn.commit()
+        context=dict(page="asset",subjects=[dict(type="index",code=CODES[1])])
+        event=self.ask(FULL,page_context=context)
+        charts=event["progress"]["visuals"]["charts"]
+        self.assertEqual([s["code"] for s in charts],CODES)
+        self.assertEqual([s["observed"] for s in charts],[242,242,242,259])
+        self.assertEqual([s["href"] for s in event["sources"]],[
+            ("/sector/?code=" if code==CODES[0] else "/asset/?type=index&code=")+code+
+            "#issuer_pe_ttm/2024-01-02/2024-12-31" for code in CODES])
+        for question,interval in (("2024年中证A50的PE","2024-01-02/2024-12-31"),
+                                  ("这个指数近5年PE","2024-01-02/2026-12-25"),
+                                  ("930050.CSI的pe","2026-12-24/2026-12-25")):
+            with self.subTest(question=question):
+                answer=self.ask(question,page_context=context)
+                self.assertEqual(answer["sources"][0]["href"],"/asset/?type=index&code=930050.CSI#issuer_pe_ttm/"+interval)
+                self.assertEqual(answer["progress"]["visuals"]["charts"][0]["points"][-1][1],19.4)
+
     def test_click_and_typed_confirmation_use_all_names_and_actual_calendars(self):
         event=self.ask(QUESTION)
         choices=event["progress"]["visuals"]["choices"]

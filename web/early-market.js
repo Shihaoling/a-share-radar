@@ -192,8 +192,8 @@
   if(page==='indices'){
     // Same URLs and fetch modes as the router. The browser shares them with
     // the client as soon as it can mount, without executing scripts twice.
-    for(const href of ['/index-room.js?v=765fdf3cad66b9b5','/index-room.css?v=f15efe0d4b37f0f5',
-                       '/market-directory.js?v=269f1f7938d92b96']){
+    for(const href of ['/index-room.js?v=10bfa6a721483243','/index-room.css?v=b212a22271012723',
+                       '/market-directory.js?v=306219125ec370f0']){
       const link=document.createElement('link');
       link.rel='preload';
       link.as=href.includes('.css?')?'style':'script';

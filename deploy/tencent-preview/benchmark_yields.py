@@ -235,6 +235,29 @@ def us_benchmark(state):
     return dict(code="SPX",name="标普500",source="SSGA",currency="USD",prices=prices,table=table)
 
 
+ISSUER_CODE = re.compile(r"(?:[A-Z][0-9]{5}|[0-9]{6})\.(?:CSI|CNI)")
+
+
+def issuer_metadata(ticker, item):
+    """Directory for issuer-only curves. A tracking product is never a quote."""
+    source, name, rows = item.get("source"), item.get("name"), item.get("rows")
+    if (source not in ("CSI","CNI") or item.get("code") != ticker or not SYMBOL.fullmatch(ticker)
+            or not isinstance(name,str) or not 1 <= len(name.strip()) <= 90 or re.search(r"[\x00-\x1f<>]",name)
+            or not isinstance(rows,list) or not 1 <= len(rows) <= 5500):
+        return None
+    return [ticker+"."+source, name.strip()]
+
+
+def reference_directory(path):
+    """New archives contain the small directory. Read older archives once per revision."""
+    with closing(sqlite_read(path)) as conn:
+        row=conn.execute("SELECT body FROM facts WHERE name='index_directory'").fetchone()
+        if row:
+            return json.loads(row[0])
+        return [entry for key,blob in conn.execute("SELECT ticker,body FROM benchmarks ORDER BY ticker")
+                if (entry:=issuer_metadata(key,unpack(blob)))]
+
+
 def publish_benchmarks(root=ROOT,state=STATE):
     from tempfile import TemporaryDirectory
     funds={}
@@ -244,6 +267,7 @@ def publish_benchmarks(root=ROOT,state=STATE):
             raise ValueError("missing fund directory")
         funds.update((r["code"],r) for r in rows)
     tickers=set()
+    directory=[]
     products=defaultdict(list)
     counts=Counter()
     dest=root/"benchmarks.sqlite3"
@@ -273,6 +297,8 @@ def publish_benchmarks(root=ROOT,state=STATE):
                     continue
                 db.execute("INSERT INTO benchmarks VALUES (?,?)",(symbol,pack(item)))
                 tickers.add(symbol)
+                if entry:=issuer_metadata(symbol,item):
+                    directory.append(entry)
                 for code,issued,name,manager,_,venue in data.get('products',[]):
                     products[code].append((symbol,issued,manager,venue))
                 counts["tickers"]+=1
@@ -314,6 +340,7 @@ def publish_benchmarks(root=ROOT,state=STATE):
                 if any(counts[k]<.97*old.get(k,0) for k in ("tickers","pe_raw","dv_raw","listed","otc")):
                     raise ValueError("weaker benchmark input, keeping archive")
             db.execute("INSERT INTO facts VALUES ('stats',?)",(json.dumps(counts),))
+            db.execute("INSERT INTO facts VALUES ('index_directory',?)",(json.dumps(sorted(directory),ensure_ascii=False),))
             db.commit()
             if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":
                 raise ValueError("corrupt benchmark file")
@@ -327,6 +354,14 @@ def benchmark(root,kind,code):
     if not path.is_file():
         return
     with closing(sqlite_read(path)) as db:
+        if kind=="index" and ISSUER_CODE.fullmatch(code):
+            row=db.execute("SELECT body FROM benchmarks WHERE ticker=?",(code[:6],)).fetchone()
+            if row:
+                data=unpack(row[0])
+                entry=issuer_metadata(code[:6],data)
+                if entry and entry[0]==code:
+                    return {k:data[k] for k in ("code","name","launch","source","pair","check","rows") if k in data} | {"relation":"issuer"}
+            return
         if kind=="fund":
             row=db.execute("SELECT b.body,l.basis FROM links AS l JOIN benchmarks AS b ON b.ticker=l.ticker WHERE l.code=?",(code,)).fetchone()
         elif kind in ("index","sector") and re.fullmatch(r"(?:000\d{3}\.SH|399\d{3}\.SZ)",code):

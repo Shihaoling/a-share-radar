@@ -9,6 +9,9 @@
 .val-series{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-top:9px}.val-series .val-value{font-size:1.4rem}.val-percent{font-size:.81rem;color:var(--v-accent)}.val-chart,.val-series p,.val-series details{width:100%}.val-series details{font-size:.8rem}.val-series ul{max-height:11em;overflow:auto}
 .val-body>section {grid-column:1/-1}
 .val-valuation {padding-bottom:14px;border-bottom:1px solid var(--v-line)}
+.val-reference{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;padding:12px 14px;scroll-margin-top:104px;margin-bottom:12px;border-radius:12px;border:1px solid var(--v-line);background:color-mix(in srgb,var(--v-accent) 8%,transparent);font-size:.85rem;color:var(--v-ink);font-variant-numeric:tabular-nums}
+.val-reference[hidden]{display:none}
+.val-reference strong{color:var(--v-accent)}
 .val-chart-controls,.val-chart-content {width:100%;min-width:0}
 .val-chart-controls,.val-chart-periods,.val-chart-inputs,.val-chart-readout {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .val-chart-controls {justify-content:space-between;margin:4px 0 3px}

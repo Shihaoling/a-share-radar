@@ -313,7 +313,41 @@ if (typeof document!=='undefined' && (document.getElementById('asset-detail')||d
   const query=new URLSearchParams(location.search);
   const type=query.get('type')||'',code=(query.get('code')||'').toUpperCase();
   const standalone=type==='stock'||type==='index';
+  // Some issuers publish historical valuations without a standalone quote in
+  // the market directory. Open these series directly, never a tracker price.
+  const reference=type==='index'&&/^(?:[A-Z]\d{5}|\d{6})\.(?:CSI|CNI)$/.test(code);
+  async function mountIssuer(force=false) {
+    const get=id=>document.getElementById(id);
+    const retry=get('research-retry'),host=get('val-profile'),source=code.endsWith('.CSI')?'中证指数公司':'国证指数';
+    get('research').hidden=true;
+    get('asset-meta').textContent='指数估值 · '+code;
+    get('asset-title').textContent=code;
+    retry.hidden=true;retry.textContent='重新读取估值';
+    retry.setAttribute('aria-describedby','val-profile');
+    host.textContent='正在读取指数估值…';host.classList.add('val-detail');
+    host.setAttribute('aria-label','指数历史估值');
+    try{
+      const V=window.GuanlanValuations,cycles=window.GuanlanCycles;
+      const [row,render]=await Promise.all([V.read('/data/cycles/index/'+code+'.json?view=valuation',force),
+        V.loadHistory(),cycles.valuationReader()]);
+      const b=row?.daily_valuations?.benchmark;
+      if(row?.kind!=='index'||row?.code!==code||b?.relation!=='issuer'||b.code+'.'+b.source!==code)throw Error('index identity');
+      const metrics=cycles.dailyMetrics(row);
+      if(!metrics.length)throw Error('empty index');
+      get('asset-meta').textContent=source+' · '+code+' · 历史估值';
+      get('asset-title').textContent=b.name;
+      document.title=b.name+' · 历史估值 | 观澜';
+      const body=document.createElement('div'),chart=document.createElement('section');
+      body.className='val-body';chart.className='val-valuation';body.append(chart);
+      host.replaceChildren(body);
+      render(chart,{kind:type,code,name:b.name,metrics,local:true},{range:'12'});
+    }catch{
+      host.textContent='暂时没有可读取的指数估值。';
+      retry.hidden=false;retry.onclick=()=>mountIssuer(true);
+    }
+  }
   const mount=opening=>{
+    if(reference)return mountIssuer();
     if (standalone) RadarResearch.mount(type,code,true,null,opening);
     else document.getElementById('research-status').textContent='标的类型无效，请从行情目录选择股票或指数。';
   };

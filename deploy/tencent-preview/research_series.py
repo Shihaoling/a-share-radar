@@ -16,7 +16,7 @@ from benchmark_sessions import market_for
 from global_indices import INDICES
 from pipeline.calendar import shanghai_now
 from research_assistant_skills import ResearchConnection, STATE, normalized
-from research_metric_catalog import valid_subject
+from research_metric_catalog import REFERENCE_CODE, valid_subject
 from research_fund_lookup import CODE, INTERNET_50, canonical, directory, fund_href, matches as fund_matches
 from research_calculations import finite
 import research_windows as windows
@@ -162,15 +162,43 @@ def _fund_targets(store,term,index=False):
     return list(matches.values())[:6]
 
 
+def references(store,term):
+    """An exact match in the published index directory, never a fund-code prefix."""
+    if not hasattr(store,"state") or not hasattr(store,"load"):
+        return []
+    source=store.load(store.state/"request-usage","public-index-directory.json")
+    if source.get("schema")!=1 or not isinstance(source.get("reference"),list):
+        return []
+    key=normalized(term).removesuffix("指数")
+    lookup={"中概互联":"h30533.csi","中概互联网":"h30533.csi","中概互联网50":"h30533.csi",
+            "中概互联50":"h30533.csi","中证海外中国互联网50":"h30533.csi","中证50":"930050.csi"}
+    key=lookup.get(key,key)
+    matches=[]
+    for r in source["reference"][:4096]:
+        if (not isinstance(r,list) or len(r)!=2 or not isinstance(r[0],str) or not REFERENCE_CODE.fullmatch(r[0])
+                or not isinstance(r[1],str) or not 1<=len(r[1])<=90):
+            continue
+        if key in (r[0].lower(),r[0][:6].lower(),normalized(r[1]).removesuffix("指数")):
+            matches.append(Target("index",r[0],r[1]))
+    return matches[:6]
+
+
 def _resolve(store,kind,subject,context):
     if kind not in LABELS and kind!="auto":
         raise ValueError("标的类别不支持")
     term=_clean_subject(subject) if subject else ""
-    if term in ("本页","当前","当前标的","本页标的","当前页面","current","这只基金","这只股票","这个板块","该指数"):
+    if term in ("本页","当前","当前标的","本页标的","当前页面","current","这只基金","这只股票","这个板块","该指数","当前指数","这个指数","本页指数"):
         if (code:=context.get("fund_code")) and CODE.fullmatch(code):
             return [Target("fund",code,code)]
-        return [Target(r["type"],r["code"],r["code"]) for r in context.get("subjects",[])[:3]
-                if valid_subject(r.get("type"),r.get("code")) and kind in ("auto",r.get("type"))]
+        targets=[]
+        for r in context.get("subjects",[])[:3]:
+            if kind not in ("auto",r.get("type")):
+                continue
+            if valid_subject(r.get("type"),r.get("code")):
+                targets.append(Target(r["type"],r["code"],r["code"]))
+            elif r.get("type")=="index" and isinstance(r.get("code"),str) and REFERENCE_CODE.fullmatch(r["code"]):
+                targets.extend(references(store,r["code"]))
+        return targets
     if kind in ("flow","market") or (kind=="auto" and (term in MARKETS or term in FLOWS)):
         if kind=="flow" or term in FLOWS:
             if term not in MARKETS|set(FLOWS):
@@ -184,6 +212,10 @@ def _resolve(store,kind,subject,context):
     code=ALIASES.get(term,term.upper())
     if code in INDICES:
         return [Target("index",code,INDICES[code][0])] if kind in ("auto","index") else []
+    if (kind=="index" or kind=="auto" and (REFERENCE_CODE.fullmatch(code) or re.fullmatch(r"(?:[A-Z]|9)[0-9]{5}",code)
+            or re.match(r"(?:中证|国证|上证|科创|中概互联|中国互联网)",term) or term.endswith("指数"))):
+        if found:=references(store,term):
+            return found
     alias=INTERNET_50.fullmatch(term.removesuffix("指数").removesuffix("基金"))
     if alias and kind in ("auto","index","fund"):
         if kind=="fund" or kind=="auto" and (alias[2] or re.search("基金|联接|etf",term)):
@@ -230,6 +262,12 @@ def _history(store,target):
     key=("research_series",k,c)
     if key in store.cache:
         return store.cache[key]
+    if k=="index" and REFERENCE_CODE.fullmatch(c):
+        from research_curve_facts import chart
+        data=chart(store,k,c)
+        if not data or data.get("code")!=c[:6] or data.get("source")!=c[-3:] or data.get("relation")!="issuer":
+            return {}
+        return dict(kind=k,code=c,fields=["date"],rows=[],daily_valuations={"benchmark":data})
     if not (valid_subject(k,c) or k=="fund" and CODE.fullmatch(c) or (k,c)==("market","CN")):
         raise ValueError("无效的标的代码")
     if store.state!=STATE:

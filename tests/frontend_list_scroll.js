@@ -77,6 +77,31 @@ mouse(stationary);
 for(let i=0;i<150;i++)events.get('wheel')({target:stationary,clientX:12,clientY:18});
 assert.equal(reads,1);
 
+// Wheel events over a short assistant conversation must not leak to the page.
+// Preserve native nested scrolling and trackpad zoom even inside the panel.
+let containWheel;
+const panel={hidden:false};
+const outer={addEventListener(type,fn,options){
+  assert.equal(type,'wheel');assert.equal(options.passive,false);containWheel=fn;
+}};
+window.GuanlanListScroll.contain(outer,panel);
+const thread={parentElement:outer,style:{overflowY:'auto'},scrollHeight:100,clientHeight:100,scrollTop:0};
+const input={...thread,parentElement:thread,style:{overflowY:'scroll'},scrollHeight:130};
+function prevented(target=thread,extra={}){
+  let blocked=false;
+  containWheel({target,deltaY:12,deltaX:0,cancelable:true,preventDefault(){blocked=true;},...extra});
+  return blocked;
+}
+assert.equal(prevented(),true);
+assert.equal(prevented(input),false);
+input.scrollTop=30;assert.equal(prevented(input),true);
+thread.scrollHeight=250;assert.equal(prevented(input),false);
+thread.scrollTop=150;assert.equal(prevented(),true);
+assert.equal(prevented(thread,{deltaY:-1}),false);
+assert.equal(prevented(thread,{ctrlKey:true}),false);
+assert.equal(prevented(thread,{cancelable:false}),false);
+panel.hidden=true;assert.equal(prevented(),false);
+
 // The sky and glass use inherited custom properties. Keep the old colour
 // through a gesture even if the local clock crosses dusk mid-scroll.
 let now=0,clock=13,tick,scroll,count=0;

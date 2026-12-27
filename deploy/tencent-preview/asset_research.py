@@ -699,6 +699,8 @@ def main():
             prefix = "/read-only/quote" if quote_only else "/read-only"
             match = ROUTE.fullmatch(path.removeprefix(prefix) if read_only else path)
             history = cycle_history.ROUTE.fullmatch(path)
+            if not history and url.query=="view=valuation":
+                history = re.fullmatch(r"/data/cycles/(index)/((?:[0-9]{6}|[A-Z][0-9]{5})\.(?:CSI|CNI))\.json",path)
             hk_value=re.fullmatch(r"/data/valuation-history/stock/([0-9]{5}\.HK)\.json",path)
             if not match and not history and not hk_value:
                 self.send_error(404)
@@ -712,6 +714,8 @@ def main():
                     from benchmark_yields import daily
                     payload=dict(kind=history[1],code=history[2],
                                  daily_valuations=daily(store.state,*history.groups()))
+                    if history[2].endswith((".CSI",".CNI")) and not payload["daily_valuations"]:
+                        payload=None
                 elif history:
                     payload=cycle_history.packet(*history.groups(),state=store.state)
                     if history[1]=="fund" and url.query=="view=series" and payload is not None:

@@ -72,6 +72,7 @@
   const pageLabel = get('assistant-page-context');
   const suggestions = get('assistant-suggestions'), focusName=get('assistant-focus-name');
   const shade = get('assistant-shade');
+  window.GuanlanListScroll?.contain?.(widget,dock);
   let suggestionKey='', contextFrame;
   const searchMode=get('assistant-web-mode'), searchKey='guanlan.assistant.localOnly';
   const privatePage=['admin','account','settings','training-progress','training-monitor'].includes(page);
@@ -134,7 +135,7 @@
       const type = page === 'sector' ? 'sector' : query.get('type');
       const chart = document.querySelector('.ac-choice[aria-pressed="true"]')?.textContent;
       const study = chart === '日线' ? document.querySelector('.ac-select')?.value : undefined;
-      return {page, subjects: /^[0-9]{5,6}R?\.[A-Z]{2}$/.test(code) ? [{type, code}] : [], chart, study};
+      return {page, subjects: /^[0-9]{5,6}R?\.[A-Z]{2}$/.test(code)||type==='index'&&/^[A-Z0-9]\d{5}\.(CSI|CNI)$/.test(code) ? [{type, code}] : [], chart, study};
     }
     const context = page ? {page} : window.GuanlanAssistantPage?.() || {page:location.hash.slice(1) || 'overview'};
     const section = location.hash.slice(1);
@@ -261,6 +262,7 @@
     return source?.kind==='web'?webHref(source):sourceHref(source?.href);
   }
   function sourceHref(href) {
+    if (/^\/(asset\/\?type=index&|sector\/\?)code=([A-Z0-9]\d{5}\.(CSI|CNI)|\d{6}\.(SH|SZ))(#issuer_(pe_ttm|yield)(\/\d{4}-\d\d-\d\d){2})?$/.test(href)) return href;
     if (sourceLinks.has(href)) return href.replace(/^\.\//, '/');
     if (/^\/asset\/\?type=stock&code=(?:\d{6}\.(?:SH|SZ|BJ)|\d{5}\.HK)#ownership$/.test(href)) return href;
     if (/^\/\?benchmark=[A-Za-z0-9][A-Za-z0-9_-]{0,15}(?:\.[A-Za-z0-9]{1,7}){0,2}#indices$/.test(href)) return href;
@@ -660,7 +662,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=5c6379ab4c8d49f5');
+  const guides=()=>import('/assistant-guide.js?v=a4e79ccc183de582');
   function openRequestedPages(turn,event,fresh=false){
     if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,display,()=>fresh&&expanded&&
       turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim())).catch(()=>{});

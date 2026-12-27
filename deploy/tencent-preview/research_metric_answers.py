@@ -125,7 +125,7 @@ def parse(question, now):
         # For an undated, exact index valuation, use its own curve first.
         # Preserve the existing point readers for funds, short tickers,
         # live quotes, holdings proxies and ambiguous family comparisons.
-        exact = all(s in series.ALIASES or s in ("中概互联", "中概互联网", "中国互联网50", "中证海外中国互联网50")
+        exact = all(s in series.ALIASES or series.REFERENCE_CODE.fullmatch(s.upper()) or s in ("中概互联", "中概互联网", "中国互联网50", "中证海外中国互联网50")
                     or re.fullmatch(r"(?:中证|上证|深证|沪深)a\d{2,4}(?:指数)?", s) for s in names)
         if names==("银行",) and all(m in visuals.RATIOS for m in metrics):
             return Request(names,metrics,"近一年",{"window":"近一年"},official)
@@ -409,7 +409,23 @@ def error_message(error):
     return "历史数据暂时无法读取"
 
 
+def citation(s):
+    """Open the actual issuer series and observed interval, not the default PE."""
+    link=s.target.link()
+    if (s.target.kind in ("index","sector") and not s.target.via and s.data
+            and (s.basis=="中证指数公司" or s.basis.startswith("国证指数") and s.metric=="dv_ttm")
+            and (series.REFERENCE_CODE.fullmatch(s.target.code) or re.fullmatch(r"(?:000\d{3}\.SH|399\d{3}\.SZ)",s.target.code))):
+        key="issuer_yield" if s.metric in ("dv_ttm","dividend_yield") else "issuer_pe_ttm"
+        return f"{link}#{key}/{min(s.data)}/{max(s.data)}"
+    return link
+
+
 def answer(store, question, context, recent, emit, *, pin_day=None):
+    subjects=(context or {}).get("subjects") or []
+    if len(subjects)==1 and subjects[0].get("type")=="index":
+        code=subjects[0].get("code","")
+        if isinstance(code,str) and series.REFERENCE_CODE.fullmatch(code):
+            question=re.sub(r"(?:当前页面的?|本页的?|该|当前|这个|这只)(?:标的|指数)|当前页面|本页",code,question)
     req = parse(question, store.now)
     if is_edit(req, question, recent):
         req = follow_request(question, recent, store.now, store, context) or req
@@ -455,7 +471,7 @@ def answer(store, question, context, recent, emit, *, pin_day=None):
                     ref = len(sources) + 1
                     view = visuals.chart(s, ref, name=title, pin_day=pin_day,
                                          detailed=len(req.names) == len(req.metrics) == 1)
-                    sources.append(dict(ref=ref, label=title+" · "+s.title, href=target.link(),
+                    sources.append(dict(ref=ref, label=title+" · "+s.title, href=citation(s),
                                         date=max(s.data), count=len(s.data)))
                     views.append(view)
                     continue

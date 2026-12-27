@@ -12,6 +12,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import zlib
 
 from pipeline.calendar import SHANGHAI, market_session, shanghai_now
 from pipeline.data_service import METERED_APIS, request_usage as gate_usage, gate_state
@@ -1048,6 +1049,44 @@ def index_names(path, version):
         return None
 
 
+@lru_cache(maxsize=1)
+def reference_rows(path, version):
+    from benchmark_yields import ISSUER_CODE, reference_directory
+    rows = reference_directory(path)
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 4096:
+        raise ValueError("empty reference directory")
+    seen = set()
+    for row in rows:
+        if (not isinstance(row,list) or len(row)!=2 or not isinstance(row[0],str)
+                or not ISSUER_CODE.fullmatch(row[0]) or row[0] in seen
+                or not isinstance(row[1],str) or not 1 <= len(row[1].strip()) <= 90
+                or re.search(r"[\x00-\x1f<>]",row[1])):
+            raise ValueError("invalid reference")
+        seen.add(row[0])
+    return rows
+
+
+def publish_index_directory(state, previous=None):
+    """Keep the extra curve catalogue off the live quote and liquidity paths."""
+    directory = state/"quote-output/equities/search.json"
+    db = state/"asset-research/issuer-series/benchmarks.sqlite3"
+    out = state/"request-usage/public-index-directory.json"
+    if not directory.is_file() or not db.is_file():
+        return None
+    version = file_version(directory), file_version(db)
+    if version == previous and out.is_file():
+        return previous
+    live = index_names(directory,version[0])
+    if not live:
+        raise ValueError("index names unavailable")
+    native = {r[0].split(".")[0] for r in live}
+    references = [row for row in reference_rows(db,version[1]) if row[0][:6] not in native]
+    if version != (file_version(directory), file_version(db)):
+        return None
+    write_snapshot(out,{"schema":1,"index":live,"reference":references})
+    return version
+
+
 def index_liquidity(packet, directory, version):
     compact = workspace_liquidity(packet, "index:")
     names = index_names(directory, version)
@@ -1470,6 +1509,10 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
     except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
         failed.append("health")
         print("public snapshot unavailable: health",file=sys.stderr,flush=True)
+    try:
+        versions["index-directory"] = publish_index_directory(state,versions.get("index-directory"))
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,AttributeError,zlib.error):
+        print("public snapshot unavailable: index-directory", file=sys.stderr, flush=True)
     if strict and failed:
         raise RuntimeError("public snapshots unavailable: "+", ".join(failed))
 

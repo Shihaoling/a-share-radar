@@ -770,6 +770,31 @@ class UsageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usage.primary_screen(screen,"stock")
 
+    def test_expanded_index_directory_excludes_direct_codes_and_fails_closed(self):
+        directory=self.state/"quote-output/equities/search.json"
+        series=self.state/"asset-research/issuer-series/benchmarks.sqlite3"
+        out=self.state/"request-usage/public-index-directory.json"
+        directory.parent.mkdir(parents=True,exist_ok=True)
+        series.parent.mkdir(parents=True,exist_ok=True)
+        names=[[code,"指数"+str(i)] for i,code in enumerate(("000001.SH","000300.SH","000510.SH","HSI","SPX","IXIC"))]
+        directory.write_text(json.dumps({"schema":1,"index":names,"listed":[["159593.SZ","中证A50"]]}))
+        self.assertIsNone(usage.publish_index_directory(self.state))
+        with closing(sqlite3.connect(series)) as archive:
+            archive.execute("CREATE TABLE facts(name TEXT PRIMARY KEY,body TEXT)")
+            archive.execute("INSERT INTO facts VALUES('index_directory',?)",
+                            (json.dumps([["000510.CSI","中证A500"],["930050.CSI","中证A50"]]),))
+            archive.commit()
+            version=usage.publish_index_directory(self.state)
+            view=out.read_bytes()
+            self.assertEqual(json.loads(view),{"schema":1,"index":names,"reference":[["930050.CSI","中证A50"]]})
+            with patch.object(usage,"reference_rows",side_effect=AssertionError):
+                self.assertEqual(version,usage.publish_index_directory(self.state,version))
+            archive.execute("UPDATE facts SET body=?",(json.dumps([["930050.CSI","<bad>"]]),))
+            archive.commit()
+            with self.assertRaises(ValueError):
+                usage.publish_index_directory(self.state)
+            self.assertEqual(out.read_bytes(),view)
+
     def test_index_projection_tracks_only_valid_public_names_and_independent_updates(self):
         directory = self.state / "quote-output/equities/search.json"
         flow = self.state / "quote-output/valuation-history/liquidity.json"

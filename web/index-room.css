@@ -149,3 +149,10 @@
  .ix-tiles .ix-change {font-size:11px;padding-inline:2px}
  .ix-table tbody tr th:first-child {padding-right:121px}
 }
+
+#app .ix-references {padding:clamp(14px,2vw,22px);min-width:0}
+#app .ix-references h3{font-size:1rem;margin:0 0 12px}
+.ix-references>div{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr))}
+.ix-references a{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;min-height:44px;max-width:420px;padding:13px 15px;text-decoration:none;font-weight:600;line-height:1.4;border:1px solid var(--line);border-radius:12px;background:var(--workspace-tint);color:var(--workspace-accent);box-shadow:inset 0 1px 0 #fff3}
+.ix-references small{font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}
+.ix-references a:is(:hover,:focus-visible){border-color:currentColor}

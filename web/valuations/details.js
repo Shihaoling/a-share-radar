@@ -61,12 +61,12 @@ window.GuanlanValuations = (() => {
     }
     return read('/data/valuation-history/'+kind+'/'+code+'.json',force);
   }
-  async function daily(kind,code){
+  async function daily(kind,code,force=false){
     if(!window.GuanlanCycles?.valuationReader||
        !(kind==='fund'&&/^\d{6}\.(?:SH|SZ|OF)$/.test(code)||
          ['sector','index'].includes(kind)&&/^(?:000\d{3}\.SH|399\d{3}\.SZ)$/.test(code)))return null;
     try{
-      const [row]=await Promise.all([read('/data/cycles/'+kind+'/'+code+'.json?view=valuation'),window.GuanlanCycles.valuationReader()]);
+      const [row]=await Promise.all([read('/data/cycles/'+kind+'/'+code+'.json?view=valuation',force),window.GuanlanCycles.valuationReader()]);
       return row?.kind===kind&&row.code===code&&row.daily_valuations?row:null;
     }catch{return null;}
   }
@@ -188,7 +188,7 @@ window.GuanlanValuations = (() => {
       };
       if(window.GuanlanValuationHistory){ready();return;}
       const tag=document.createElement('script');
-      tag.src='/valuations/history.js?v=3f4c696dc755230b';
+      tag.src='/valuations/history.js?v=3801ac7fe68ded65';
       tag.onload=ready;
       tag.onerror=()=>{tag.remove();reject(Error('history renderer'));};
       document.head.append(tag);
@@ -353,9 +353,15 @@ window.GuanlanValuations = (() => {
     if(sig!==s.liveSig){s.liveSig=sig;renderLiquidity(s.flow,s.packet,s.live,kind,code);}
     if(s.loading||Date.now()<s.loaded)return;
     s.loading=true;
-    const extension=daily(kind,code);
     const force=s.force===true;s.force=false;
-    Promise.all([detail(kind,code,force),loadHistory()]).then(([packet,renderHistory])=>{
+    const extension=daily(kind,code,force);
+    const linked=host.id==='val-profile'&&['sector','index'].includes(kind)&&window.location?.hash?.startsWith('#issuer_');
+    let base=detail(kind,code,force);
+    if(linked)base=Promise.all([base.catch(()=>null),extension]).then(([row,extra])=>{
+      if(!extra)throw Error('issuer data');
+      return window.GuanlanCycles.withDaily(row?.kind===kind&&row.code===code?row:{kind,code,name,metrics:[]},extra);
+    });
+    Promise.all([base,loadHistory()]).then(([packet,renderHistory])=>{
       if(mounted.get(host)!==s)return;
       if(packet?.code!==code||packet.kind!==kind)packet=null;
       if(packet?.name&&(!s.lastName||s.lastName===code)){
@@ -368,6 +374,7 @@ window.GuanlanValuations = (() => {
         renderHistory(s.chart,packet,s.historyView);s.historySig=historySig;
       }
       s.loaded=Date.now()+(packet?180000:20000);
+      if(linked)return;
       extension.then(extra=>{
         if(!extra||mounted.get(host)!==s||s.packet!==packet)return;
         const base=packet||{kind,code,name,metrics:[]};
@@ -392,5 +399,5 @@ window.GuanlanValuations = (() => {
       s.loaded=Date.now()+12000;
     }).finally(()=>{s.loading=false;});
   }
-  return {mount,detail,daily,fundCard,fmt,flowLine,inCnMarketHours,labels,read,codeOf};
+  return {mount,detail,daily,fundCard,fmt,flowLine,inCnMarketHours,labels,read,codeOf,loadHistory};
 })();

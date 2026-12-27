@@ -87,5 +87,19 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
   if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) root.classList.add('list-scroll-mouse');
 
-  window.GuanlanListScroll = {reconcile() { if (point) select(hit()); }};
+  // A short WebKit scroller has no native overscroll boundary. Only the
+  // floating widget listens non-passively, leaving page scrolling untouched.
+  function contain(box,panel){
+    box.addEventListener('wheel',e=>{
+      if(panel.hidden||e.ctrlKey||e.metaKey||!e.cancelable||!e.deltaY)return;
+      const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY);
+      for(let n=e.target;n&&n!==box;n=n.parentElement){
+        if(horizontal&&n.scrollWidth>n.clientWidth&&/auto|scroll/.test(getComputedStyle(n).overflowX))return;
+        const end=n.scrollHeight-n.clientHeight;
+        if(end>0&&(e.deltaY>0?n.scrollTop<end-.5:n.scrollTop>.5)&&/auto|scroll/.test(getComputedStyle(n).overflowY))return;
+      }
+      e.preventDefault();
+    },{passive:false});
+  }
+  window.GuanlanListScroll = {contain,reconcile() { if (point) select(hit()); }};
 })();
