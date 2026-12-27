@@ -573,7 +573,21 @@
   // The dedicated index route reads only the index slice, and reuses the same
   // aliases, number boundaries and ranking as the global search.
   async function indices(force=false) {
-    const rows=(await load('search',force?0:1800000)).index;
+    // The index-only snapshot is usually already present alongside the quotes.
+    // Fall back to the complete directory on legacy or incomplete snapshots.
+    let rows;
+    const cached=cache.get('search');
+    if(!force&&!(cached?.expires>Date.now())&&window.GuanlanValuations?.read){
+      try{
+        const p=await window.GuanlanValuations.read('/data/index-liquidity.json');
+        if(p?.schema_version===1&&Array.isArray(p.index)&&p.index.length>=6&&p.index.length<=2048&&
+          p.index.every(r=>Array.isArray(r)&&typeof r[0]==='string'&&/^(?:\d{6}\.(?:SH|SZ)|HSI|HKTECH|HKAH|DJI|SPX|IXIC)$/.test(r[0])&&
+            typeof r[1]==='string'&&r[1].trim())&&new Set(p.index.map(r=>r[0])).size===p.index.length){
+          rows=p.index.map(r=>item('index',r));
+        }
+      }catch{/* The directory can still be read without liquidity data. */}
+    }
+    rows??=(await load('search',force?0:1800000)).index;
     return query=>query?results(rows,query,'指数',rows.length).rows:rows;
   }
   window.GuanlanDirectory={bind,mount,lookup,indices,refresh:()=>board?.reload(true),context:()=>board?.context()};

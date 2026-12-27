@@ -684,6 +684,37 @@ class UsageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usage.workspace_liquidity({"schema_version":1,"items":{"stock:000001.SZ":{}}})
 
+    def test_index_projection_tracks_only_valid_public_names_and_independent_updates(self):
+        directory = self.state / "quote-output/equities/search.json"
+        flow = self.state / "quote-output/valuation-history/liquidity.json"
+        out = self.state / "request-usage/public-index-liquidity.json"
+        ids = ["000001.SH", "000300.SH", "399001.SZ", "399006.SZ", "HSI", "HKTECH"]
+        rows = [[code, code + "指数", "公开目录"] for code in ids]
+        site = self.state / "site"
+        site.mkdir()
+        versions = {}
+        def projected():
+            usage.publish_feeds(self.state, versions, site)
+            return json.loads(out.read_bytes())
+        usage.write_snapshot(flow, {"schema_version": 1, "items": {"index:HSI": {"amount": 15}, "stock:x": {}}})
+        self.assertNotIn("index", projected())
+        usage.write_snapshot(directory, {"schema": 1, "index": rows, "otc": [["ignored"]], "other": "internal"})
+        packet = projected()
+        self.assertEqual(packet["index"], rows)
+        self.assertEqual(set(packet), {"schema_version", "items", "generated_at", "index"})
+        self.assertEqual(packet["items"], {"index:HSI": {"amount": 15}})
+        version = usage.file_version(out)
+        self.assertEqual(projected(), packet)
+        self.assertEqual(usage.file_version(out), version)
+        rows[-1][1] = "恒生科技指数"
+        usage.write_snapshot(directory, {"schema": 1, "index": rows})
+        self.assertEqual(projected()["index"], rows)
+        for invalid in (rows[:1], rows+[rows[0]], rows+[["999999.OF", "其他"]], rows+[["SPX", "<invalid>"]]):
+            usage.write_snapshot(directory, {"schema": 1, "index": invalid})
+            self.assertNotIn("index", projected())
+        directory.write_text("[")
+        self.assertEqual(projected()["items"], packet["items"])
+
     def test_overview_keeps_chart_values_and_republishes_when_research_changes(self):
         site = self.state / "site"
         site.mkdir()

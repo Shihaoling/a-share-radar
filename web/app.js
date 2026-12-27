@@ -1094,17 +1094,19 @@ const sectionURL=document.currentScript?.dataset?.sections;
 let sectionStatus=document.currentScript?.src?'idle':'ready';
 let sectionIntent;
 function primeSection(id,event){
- if(sectionStatus!=='idle'||!sectionURL||!['sectors','trend','news','reports','settings'].includes(id)||
-    document.hidden||navigator.connection?.saveData||navigator.connection?.effectiveType?.includes('2g'))return;
+ if(document.hidden||navigator.connection?.saveData||navigator.connection?.effectiveType?.includes('2g'))return;
+ const indexes=id==='indices',stocks=id==='stocks';
+ if(!indexes&&!stocks&&(sectionStatus!=='idle'||!sectionURL||!['sectors','trend','news','reports','settings'].includes(id)))return;
+ const prime=()=>indexes?indexAssets().catch(()=>{}):stocks?directoryAssets().catch(()=>{}):ensureSectionViews(true);
  if(event.type==='pointerdown'){
-  if(event.pointerType==='touch'&&event.isPrimary)ensureSectionViews(true);
+  if(event.pointerType==='touch'&&event.isPrimary)prime();
   return;
  }
  const target=event.currentTarget;
  if(event.type==='focus'?!target.matches(':focus-visible'):event.pointerType!=='mouse')return;
  clearTimeout(sectionIntent);
  sectionIntent=setTimeout(()=>{
-  if(!document.hidden&&target.isConnected&&target.matches(':hover,:focus-visible'))ensureSectionViews(true);
+  if(!document.hidden&&target.isConnected&&target.matches(':hover,:focus-visible'))prime();
  },140);
 }
 function ensureSectionViews(warm=false){
@@ -1130,7 +1132,7 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=8774c97e91ac9f33'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=0c62b5363682afbc'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
@@ -1163,12 +1165,15 @@ function mountDirectory(){
 // Price ticks only repaint the index tiles. Preserve the search input, IME and
 // the directory sort even while the reader is on the other end of the page.
 let indexPanel;
+function indexAssets(){
+ return Promise.all([fundAsset('/index-room.js?v=5ac7554018154afb'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=0c62b5363682afbc')]);
+}
 function indicesPage(d){
  if(!indexPanel)indexPanel=h('div',{class:'index-room'});
  if(window.GuanlanIndices?.ready)window.GuanlanIndices.paint(d);
  else if(!indexPanel.firstChild){
   indexPanel.append(h('div',{class:'panel section-loading',role:'status'},'正在打开指数行情',h('div',{class:'opening-track'})));
-  Promise.all([fundAsset('/index-room.js?v=5ac7554018154afb'),fundAsset('/index-room.css?v=f15efe0d4b37f0f5',true),fundAsset('/market-directory.js?v=8774c97e91ac9f33')])
+  indexAssets()
    .then(()=>window.GuanlanIndices.start(indexPanel,data()))
    .catch(()=>indexPanel.replaceChildren(h('section',{class:'panel section-loading'},'指数目录暂时无法打开',
     button('重新加载',()=>{indexPanel.replaceChildren();indicesPage(data());}))));

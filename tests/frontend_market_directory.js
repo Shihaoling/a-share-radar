@@ -98,6 +98,32 @@ async function verifyIndexRoute(){
 }
 verifyIndexRoute().catch(error=>{console.error(error);process.exitCode=1;});
 
+// The small public index projection is independent of the full search directory.
+async function checkCompactIndices(){
+  const index=[['000300.SH','沪深300'],['399986.SZ','中证银行'],['HKTECH','恒生科技指数'],
+    ['IXIC','纳斯达克综合指数'],['HSI','恒生指数'],['000001.SH','上证指数']];
+  for(const fixture of ['valid','absent','invalid','offline']){
+    const calls=[];
+    const box={window:{GuanlanValuations:{read:async url=>{
+      assert.equal(url,'/data/index-liquidity.json');
+      if(fixture==='offline')throw Error('simulated');
+      const rows=fixture==='valid'?index:fixture==='invalid'?[...index,index[0]]:undefined;
+      return {schema_version:1,index:rows};
+    }}},AbortSignal:{timeout:()=>null},fetch:async url=>{
+      calls.push(url);
+      return {ok:true,json:async()=>({schema:1,index,listed:[],otc:[],sector:[]})};
+    }};
+    vm.runInNewContext(js,box);
+    const find=await box.window.GuanlanDirectory.indices();
+    assert.equal(find('').length,index.length);
+    assert.equal(find('恒科指数')[0].code,'HKTECH');
+    assert.equal(find('399986')[0].name,'中证银行');
+    assert.equal(find('ETF').length,0);
+    assert.deepEqual(calls,fixture==='valid'?[]:['/data/equities/search.json']);
+  }
+}
+checkCompactIndices().catch(error=>{console.error(error);process.exitCode=1;});
+
 // The assistant and a manual refresh can run between evaluation of the index
 // script and arrival of its stylesheet/directory. The shell owns the fallback.
 {

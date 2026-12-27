@@ -6,6 +6,7 @@ from functools import lru_cache
 import json
 import math
 import os
+import re
 from pathlib import Path
 import sqlite3
 import sys
@@ -1013,6 +1014,38 @@ def workspace_liquidity(packet, prefix=("index:", "sector:")):
     return {"schema_version": 1, "generated_at": packet.get("generated_at"), "items": items}
 
 
+@lru_cache(maxsize=1)
+def index_names(path, version):
+    """Reuse only the public index names until the security master changes."""
+    if not version:
+        return None
+    try:
+        master = json.loads(path.read_bytes())
+        rows = master.get("index")
+        if master.get("schema") != 1 or not isinstance(rows, list) or not 6 <= len(rows) <= 2048:
+            return None
+        seen = set()
+        for row in rows:
+            if (not isinstance(row, list) or len(row) not in (2, 3)
+                    or not all(isinstance(v, str) and 0 < len(v) <= 120 and not re.search(r"[\x00-\x1f<>]", v)
+                               for v in row)
+                    or not re.fullmatch(r"[0-9]{6}\.(?:SH|SZ)|HSI|HKTECH|HKAH|DJI|SPX|IXIC", row[0])
+                    or row[0] in seen):
+                return None
+            seen.add(row[0])
+        return rows
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def index_liquidity(packet, directory, version):
+    compact = workspace_liquidity(packet, "index:")
+    names = index_names(directory, version)
+    if names:
+        compact["index"] = names
+    return compact
+
+
 def live_health(state):
     """Build the public health snapshot from current collector state, not a stale file."""
     now = shanghai_now()
@@ -1264,16 +1297,21 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         print("public snapshot unavailable: overview-view", file=sys.stderr, flush=True)
     # Only re-read on file changes. Failure leaves the last atomic snapshot in
     # place and cannot prevent the other collectors or metering from publishing.
+    directory = state / "quote-output/equities/search.json"
+    try:
+        revision = file_version(directory)
+    except OSError:
+        revision = None
     for name, source, project in (
         ("economic-calendar-current", state/"quote-output/economic-calendar.json", current_calendar),
         ("workspace-view", state/"request-usage/public-overview-view.json", workspace_view),
         ("workspace-liquidity", state/"quote-output/valuation-history/liquidity.json", workspace_liquidity),
         ("index-liquidity", state/"quote-output/valuation-history/liquidity.json",
-         lambda raw: workspace_liquidity(raw, "index:")),
+         lambda raw: index_liquidity(raw, directory, revision)),
     ):
         try:
             versions[name] = project_file(source, state/"request-usage"/("public-"+name+".json"),
-                                          project, versions.get(name))
+                                          project, versions.get(name), revision if name == "index-liquidity" else None)
             if strict and source.exists() and versions[name] is None:
                 failed.append(name)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
