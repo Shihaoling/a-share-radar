@@ -131,6 +131,18 @@
     const links=document.getElementById('primary-preloads')?.content;
     if(links){
       const start=()=>document.head.append(links);
+      // The quote chart does not need the assistant or the macro readers.
+      // Once styles arrive, overlap their transfer with the rest of main.
+      if(page==='overview'||page==='indices'){
+        const tools=links.querySelector('link[data-bundle="tools"]');
+        if(tools){
+          tools.remove();
+          tools.fetchPriority='low';
+          const resume=()=>{if(!tools.isConnected)document.head.append(tools);};
+          jobs.get('style').wait.then(resume);
+          setTimeout(resume,800);
+        }
+      }
       if(fast&&openListed){
         // Give the listed directory the connection first, releasing the full UI on data,
         // navigation or a stalled transfer. Never block on a failed pane or slow directory.

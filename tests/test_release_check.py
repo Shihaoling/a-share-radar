@@ -69,7 +69,11 @@ class ReleaseTests(unittest.TestCase):
         manifest = {"index_sha256": sha, "reader": {"sha256": sha}, "assets": {}}
         self.put("index.html")
         self.put("reports/index.html")
-        for name in ("style", "early", "main", "sections", "tools", "insights"):
+        manifest["details"]={}
+        for page in ("asset","sector"):
+            self.put(page+"/index.html")
+            manifest["details"][page]={"path":page+"/index.html","sha256":sha}
+        for name in ("style", "early", "main", "sections", "tools", "insights", "detailstyle", "detailcore"):
             path = f"assets/workbench-{name}.0011223344556677.js"
             self.put(path)
             info = {"path": path, "sha256": sha, "encoded": {}}
@@ -78,13 +82,13 @@ class ReleaseTests(unittest.TestCase):
                 info["encoded"][ext] = {"path": path+"."+ext, "sha256": sha}
             manifest["assets"][name] = info
         self.put("manifest.json", json.dumps(manifest).encode())
-        self.assertEqual(len(release.built_files(self.root)), 20)
+        self.assertEqual(len(release.built_files(self.root)), 28)
         early = manifest["assets"]["early"]
         early["embedded"] = True
         for entry in early.pop("encoded").values():
             (self.root/entry["path"]).unlink()
         self.put("manifest.json", json.dumps(manifest).encode())
-        self.assertEqual(len(release.built_files(self.root)), 18)
+        self.assertEqual(len(release.built_files(self.root)), 26)
         stream.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "integrity"):
             release.built_files(self.root)

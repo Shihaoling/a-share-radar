@@ -142,10 +142,13 @@ class WorkbenchBuild(unittest.TestCase):
             self.assertIn((root/early["path"]).read_text(),html)
             self.assertNotIn(' src="./'+early["path"],html)
             self.assertIn(early["integrity"],(WEB.parent/"deploy/tencent-preview/nginx.conf").read_text())
-            for row in first["assets"].values():
+            for kind,row in first["assets"].items():
                 file = root/row["path"]
                 self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),row["sha256"])
-                self.assertIn(row["path"],html)
+                if kind.startswith("detail"):
+                    self.assertNotIn(row["path"],html)
+                else:
+                    self.assertIn(row["path"],html)
                 self.assertTrue(all(not src.startswith(("data/","admin/","account/")) for src in row["inputs"]))
             self.assertIn("market-theme.js", first["assets"]["main"]["inputs"])
             self.assertIn("research-assistant.js",first["assets"]["tools"]["inputs"])
@@ -160,6 +163,33 @@ class WorkbenchBuild(unittest.TestCase):
             self.assertNotIn('src="./'+late["path"],html)
             self.assertCountEqual(late["inputs"],["benchmark-comparison.js","market-compass.js"])
             self.assertEqual(first["assets"]["style"]["inputs"][-1],"workbench.css")
+
+    def test_detail_pages_reuse_bundles_and_do_not_block_data_on_styles(self):
+        from scripts.build_workbench import detail_shell
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            m=build(root,check_js=False)
+            script=m["assets"]["detailcore"]
+            styles=m["assets"]["detailstyle"]
+            scripts=script["inputs"]
+            self.assertLess(scripts.index("asset/chart.js"),scripts.index("asset/research.js"))
+            self.assertIn("list-scroll.js",scripts)
+            self.assertNotIn("research-assistant.js",scripts)
+            self.assertLess(script["gzip"]+styles["gzip"],56000)
+            self.assertEqual(set(m["details"]),{"sector","asset"})
+            for page,row in m["details"].items():
+                html=(root/row["path"]).read_text(encoding="utf-8")
+                self.assertEqual(hashlib.sha256(html.encode()).hexdigest(),row["sha256"])
+                self.assertLess(html.index(page+'-opening"'),html.index(styles["path"]))
+                self.assertLess(html.index(script["path"]),html.index("research-assistant.js"))
+                self.assertEqual(html.count(script["path"]),1)
+                self.assertEqual(html.count(styles["path"]),1)
+                self.assertNotIn("src=\"../asset/research.js",html)
+                self.assertIn('data-assistant-page="'+page+'"',html)
+                if page=="sector":
+                    self.assertLess(html.index(script["path"]),html.index("./sector.js"))
+                with self.assertRaisesRegex(ValueError,"CSP digest"):
+                    detail_shell(root,WEB,page,{},"/reports/ '"+row["integrity"]+"'")
 
     def test_precompressed_static_assets_round_trip_and_skip_html(self):
         import shutil, gzip

@@ -259,12 +259,12 @@ done
 
 ## 首页分批加载
 
-构建入口是 `python3 scripts/build_workbench.py --compress --out .cache/workbench`。主页和研报页都有独立的脚本摘要。若构建提示可选 CSP 摘要，核实脚本变动后更新 `nginx.conf` 里对应页面的摘要并重新构建。保留浏览器 PDF 获取范围和原有 CSP 约束。构建时未匹配的内联脚本使用外部文件。
+构建入口是 `python3 scripts/build_workbench.py --compress --out .cache/workbench`。主页、研报阅读页、标的和板块详情页各有独立的脚本摘要。两个详情页共用带内容哈希的 `detailstyle` 与 `detailcore`，在脚本和样式加载时并行读取第一份数据。若构建提示可选 CSP 摘要，核实脚本变动后更新 `nginx.conf` 里对应页面的摘要并重新构建。保留浏览器 PDF 获取范围和原有 CSP 约束。构建时未匹配的内联脚本使用外部文件。
 
 1. 先部署 `request_usage.py` 等服务依赖，重启 `ashare-request-usage.service`。在状态目录的 `request-usage` 下等到 `public-market-core.json` 和 `public-market-extra.json` 都生成，逐项比对日期、版本和生成时间。组合快照 `public-market-opening.json` 继续为旧页面保留。仅看到旧文件无法确认新服务已准备就绪。
 2. 先部署构建产物的 `assets/`，保留旧版哈希资源。校验 Nginx 两个站点的 internal 路径和 SSI，运行配置测试，再平滑重载。确认 `/internal/market-opening` 与 `/internal/market-extra` 对公网不可直接读取。
-3. 用构建目录中的 `index.html` 与 `reports/index.html` 更新相应的线上入口。分别核验首页两个模板中的 JSON、首页和研报页各自的脚本摘要，以及有效和无效研报 ID 的响应。检查有可见页码的原文链接。快照正在替换时，如版本不匹配，页面应重新读独立的摘要和日历数据。
-4. 回滚时先恢复上版入口与匹配的 Nginx 配置，验证首页与研报页，再按需回退生成服务。保留用户资料、行情历史和检索记录。
+3. 用构建目录中的 `index.html`、`reports/index.html`、`asset/index.html` 和 `sector/index.html` 更新四个线上入口。分别核验首页两个模板中的 JSON、四个入口的脚本摘要、指数详情和板块详情的行情与历史估值，以及有效和无效研报 ID 的响应。检查有可见页码的原文链接。快照正在替换时，如版本不匹配，页面应重新读独立的摘要和日历数据。
+4. 回滚时先恢复上版入口与匹配的 Nginx 配置，验证四个页面的入口，再按需回退生成服务。保留用户资料、行情历史和检索记录。
 
 ## 发布和验收
 

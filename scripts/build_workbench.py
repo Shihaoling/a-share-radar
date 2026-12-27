@@ -22,7 +22,8 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 TAGS = re.compile(r'<link rel="stylesheet" href="(?P<css>[^"]+)">\s*|'
                   r'<script (?P<attrs>[^<>]*?)src="(?P<js>[^"]+)"></script>\s*')
 # Compressed limits are verified on every build, including CI.
-LIMITS = {"style": 56_000, "early": 8_250, "main": 96_000, "sections": 46_000, "tools": 40_000, "insights": 15_000}
+LIMITS = {"style": 56_000, "early": 8_250, "main": 96_000, "sections": 46_000, "tools": 40_000, "insights": 15_000,
+          "detailstyle": 26_000, "detailcore": 36_000}
 
 
 def digest(raw):
@@ -137,6 +138,60 @@ def reader_shell(out, web, policy, node=None):
             "integrity": key, "embedded": permitted}
 
 
+# The two public instrument views share their critical dependencies and the
+# exact same hashed URLs. Keep optional ownership, assistant, and holiday
+# scripts outside the critical path. Individual source pages still work as-is.
+DETAIL_STYLES = ("sector/sector.css", "asset/research.css", "asset/chart.css", "favorites.css",
+                 "valuations/valuations.css", "market-theme.css", "research-assistant.css",
+                 "list-scroll.css", "navigation.css", "reading-room.css")
+DETAIL_SCRIPTS = ("navigation.js", "cycle-entry.js", "list-scroll.js", "favorites.js", "chart-gestures.js",
+                  "valuations/details.js", "asset/chart.js", "asset/research.js")
+
+
+def detail_shell(out, web, page, urls, policy, node=None):
+    """Start one validated read ahead of CSS, and keep the issuer and quote paths separate."""
+    path = page + "/index.html"
+    html = (web / path).read_text(encoding="utf-8")
+    stamp = re.search(r'<script id="'+page+r'-opening">([\s\S]+?)</script>', html)
+    if not stamp or html.count('id="'+page+'-opening"') != 1:
+        raise ValueError("Missing detail opener for "+page)
+    code = stamp[1].encode()
+    if node:
+        subprocess.run([node, "--check", "-"], input=code, check=True, timeout=20)
+    key = "sha256-"+base64.b64encode(hashlib.sha256(code).digest()).decode("ascii")
+    if not any("~^/"+page+"/" in line and "'"+key+"'" in line for line in policy.splitlines()):
+        raise ValueError("Check "+page+" script and update its CSP digest: "+key)
+    styles, scripts = [], []
+    def replace(tag):
+        location = urlsplit(tag["css"] or tag["js"])
+        base = web if location.path.startswith("/") else web / page
+        file = (base / location.path.lstrip("/")).resolve()
+        if location.netloc or location.scheme or not file.is_relative_to(web) or not file.is_file():
+            raise ValueError("Unexpected detail input")
+        name = file.relative_to(web).as_posix()
+        if tag["css"] and name in DETAIL_STYLES:
+            styles.append(name)
+            return ""
+        if tag["js"] and name in DETAIL_SCRIPTS:
+            scripts.append(name)
+            return ""
+        return tag[0]
+    html = TAGS.sub(replace, html)
+    if tuple(styles) != DETAIL_STYLES or sorted(scripts) != sorted(DETAIL_SCRIPTS):
+        raise ValueError("Review the shared detail dependencies for "+page)
+    # A deferred classic script preserves order relative to the page's own
+    # sector renderer and assistant. Leave the synchronous day/night setup first.
+    entries = (f'<link rel="stylesheet" href="{urls["detailstyle"][1:]}">\n  '
+               f'<script defer fetchpriority="high" src="{urls["detailcore"][1:]}"></script>')
+    icon = '<link rel="icon"'
+    if html.count(icon) != 1 or html.index(icon) < stamp.end():
+        raise ValueError("Unexpected detail entry placement")
+    body = html.replace(icon, entries+'\n  '+icon).encode()
+    (out / page).mkdir(exist_ok=True)
+    (out / path).write_bytes(body)
+    return {"path":path, "sha256":digest(body), "integrity":key}
+
+
 def compress_assets(out, manifest, node=None):
     """Pre-compress only public, content-addressed files. Never compress the live HTML here."""
     if not node:
@@ -171,6 +226,8 @@ def build(out, web=WEB, check_js=True):
         raise ValueError("Output must be a separate staging directory")
     source = (web / "index.html").read_text(encoding="utf-8")
     groups = {name: [] for name in LIMITS}
+    groups["detailstyle"] = [source_file(web, file) for file in DETAIL_STYLES]
+    groups["detailcore"] = [source_file(web, file) for file in DETAIL_SCRIPTS]
     seen = set()
     for tag in TAGS.finditer(source):
         file = source_file(web, tag["css"] or tag["js"])
@@ -202,7 +259,7 @@ def build(out, web=WEB, check_js=True):
     assets.mkdir(parents=True, exist_ok=True)
     node = shutil.which("node") if check_js else None
     for name, files in groups.items():
-        css = name == "style"
+        css = name in ("style", "detailstyle")
         parts = []
         for file in files:
             relative = file.relative_to(web).as_posix()
@@ -274,6 +331,8 @@ def build(out, web=WEB, check_js=True):
     manifest = {"index_sha256":digest(body), "assets":bundles}
     if (web / "reports/index.html").is_file():
         manifest["reader"] = reader_shell(out, web, policy.read_text() if policy.exists() else "", node)
+    manifest["details"] = {page:detail_shell(out, web, page, urls, policy.read_text(), node)
+                           for page in ("asset", "sector")}
     (out / "index.html").write_bytes(body)
     (out / "manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest

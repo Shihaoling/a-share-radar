@@ -81,7 +81,10 @@ async function readFile(name) {
   const abort = new AbortController();
   const timeout = setTimeout(() => abort.abort(), 10000);
   try {
-    const response = await fetch('../data/' + name + '.json', {cache:'no-cache', signal:abort.signal});
+    const first=typeof window!=='undefined'&&window.GuanlanSectorRead;
+    const early=first?.name===name&&first.promise;
+    if(early)delete window.GuanlanSectorRead;
+    const response = (early&&await early)||await fetch('../data/' + name + '.json', {cache:'no-cache', signal:abort.signal});
     if (!response.ok) throw new Error(String(response.status));
     return await response.json();
   } finally { clearTimeout(timeout); }

@@ -5,24 +5,34 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#15273a">
   <title>板块详情 · 观澜</title>
+  <script id="sector-opening">(() => {
+    if(document.hidden||!window.fetch||!window.AbortSignal?.timeout)return;
+    const code=(new URLSearchParams(location.search).get('code')||'').toUpperCase();
+    if(!/^\d{6}(?:\.(?:SH|SZ|SI)|R?\.TI)$/.test(code))return;
+    const name=/\.(TI|SI)$/.test(code)?'ths-sector-catalog':'sector-catalog';
+    const promise=fetch('../data/'+name+'.json',{cache:'no-cache',priority:'high',signal:AbortSignal.timeout(10000)})
+      .catch(()=>null);
+    window.GuanlanSectorRead={name,promise};
+  })();</script>
+  <script src="../market-theme.js?v=b03bb7359e263e35"></script>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./sector.css?v=8f82c53ba8ce9853">
   <link rel="stylesheet" href="../asset/research.css?v=20261119-3">
   <link rel="stylesheet" href="../asset/chart.css?v=90bae5737c71beec">
   <link rel="stylesheet" href="/favorites.css?v=20261201"><script defer src="/cycle-entry.js?v=5542d98250a9aa4a"></script>
+  <script defer src="/list-scroll.js?v=433c252152453456"></script>
   <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
   <link rel="stylesheet" href="/valuations/valuations.css?v=bb441daf5090cc20"><link rel="preload" as="script" href="/valuations/history.js?v=3801ac7fe68ded65"><script defer src="/valuations/details.js?v=eed0bfc153222361"></script>
   <script defer src="../asset/chart.js?v=67b0f7fd04ce909b"></script>
-  <script defer src="../asset/research.js?v=b1192e2a74964b15"></script>
-  <script defer src="./sector.js?v=2e7107d238618692"></script>
+  <script defer src="../asset/research.js?v=b4666bdb14365af2"></script>
+  <script defer src="./sector.js?v=c77562691d245c02"></script>
   <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
-  <script src="../market-theme.js?v=b03bb7359e263e35"></script>
   <link rel="stylesheet" href="../research-assistant.css?v=d90c1f8418c9a3bb">
   <script defer src="../research-assistant.js?v=d9aa1300ef0d63a0" data-assistant-page="sector"></script>
-<link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202"><script defer src="/list-scroll.js?v=433c252152453456"></script>
+<link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
-  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
+  <script defer fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
   <link rel="stylesheet" href="/reading-room.css?v=3290e27437e7d7c1">
 </head>
 <body>

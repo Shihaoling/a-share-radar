@@ -163,11 +163,17 @@ const RadarResearch = (() => {
   function begin(type,code) {
     if (!valid(type,code)) return null;
     const url='../data/asset-research/'+type+'/'+encodeURIComponent(code)+'.json';
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),10000);
+    // The tiny page entry starts the same public request before styles and
+    // optional panels. Use it once and validate it exactly as a normal read.
+    const first=typeof window!=='undefined'&&window.GuanlanQuoteRead?.url===url&&window.GuanlanQuoteRead;
+    if(first)delete window.GuanlanQuoteRead;
+    const early=first&&!first.controller.signal.aborted&&first;
+    const controller=early?.controller||new AbortController();
+    const timeout=early?.timer||setTimeout(()=>controller.abort(),10000);
     const result=(async()=>{
       try {
-        const response=await fetch(url,{cache:'no-cache',signal:controller.signal,priority:'high'});
+        const response=await (early?.response||fetch(url,{cache:'no-cache',signal:controller.signal,priority:'high'}));
+        if(early&&response.error)throw response.error;
         if (!response.ok) {
           const error=new Error(String(response.status));
           const retry=response.headers?.get?.('Retry-After');
@@ -363,7 +369,7 @@ if (typeof document!=='undefined' && (document.getElementById('asset-detail')||d
     if (opening) {
       // Reuse the same valuation request when the chart scripts become ready.
       const url='/data/valuation-history/'+type+'/'+code+'.json';
-      if (!window.GuanlanValuations && typeof AbortSignal!=='undefined' && AbortSignal.timeout) {
+      if (!window.GuanlanAssetRead && !window.GuanlanValuations && typeof AbortSignal!=='undefined' && AbortSignal.timeout) {
         window.GuanlanAssetRead={url,promise:fetch(url,{signal:AbortSignal.timeout(18000),priority:'high'})
           .catch(()=>null)};
       }

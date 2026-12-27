@@ -3647,7 +3647,19 @@ window.GuanlanPauseOverview=()=>{
  state.away=true;cancelHiddenOverviewReads();
  return ()=>{state.away=false;};
 };
+// WebKit cancels pending fetches before pagehide. Stop the overview queue
+// at link activation so a cancelled transfer cannot start the next batch.
+let resuming;
+window.addEventListener('click',e=>{
+ if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||state.away)return;
+ const a=e.target.closest?.('a[href]');
+ if(!a||a.target&&a.target!=='_self'||a.hasAttribute('download')||a.origin!==location.origin||
+    a.pathname===location.pathname&&a.search===location.search)return;
+ const resume=window.GuanlanPauseOverview();
+ resuming=setTimeout(()=>{if(state.away){resume();refresh();}},4000);
+});
 window.addEventListener('pagehide',()=>{
+ clearTimeout(resuming);
  window.GuanlanPauseOverview();clearWatch();document.querySelector('.personal-watch')?.remove();
 });
 window.addEventListener('pageshow',e=>{

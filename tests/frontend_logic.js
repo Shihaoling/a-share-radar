@@ -1179,7 +1179,7 @@ async function runRefreshChecks(source) {
   `;
   const followups=[];
   const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout','performance',program)(
-    doc,{hash:'#news'},{},{getItem:k=>k==='guanlan.preferences'?'{"autoRefresh":false}':null},
+    doc,{hash:'#news',origin:'https://example.org',pathname:'/',search:''},{},{getItem:k=>k==='guanlan.preferences'?'{"autoRefresh":false}':null},
     viewport,(fn,ms)=>intervals.push({fn,ms}),fetcher,()=>{renders++;simulateLayout?.();},
     (fn,ms)=>clock?clock.pending.push({fn,at:clock.now+ms}):
       [12000,25000,30000,60000].includes(ms)?followups.push({fn,ms}):setTimeout(fn,ms),
@@ -1409,6 +1409,18 @@ async function runRefreshChecks(source) {
   assert.equal(requests.length,stopped);
   assert.equal(api.publications.get(calendarSpec.key).failures,priorFailures);
   resumeGuide();
+  assert.equal(api.state.away,false);
+  const follow=(event={},link={})=>events.get('click')({
+    target:{closest:()=>({origin:'https://example.org',pathname:'/asset/',search:'?code=930050.CSI',hasAttribute:()=>false,...link})},...event});
+  for(const modifiers of [{ctrlKey:true},{shiftKey:true},{defaultPrevented:true},{button:1}])follow(modifiers);
+  for(const link of [{target:'_blank'},{origin:'https://example.com'},{pathname:'/',search:''},{hasAttribute:()=>true}])follow({},link);
+  assert.equal(api.state.away,false);
+  clock={now:0,pending:[]};
+  follow();
+  assert.equal(api.state.away,true);
+  assert.equal(clock.pending.filter(p=>p.at===4000).length,1);
+  clock=null;
+  events.get('pageshow')({persisted:false});
   assert.equal(api.state.away,false);
   viewport.GuanlanPauseOverview();
   events.get('pageshow')({persisted:false});

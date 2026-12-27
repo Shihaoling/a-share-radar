@@ -137,12 +137,18 @@ def utc():
 
 
 def built_files(built):
-    """Match both entry points, every bundle and both encodings to their manifest."""
+    """Match all entry points, every bundle and both encodings to their manifest."""
     manifest=json.loads((built/"manifest.json").read_bytes())
-    if set(manifest["assets"])!={"style","early","main","sections","tools","insights"}:
+    if set(manifest["assets"])!={"style","early","main","sections","tools","insights","detailstyle","detailcore"}:
         raise ValueError("Incomplete workbench")
     expected={"web/index.html":manifest["index_sha256"],
               "web/reports/index.html":manifest["reader"]["sha256"]}
+    if set(manifest.get("details",{}))!={"asset","sector"}:
+        raise ValueError("Missing detail entry")
+    for page,item in manifest["details"].items():
+        if item["path"]!=f"{page}/index.html":
+            raise ValueError("Invalid detail entry")
+        expected["web/"+item["path"]]=item["sha256"]
     for key,item in manifest["assets"].items():
         streams=item.get("encoded",{})
         inline=key=="early" and item.get("embedded") is True
@@ -156,7 +162,7 @@ def built_files(built):
             if encoded["path"]!=f"{name}.{ext}":
                 raise ValueError("Inconsistent compressed stream")
             expected["web/"+encoded["path"]]=encoded["sha256"]
-    published=inventory(built,("index.html","reports/index.html","assets/*"),"web")
+    published=inventory(built,("index.html","reports/index.html","sector/index.html","asset/index.html","assets/*"),"web")
     if published!=expected:
         raise ValueError("Release build failed integrity check")
     return published

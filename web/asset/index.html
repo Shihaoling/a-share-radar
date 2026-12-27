@@ -5,23 +5,45 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#15273a">
   <title>研究详情 · 观澜</title>
-  <script async fetchpriority="high" data-asset-entry src="./research.js?v=b1192e2a74964b15"></script>
+  <script id="asset-opening">(() => {
+    if(document.hidden||!window.fetch||!window.AbortSignal?.timeout)return;
+    const q=new URLSearchParams(location.search),kind=q.get('type'),code=(q.get('code')||'').toUpperCase();
+    const index=kind==='index';
+    const issuer=index&&/^[A-Z0-9]\d{5}\.(CSI|CNI)$/.test(code);
+    if(!issuer&&!(index&&/^\d{6}\.(SH|SZ)$/.test(code))&&
+       !(kind==='stock'&&/^(\d{6}\.(SH|SZ|BJ|NQ)|\d{5,6}\.HK)$/.test(code)))return;
+    const path=kind+'/'+code+'.json';
+    if(!issuer){
+      const controller=new AbortController();
+      const url='../data/asset-research/'+path;
+      const timer=setTimeout(()=>controller.abort(),10000);
+      const response=fetch(url,{cache:'no-cache',signal:controller.signal,priority:'high'})
+        .catch(error=>({error}));
+      window.GuanlanQuoteRead={url,controller,timer,response};
+    }
+    const url=issuer?'/data/cycles/'+path+'?view=valuation':'/data/valuation-history/'+path;
+    const signal=AbortSignal.timeout(18000);
+    const first=fetch(url,{signal,priority:'high'}).catch(()=>null);
+    window.GuanlanAssetRead={url,get promise(){return signal.aborted?null:first;}};
+  })();</script>
+  <script async fetchpriority="high" data-asset-entry src="./research.js?v=b4666bdb14365af2"></script>
+  <script src="../market-theme.js?v=b03bb7359e263e35"></script>
+  <script defer fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="../sector/sector.css?v=20261119">
   <link rel="stylesheet" href="./research.css?v=20261119-3">
   <link rel="stylesheet" href="./chart.css?v=90bae5737c71beec">
   <link rel="stylesheet" href="/favorites.css?v=20261201"><script defer src="/cycle-entry.js?v=5542d98250a9aa4a"></script>
+  <script defer src="/list-scroll.js?v=433c252152453456"></script>
   <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
   <link rel="stylesheet" href="/valuations/valuations.css?v=bb441daf5090cc20"><link rel="preload" as="script" href="/valuations/history.js?v=3801ac7fe68ded65"><script defer fetchpriority="high" src="/valuations/details.js?v=eed0bfc153222361"></script>
   <script defer data-asset-plot fetchpriority="high" src="./chart.js?v=67b0f7fd04ce909b"></script>
   <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
-  <script src="../market-theme.js?v=b03bb7359e263e35"></script>
   <link rel="stylesheet" href="../research-assistant.css?v=d90c1f8418c9a3bb">
   <script defer fetchpriority="low" src="../research-assistant.js?v=d9aa1300ef0d63a0" data-assistant-page="asset"></script>
-<link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202"><script defer src="/list-scroll.js?v=433c252152453456"></script>
+<link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
-  <script fetchpriority="high" src="/navigation.js?v=85c08a3d5bb323b9"></script>
   <link rel="stylesheet" href="/reading-room.css?v=3290e27437e7d7c1">
   <link rel="stylesheet" href="./ownership.css?v=dbaa10ff6f958dd6">
   <script defer fetchpriority="low" src="./ownership.js?v=3b2f2d0e3b9d365c"></script>
