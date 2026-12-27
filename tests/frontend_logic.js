@@ -20,7 +20,7 @@ function runFrontendChecks(source) {
     querySelector: () => root, getElementById: () => null};
   const fakeFetch = () => ({then() { return this; }, catch() { return this; }});
   const bootstrapRemoved = source.replace(/^refresh\(\);$/m, '');
-  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', bootstrapRemoved + '\nreturn {publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
+  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', bootstrapRemoved + '\nreturn {restoredTrend,publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
   function startDisplay(document, getNow = Date.now) {
     class DisplayDate extends Date {
       constructor(...args) { super(...(args.length ? args : [getNow()])); }
@@ -195,6 +195,15 @@ function runFrontendChecks(source) {
     for(const label of ['龙头样本','大幅下降','待更新','2026-11-17','成分覆盖 97.0%'])ok(expanded.includes(label));
     api.trendView.window=20;api.render();ok(text(root).includes('0 / 1'));
     api.trendView.window=10;api.trendView.expanded=null;api.state.trends=null;
+  });
+  check('back from a leader restores the actual trend group, period, search and valid sorts only',()=>{
+    const prior={group:'ths',window:20,query:'PCB',filter:'-1',page:3,expanded:'885959.TI',
+      sorts:{boards:{window:5,direction:-1},leaders:{window:10,direction:1},market:{window:60,direction:0}}};
+    const read=api.restoredTrend(prior);
+    for(const key of ['group','window','query','filter','page','expanded'])eq(read[key],prior[key]);
+    eq(read.sorts.boards.window,5);eq(read.sorts.leaders.direction,1);eq(read.sorts.market,undefined);
+    const bad=api.restoredTrend({window:500,group:'bad',query:{},filter:1,page:-1,expanded:'bad'});
+    eq(bad.window,10);eq(bad.group,'sw');eq(bad.filter,'all');eq(bad.query,'');eq(bad.page,0);eq(bad.expanded,null);
   });
   check('window columns sort numeric returns and keep stale rows last',()=>{
     const dates='2026-11-18';

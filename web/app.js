@@ -14,6 +14,7 @@ const newsPageView={section:'news',quickPage:1,announcementDate:null,announcemen
  documents:new Map(),loading:null,error:null,analysisDays:[],analyses:new Map()};
 let composingSearch=null;
 const trendView={window:10,group:'sw',filter:'all',query:'',page:0,expanded:null,sorts:{}};
+let pendingTrendReaders;
 const economicView={month:null,selected:null};
 let reportLibrary;
 const fundSections={
@@ -1264,6 +1265,12 @@ function render(){
    target.remove();
    opening?.remove();
   }else $('#app').replaceChildren(shell);
+  if(state.page==='trend'&&pendingTrendReaders&&shell.querySelector('.trend-room .brief-body')){
+   for(const el of shell.querySelectorAll('.trend-room details[data-reader-key]')){
+    if(pendingTrendReaders.has(el.dataset.readerKey))el.open=true;
+   }
+   pendingTrendReaders=null;
+  }
   if(state.toast)$('#app').append(h('div',{class:'toast',role:'status'},state.toast));
   const landing=document.getElementById('fund-opening');
   if(landing){
@@ -3493,14 +3500,37 @@ window.addEventListener('guanlan:save-view',e=>{
  if(!e.detail)return;
  if(state.page==='overview')e.detail.index={region:indexView.region,selected:{...indexView.selected},modes:{...indexView.modes},range:indexView.range,fundamentals:indexView.fundamentals};
  if(state.page==='sectors')e.detail.board={taxonomy:state.taxonomy,selected:state.selected,search:state.search,group:state.group,sort:state.sort};
+ if(state.page==='trend'){
+  e.detail.trend={...trendView,query:trendView.query.slice(0,80),
+   readers:Array.from(document.querySelectorAll('.trend-room details[data-reader-key][open]'),el=>el.dataset.readerKey)};
+ }
  if(state.page==='reports')e.detail.reports=reportLibrary?.reading?.();
  if(state.page==='news')e.detail.quickPage=newsPageView.quickPage;
 });
+function restoredTrend(saved){
+ const sorts={};
+ for(const scope of ['market','boards','leaders']){
+  const v=saved.sorts?.[scope];
+  if(trendWindows.includes(v?.window)&&[1,-1].includes(v.direction))sorts[scope]={window:v.window,direction:v.direction};
+ }
+ return {sorts,window:trendWindows.includes(saved.window)?saved.window:10,
+  group:['sw','exchange','ths'].includes(saved.group)?saved.group:'sw',
+  filter:['all','pending',...Object.keys(trendStates)].includes(saved.filter)?saved.filter:'all',
+  query:typeof saved.query==='string'?saved.query.slice(0,80):'',
+  page:Number.isSafeInteger(saved.page)&&saved.page>=0?saved.page:0,
+  expanded:typeof saved.expanded==='string'&&/^\d{6}(?:\.(?:SH|SZ|SI)|R?\.TI)$/.test(saved.expanded)?saved.expanded:null};
+}
 function restoreWorkbench(next){
+ pendingTrendReaders=null;
  const saved=window.GuanlanNavigation?.reading?.();
  if(!saved||saved.route!==location.pathname+location.search+location.hash)return;
  if(next==='overview'&&saved.index)Object.assign(indexView,saved.index);
  if(next==='sectors'&&saved.board)Object.assign(state,saved.board);
+ if(next==='trend'&&record(saved.trend)){
+  Object.assign(trendView,restoredTrend(saved.trend));
+  const readers=saved.trend.readers;
+  if(Array.isArray(readers)&&readers.length)pendingTrendReaders=new Set(readers.slice(0,48));
+ }
  if(next==='news'&&saved.quickPage)newsPageView.quickPage=saved.quickPage;
 }
 const hash=pageFromHash();restoreWorkbench(hash);if(pages.some(x=>x[0]===hash))state.page=hash;
