@@ -642,6 +642,37 @@ function runFrontendChecks(source) {
     return {cloud,page,events,market,sectors,feed,sw,nodes,byId,buttons,select,named,chartTitle};
   }
 
+  check('SW close matches the tile without turning a weighted minute into an official price',()=>{
+    const day='2026-12-28',stamp=hour=>day+'T'+hour+'+08:00';
+    const f=overviewFixture(()=>Date.parse(stamp('18:00:00'))),{cloud,sw,nodes}=f;
+    const snapshot={source:'sxdata_relay',trade_date:day,series:{[sw.id]:[[stamp('14:59:00'),99],[stamp('15:00:01'),98]]}};
+    cloud.state.relayIntraday=snapshot;
+    const sector={...sw,history:[{date:'2026-12-25',close:100}],daily_quote:daily('2026-12-25',100),
+      intraday_estimate:{quote_date:day,quote_timestamp:stamp('15:00:01'),change_pct:-2,estimate_phase:'close'}};
+    const render=()=>cloud.trendPanel({market:[]},sector,{metric:'intraday'});
+    const read=(panel,cls)=>text(nodes(panel,n=>n.className===cls)[0]);
+    const pending=render();
+    ok(read(pending,'chart-meta').includes('-2.00%'));ok(!text(pending).includes('申万收盘'));
+    sector.intraday_estimate.price=98.5;sector.intraday_estimate.change_pct=-1.5;
+    ok(read(render(),'chart-meta').includes('-1.50%'));
+    ok(!text(cloud.trendPanel({market:[]},sector,{metric:'index'})).includes('市值加权'));
+    sector.daily_quote={...daily(day,101.5),change_pct:1.5};
+    const close=render(),meta=read(close,'chart-meta');
+    ok(meta.includes('101.50')&&meta.includes('+1.50%')&&meta.includes('申万收盘'),meta);
+    ok(read(close,'legend').includes('权重股估算'));
+    const plot=nodes(close,n=>n.attrs.class==='chart session-chart')[0];
+    plot.events.focus();
+    const value=read(close,'chart-readout');
+    ok(value.includes('98.000')&&value.includes('-2.00%')&&value.includes('权重股估算'),value);
+    const fixed=cloud.relayIntraday(snapshot,null,sw,day,{trade_date:day,series:{[sw.id]:[[stamp('15:00:00'),101.5]]}});
+    eq(fixed[0].timestamp_quality,'constituent_estimate');eq(fixed[1].timestamp_quality,'minute_backfill');
+    eq(fixed[1].price,101.5);
+    const direct=cloud.relayIntraday(snapshot,{quote_date:day,quote_timestamp:stamp('15:00:00'),price:101.5,timestamp_quality:'source_reported'},sw,day);
+    eq(direct.at(-1).price,101.5);eq(direct.at(-1).timestamp_quality,'source_reported');
+    const dailyPanel=cloud.trendPanel({market:[]},sector,{metric:'index'});
+    ok(!text(dailyPanel).includes('权重股估算'));
+  });
+
   check('news search commits Chinese only after composition ends',()=>{
     const f=overviewFixture();
     f.cloud.state.page='news';

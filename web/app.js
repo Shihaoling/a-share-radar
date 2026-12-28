@@ -688,11 +688,14 @@ function relayIntraday(snapshot, latest, item, day, recovery){
   const time=quoteTime(timestamp),seconds=(time-start)/1000,minute=Math.floor(seconds/60);
   if(typeof price!=='number'||!Number.isFinite(price)||price<=0||time===null||minute<0||minute>330||minute>120&&minute<210)return;
   const prior=minutes.get(minute);
-  if(!prior||(prior.timestamp_quality==='minute_backfill'&&quality==='source_reported')||time>=prior.time)
+  if(!prior||(prior.timestamp_quality===quality?time>=prior.time:
+    quality==='source_reported'||prior.timestamp_quality==='constituent_estimate'))
    minutes.set(minute,{timestamp,price,time,minute,seconds,timestamp_quality:quality,
     ...(quality==='minute_backfill'&&origins?.[String(timestamp).slice(0,16)]==='tencent'?{provider:'tencent'}:{})});
  }
- for(const [feed,quality,field='series'] of [[snapshot,'minute_backfill','recovered'],[recovery,'minute_backfill'],[snapshot,'source_reported']]){
+ // The relay stores SW minute samples from board_estimates. Recovered and direct prints keep their own provenance.
+ const basis=isCanonicalSector(item)&&snapshot?.source==='sxdata_relay'?'constituent_estimate':'source_reported';
+ for(const [feed,quality,field='series'] of [[snapshot,'minute_backfill','recovered'],[recovery,'minute_backfill'],[snapshot,basis]]){
   const rows=feed?.trade_date===day?feed[field]?.[item.id]:null;
   if(Array.isArray(rows))for(const row of rows)add(row,quality,feed.supplement_sources?.[item.id]);
  }
@@ -910,7 +913,7 @@ function chart(history,{height=205,compact=false,color='var(--market-price,#4c85
     change.textContent=metric==='cap'?'':pct(rounded);
     change.setAttribute('data-direction',sign(rounded));
     change.title='涨跌幅 · 相对上一交易日收盘';
-    source.textContent=v.timestamp_quality==='etf_observation'?'采样':v.provider?providerName(v.provider):'';
+    source.textContent=v.timestamp_quality==='constituent_estimate'?'权重股估算':v.timestamp_quality==='etf_observation'?'采样':v.provider?providerName(v.provider):'';
     showReadout(x,false);
    }
    function hide(){el.reading=null;el.sync?.(null);overlay.setAttribute('visibility','hidden');readout.setAttribute('data-active','false');el.setAttribute('aria-label',chartLabel);}
@@ -1691,7 +1694,6 @@ function thsSectorPanel(item){
 function trendPanel(d,item=selectedMarket(d),view=state){
  const mainQuote=displayQuote(item),today=relayOnly&&!state.demo;
  const shown=isCanonicalSector(item)?sectorQuote(item):null;
- const estimate=shown?.estimate?item.intraday_estimate:null;
  const day=chinaDay(new Date());
  const weekday=new Date(day+'T00:00:00Z').getUTCDay();
  const closed=state.liveQuotes?.trade_date===day&&state.liveQuotes.collector?.session==='closed';
@@ -1718,7 +1720,13 @@ function trendPanel(d,item=selectedMarket(d),view=state){
  const intraday=metric==='intraday',hist=intraday?ticks:metric==='cap'?item.market_cap_history:item.history;
  const waiting=chartable&&intraday&&!ticks.length&&(marketIndex&&expected||(!indexIntradayFeed(item)&&!recoveredIndexMinutes()));
  const referencePrice=intraday?chartPreviousClose(item,today?plotDay:chinaDay(ticks.at(-1)?.timestamp),mainlandSessions(d,item)):null;
- const plotChange=intraday?changeFromClose(ticks.at(-1)?.price,referencePrice):mainQuote.change_pct;
+ // Match the industry's headline to its tile without splicing a closing print into a weighted curve.
+ const estimate=intraday&&shown?.estimate&&shown.day===plotDay?item.intraday_estimate:null;
+ const swClose=today&&intraday&&shown&&!estimate&&mainQuote.daily&&mainQuote.day===plotDay;
+ const weighted=intraday&&ticks.some(t=>t.timestamp_quality==='constituent_estimate');
+ const sample=estimate&&finite(estimate.price)?{...estimate,time:quoteTime(estimate.quote_timestamp)}:ticks.at(-1);
+ const headline=intraday&&!swClose?sample:mainQuote;
+ const plotChange=headline?.change_pct??(intraday&&!swClose?changeFromClose(sample?.price,referencePrice):null);
  return panel(`${item.name||'市场'} · 走势`,intraday?(historical?(ticks.length?`最近交易日分时 · ${plotDay}`:'最近交易日分时'):
   today?`今日分时 · ${day}${estimate?' · 权重股估算':''}`:'今日走势 · 实际采样点'):metric==='cap'?`总市值 · ${item.market_cap_date||'待更新'}`:`日线截至 ${item.history?.at(-1)?.date||'待更新'}`,
   h('div',{},fallback?h('p',{class:'chart-data-note'},isCanonicalSector(item)?minuteFallbackNote(d):'暂无分时采样，先显示已有日线。'):null,
@@ -1726,16 +1734,16 @@ function trendPanel(d,item=selectedMarket(d),view=state){
     expected?'等候今日分时数据':'等候分时数据'):chart(hist,{height:marketIndex?226:today?170:205,metric,range:intraday?null:view.range,today:today&&intraday,
     previousClose:referencePrice,
     live:intraday&&liveSession&&!historical&&liveChartSample(ticks.at(-1),quoteTime(day+'T09:30:00+08:00'),[[0,120],[210,330]]),
-    emptyLabel:historical&&intraday?'最近交易日暂无分时数据':null,sessions:!intraday?mainlandSessions(d,item):[],caption:h('div',{class:'chart-meta'},h('strong',{},metric==='cap'?amount(item.market_cap):intraday?num(ticks.at(-1)?.price):num(mainQuote.price)),
+    emptyLabel:historical&&intraday?'最近交易日暂无分时数据':null,sessions:!intraday?mainlandSessions(d,item):[],caption:h('div',{class:'chart-meta'},h('strong',{},metric==='cap'?amount(item.market_cap):num(headline?.price)),
      metric!=='cap'&&finite(plotChange)?h('span',{class:'chart-change '+sign(plotChange)},pct(plotChange)):null,
-     h('span',{},today&&intraday&&ticks.length?chinaClock.format(ticks.at(-1).time):item.name||'上证指数'))})),
+     h('span',{},swClose?'申万收盘':today&&intraday&&sample?chinaClock.format(sample.time):item.name||'上证指数'))})),
    marketIndex&&metric!=='cap'?h('index-orders',{'data-day':intraday?plotDay:''}):null,
    marketIndex&&intraday?indexSessionFacts(item,plotDay,referencePrice,ticks.at(-1)):
     today&&intraday&&!waiting&&(!historical||item.live_quote?.quote_date===plotDay)?quoteActivity(item):null,
-   estimate?h('p',{class:'chart-data-note'},`${estimateLabel(estimate)} ${pct(shown.value)} · ${dateText(estimate.quote_timestamp,false)} · ${estimate.basis_date} 市值加权 · 覆盖 ${estimate.sample_count}/${estimate.sample_size} 只样本股（样本权重 ${accuracy(estimate.weight_coverage)}）`):null,
+   estimate?h('p',{class:'chart-data-note'},`${estimate.basis_date} 市值加权 · 样本 ${estimate.sample_count}/${estimate.sample_size} 只 · 权重覆盖 ${accuracy(estimate.weight_coverage)}`):null,
    metric==='cap'&&today&&!hist?.length?h('p',{class:'chart-data-note'},'该指数暂无可核验的总市值历史。'):null,
    !today&&!intraday&&metric!=='cap'?quoteCaption(mainQuote):null,intraday&&!today?tickNote(ticks):null,
-   !today||!intraday||ticks.length?h('div',{class:'chart-footer'},h('span',{class:'legend'},h('i',{}),item.name||'上证指数'),h('span',{},intraday?'悬停查看分时数据状态':'悬停查看当日数据状态')):null),
+   !today||!intraday||ticks.length?h('div',{class:'chart-footer'},h('span',{class:'legend'},h('i',{}),weighted?'分时 · 权重股估算':item.name||'上证指数'),h('span',{},intraday?'悬停查看分时数据状态':'悬停查看当日数据状态')):null),
   item.taxonomy==='SSE'?(relayOnly&&!state.demo?h('div',{class:'panel-tools'},longChart(item,'sector'),sectorDetailsLink(item)):null):h('div',{class:'panel-tools'},isCanonicalSector(item)&&relayOnly&&!state.demo?sectorDetailsLink(item):assetResearchLink('index',item,'指数研究 ↗'),marketIndex&&intraday&&ticks.length&&!state.demo?askIndexMinute(item,plotDay):null,segmented([['intraday',historical?'分时走势':'今日走势'],['index','日线'],['cap','市值']],view.metric,v=>{view.metric=v;
    if(view===state.overviewIndustryView){renderOverviewIndustries();loadVisibleDirectoryFeeds();}else render();}),longChart(item,marketIndex?'index':'sector',metric==='cap'?'market_cap':'close'),!intraday?segmented([[21,'1M'],[63,'3M'],[252,'1Y']],view.range,v=>{view.range=v;view===state.overviewIndustryView?renderOverviewIndustries():render();}):null),today?'chart-panel current-trend':'chart-panel');
 }
