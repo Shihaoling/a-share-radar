@@ -152,6 +152,15 @@ class MajorNews(unittest.TestCase):
             self.assertFalse(news.readable_digest({"summary":"政策动态","watch":[{"text":"查询"+keyword+"数据"}]}))
         self.assertTrue(news.readable_digest({"summary":"本期有新的就业数据发布。"}))
 
+    def test_only_primary_batch_is_bounded_and_the_transfer_outlives_its_slot(self):
+        self.assertLessEqual(major.LIMIT, 100)
+        with patch.object(major, "_IdleClient") as client:
+            major.primary("major_news", {"limit":major.LIMIT})
+        options=client.call_args.args[1]
+        self.assertEqual(options["max_requests"],1)
+        self.assertGreaterEqual(options["budget_seconds"], options["timeout_seconds"]+2)
+        self.assertGreater(options["timeout_seconds"], 9)
+
     def test_idle_client_cannot_wait_into_the_next_quote_slot(self):
         reserve = lambda: major._IdleClient.start(major.CHANNEL, {"primary":True})
         with patch.object(major, "gate_delay", return_value=(0,0)) as gate, \

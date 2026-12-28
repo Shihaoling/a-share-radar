@@ -14,7 +14,9 @@ from pipeline.stock_api import _Client, _Failure
 
 CHANNEL = "major_news"
 SOURCE = "stock_api:" + CHANNEL
-LIMIT = 220
+# Headlines are newest-first. Bound the long HTML batch so that one large
+# edition does not exhaust the shared client's 4 MiB response ceiling.
+LIMIT = 100
 MAX_TEXT = 12000
 COLUMNS = "pub_time,src,title,content"
 
@@ -142,5 +144,7 @@ class _IdleClient(_Client):
 
 
 def primary(api, params):
-    client = _IdleClient("", {"max_requests": 1, "timeout_seconds": 5, "budget_seconds": 6}, shanghai_now())
+    # Only admission is time-critical. A slow response should not discard
+    # the only batch while no lock is held and other collectors proceed.
+    client = _IdleClient("", {"max_requests": 1, "timeout_seconds": 12, "budget_seconds": 24}, shanghai_now())
     return client.request_primary(api, params)
