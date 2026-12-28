@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from urllib.parse import urlsplit
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -35,7 +36,7 @@ def isolated_context(chrome, origin):
         request=route.request
         parsed=urlsplit(request.url)
         if request.method!="GET" or f"{parsed.scheme}://{parsed.netloc}"!=origin or not (
-                parsed.path=="/" or parsed.path.startswith(("/assets/","/data/"))):
+                parsed.path in ('/', '/overview-panels.js', '/section-pages.css', '/delivery-time.js') or parsed.path.startswith(("/assets/","/data/"))):
             route.abort()
         else:
             route.continue_()
@@ -50,8 +51,15 @@ def open_probe(context, origin, kind):
     first=page.locator(selector).first
     first.wait_for(state="visible",timeout=20000)
     first.evaluate("node=>node.scrollIntoView({block:'center',behavior:'instant'})")
-    page.wait_for_function("typeof createDeliveryMeter==='function' && " +
-                           ("!!state.cloudNews?.version" if kind=="news" else "!!state.liveQuotes?.version"))
+    # Webdriver deliberately skips the automatic import. Load the same first-party
+    # file as a classic script to expose its factory without enabling transport.
+    page.add_script_tag(url=origin+"/delivery-time.js")
+    deadline=time.monotonic()+12
+    while not page.evaluate("key => typeof createDeliveryMeter==='function' && !!state[key]?.version",
+                            "cloudNews" if kind=="news" else "liveQuotes"):
+        if time.monotonic()>deadline:
+            raise RuntimeError("No versioned publication in the probe window")
+        page.wait_for_timeout(50)
     # The public transport must remain off for automation. Only the local,
     # in-memory diagnostic sink receives the meter's already reduced numbers.
     page.evaluate("""() => {

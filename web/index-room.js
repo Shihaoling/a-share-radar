@@ -10,7 +10,16 @@
     activity:[['amount','成交额'],['volume','成交量'],['float_shares','流通股本']],
     valuation:[['pe_ttm','滚动市盈率'],['pe','市盈率'],['pb','市净率'],['yield','股息率']]
   };
-  const room={ready:false,start,paint,refresh,context};
+  const room={ready:false,start,paint,refresh,context,follow};
+  function follow(a){
+    if(!root?.isConnected||state.page!=='indices'||state.away||state.demo||
+       a.target&&a.target!=='_self'||a.pathname!=='/'||a.hash!=='#overview')return false;
+    const id=new URLSearchParams(a.search).get('index');
+    if(!tiles.has(id)||a.search!=='?index='+id)return false;
+    go('overview',id);
+    document.getElementById('main')?.focus({preventScroll:true});
+    return true;
+  }
   let explorer;
   const controls=new Map(), tiles=new Map(), sections=new Map(), payload=new Map();
   const crumb=()=>window.dispatchEvent(new CustomEvent('guanlan:context-change'));

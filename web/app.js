@@ -70,12 +70,15 @@ window.GuanlanFundPlot=({rows,date,previousClose,sessions,resumedAt})=>{
  return chart(samples,{height:194,metric:minute?'intraday':'index',range:null,unit:'元',today:minute,
   sessions,live,previousClose,fundPrice:true,intradayAxis:minute?{open,windows,marks}:null});
 };
-const linkedIndex=new URLSearchParams(typeof location==='undefined'?'':location.search||'').get('index');
-if(globalIndexOrder.includes(linkedIndex)||mainlandIndexOrder.includes(linkedIndex)){
- indexView.region=['DJI','IXIC','SPX'].includes(linkedIndex)?'foreign':'china';
- indexView.selected[indexView.region]=linkedIndex;
+function selectLinkedIndex(id){
+ if(!globalIndexOrder.includes(id)&&!mainlandIndexOrder.includes(id))return;
+ indexView.region=['DJI','IXIC','SPX'].includes(id)?'foreign':'china';
+ indexView.selected[indexView.region]=id;
  indexView.fundamentals='index';
+ if(mainlandIndexOrder.includes(id)){state.marketSelected=id;state.metric='intraday';}
+ else indexView.modes[id]='intraday';
 }
+selectLinkedIndex(new URLSearchParams(typeof location==='undefined'?'':location.search||'').get('index'));
 let overviewStudy,overviewStudyFold;
 function overviewIndexCode(item) {
  return item&&window.GuanlanValuations?.codeOf(item.ts_code||item.index_code||item.code||item.id);
@@ -164,11 +167,15 @@ function movePage(url){
  if(window.GuanlanNavigation)window.GuanlanNavigation.push(url);
  else history.replaceState(null,'',url);
 }
-function go(page) {
+function go(page,indexId) {
  if(page==='news'){if(state.page!==page)newsPageView.quickPage=1;newsPageView.section='news';}
  const hash=page==='funds'?fundSections[fundView.kind].hash:page;
  const changed=state.page!==page,leavingFunds=changed&&state.page==='funds';
- movePage(leavingFunds||changed&&state.page==='overview'?fundRoute(hash):directoryRoute(hash));
+ if(page==='overview'&&state.page==='indices'&&[...mainlandIndexOrder,...globalIndexOrder].includes(indexId)){
+  movePage('/?index='+encodeURIComponent(indexId)+'#overview');
+  window.GuanlanBenchmarks?.close();
+  selectLinkedIndex(indexId);
+ }else movePage(leavingFunds||changed&&state.page==='overview'?fundRoute(hash):directoryRoute(hash));
  state.page=page;
  cancelHiddenOverviewReads();
  render();loadVisibleDirectoryFeeds();
@@ -298,7 +305,7 @@ function normalizeDashboard(raw){
    d.research_as_of=research.generated_at;
   }
   const opening=currentOpening();
-  const daily=state.page==='indices'?indexMarket():state.cloudDaily;
+  const daily=state.page==='indices'?indexMarket():state.cloudDaily||(state.page==='overview'?state.indexDaily:null);
   const feed=state.liveQuotes?.source==='sxdata_relay'?state.liveQuotes:opening;
   const trustedQuote=quote=>quote?.provider==='stock_api'?quote:undefined;
   const trustedDaily=item=>{
@@ -471,11 +478,35 @@ function latestObserved(entry,now=Date.now()){
 }
 // The small index feed can paint the global curves while the full daily
 // archive is in flight. It never replaces the domestic or sector archive.
+// The archive and its compact view are published a few seconds apart. A
+// response that started later can still contain an older overseas tick.
+// Compare whole exchange series, never splice points from different sessions.
+function newerSessions(packet,alternative){
+ let entries=packet.global_intraday;
+ if(!entries||!alternative?.global_intraday)return packet;
+ const now=Date.now();
+ for(const id of globalIndexOrder){
+  const a=entries[id],b=alternative.global_intraday[id];
+  if(!a||!b||a===b||a.date>b.date)continue;
+  const stamp=entry=>quoteTime(latestObserved(entry,now)?.[0])||0;
+  const other=stamp(b),current=stamp(a);
+  if(other<=current||other>now)continue;
+  if(entries===packet.global_intraday)entries={...entries};
+  entries[id]=b;
+ }
+ return entries===packet.global_intraday?packet:{...packet,global_intraday:entries};
+}
+let selectedMarketInputs;
 function indexMarket(){
  const small=state.indexDaily,full=state.cloudDaily;
  if(!full||!small)return small||full;
- if(small.trade_date!==full.trade_date)return small.trade_date>full.trade_date?small:full;
- return (small.arrived||0)>(full.arrived||0)?small:full;
+ const cached=selectedMarketInputs;
+ if(cached?.small===small&&cached.full===full)return cached.value;
+ const preferSmall=small.trade_date!==full.trade_date?small.trade_date>full.trade_date:
+   (small.arrived||0)>(full.arrived||0);
+ const value=preferSmall?newerSessions(small,full):newerSessions(full,small);
+ selectedMarketInputs={small,full,value};
+ return value;
 }
 function globalReference(item,now=Date.now()){
  const entry=indexMarket()?.global_intraday?.[item.id];
@@ -543,7 +574,8 @@ function selectedMarketState(d){
 }
 function overviewSessionKey(){
  const now=Date.now(), pulse=overviewPulse(now);
- return Object.keys(indexMarketClocks).map(market=>expectedIndexSession(market,now)).concat(pulse?.status,!!pulse?.end).join('|');
+ const dates=[chinaDay(new Date(now)),...Object.keys(indexMarketClocks).map(market=>expectedIndexSession(market,now))];
+ return dates.join('|')+'#'+[pulse?.status,!!pulse?.end].join('|');
 }
 function indexQuotePending(item,quote){
  if(!relayOnly||state.demo||!['overview','indices'].includes(state.page))return false;
@@ -633,7 +665,7 @@ function storedSession(item,date){
  return saved.length?saved:relayIntraday(indexIntradayFeed(item),item.live_quote,item,date,recovery);
 }
 function recoveredIndexMinutes(){
- const small=state.page==='indices'&&state.indexRecovery,full=state.minuteRecovery;
+ const full=state.minuteRecovery,small=(state.page==='indices'||(state.page==='overview'&&!full))&&state.indexRecovery;
  return small&&(!full||small.generated_at>=full.generated_at)?small:full||currentOpening()?.recovery;
 }
 function indexIntradayFeed(item){
@@ -1147,19 +1179,20 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=306219125ec370f0'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=52e8bbc5da2f60bf'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
   const activate=()=>{
    directoryAssets().then(()=>window.GuanlanDirectory.bind(marketSearch)).catch(()=>{
-    input.placeholder='目录暂未载入，点击重试';
+    if(document.activeElement===input)input.placeholder='目录暂未载入，点击重试';
    });
   };
   const input=h('input',{type:'search',id:'market-search',role:'combobox','aria-label':'搜索指数、股票、基金或板块',
    'aria-autocomplete':'list','aria-expanded':'false',autocomplete:'off',maxLength:64,enterkeyhint:'search',
    placeholder:'搜索指数、股票、基金、板块',onFocus:activate,onClick:activate});
   marketSearch=h('div',{class:'market-search',role:'search'},icon('search',17),input);
+  marketSearch.prepare=activate;
  }
  return marketSearch;
 }
@@ -1181,7 +1214,7 @@ function mountDirectory(){
 // the directory sort even while the reader is on the other end of the page.
 let indexPanel;
 function indexAssets(){
- return Promise.all([fundAsset('/index-room.js?v=10bfa6a721483243'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=306219125ec370f0')]);
+ return Promise.all([fundAsset('/index-room.js?v=0a8d134a16220607'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=52e8bbc5da2f60bf')]);
 }
 function indicesPage(d){
  if(!indexPanel)indexPanel=h('div',{class:'index-room'});
@@ -1266,12 +1299,7 @@ function render(){
   const nav=mainNav(state.page);
   const sidebar=h('aside',{class:'sidebar'},h('div',{class:'brand'},h('button',{type:'button',class:'brand-symbol',title:'一叶小舟','aria-label':'观澜 · 一叶小舟'},icon('logo',23)),h('div',{class:'brand-text'},h('h1',{},'观澜'),h('small',{},'市场研究'))),nav,pageMenuButton(),document.getElementById('shore-art')?.content?.cloneNode(true),h('div',{class:'side-bottom'},h('div',{class:'small-divider'}),relayOnly&&!state.demo?[
     h('div',{class:'side-label'},'最近成功连接'),
-    ...['sxdata','minimax'].map(id=>{
-     const source=d.sources.find(x=>x.id===id),ok=source?.status==='ok';
-     return h('div',{class:'side-source',title:source?.last_success?dateText(source.last_success):null},
-      h('i',{class:'status-dot '+(ok?'live':'')}),id==='sxdata'?'行情资讯':'专属模型',
-      h('span',{},source?.status==='cooldown'?'暂缓':source?.last_success?dateText(source.last_success,chinaDay(new Date(source.last_success))===chinaDay(new Date())):'待更新'));
-    })
+    ...sourceBadges(d)
    ]:[h('div',{class:'side-label'},'数据状态'),h('div',{class:'side-status'},h('i',{class:cov.healthy?'status-dot live':'status-dot'}),String(cov.healthy)+' / '+d.sources.length+' 数据源可用')],
    relayOnly?h('a',{href:'./training-progress/',class:'training-progress-link'},'采集进度'):null));
   const clock=overviewQuoteClock(d),sessionText=selectedMarketState(d);
@@ -1784,148 +1812,21 @@ function thsDirectory(today){
    searchText:[code,name,ranking?.name,...(meta?.keywords||[]),...(thsTechAliases[code]||[])].map(searchKey).join('|')};
  });
 }
-let lastDirectory;
-function exchangeDirectory(d){
- const today=chinaDay(new Date()),catalog=state.sectorCatalog,feed=state.sectorQuotes,core=state.liveQuotes;
- const ths=state.thsCatalog,reference=state.sectorReference,rankings=state.sectorHot;
- const inputs=[today,catalog,feed,core,ths,reference,rankings];
- if(lastDirectory&&inputs.every((input,i)=>input===lastDirectory.inputs[i]))
-  return lastDirectory;
- const list=catalog?.items||[];
- const entries=new Map(list.map(item=>[item.code,item]));
- const quotes=new Map();
- function remember(quote){
-  if(!quote||!sectorCode.test(quote.id)||!finite(quote.price)||Number(quote.price)<=0||quote.timestamp_quality!=='source_reported')return;
-  const time=quoteTime(quote.quote_timestamp);
-  if(time===null||time>Date.now()+60000||quote.quote_date!==chinaDay(quote.quote_timestamp))return;
-  const prior=quotes.get(quote.id);
-  if(!prior||time>=quoteTime(prior.quote_timestamp))quotes.set(quote.id,quote);
- }
- const closes=new Map();
- for(const row of feed?.sectors||[]){
-  remember(row);
-  if(row.daily_quote?.timestamp_quality==='daily_close'&&row.daily_quote.quote_date===row.quote_date)
-   closes.set(row.id,row.daily_quote);
- }
- for(const row of d.sectors)remember(row);
- const byId=new Map(d.sectors.map(item=>[item.id,item]));
- // Quotes can arrive before the independently published catalogue. Their verified IDs
- // remain usable while names, aliases and classifications load.
- for(const row of feed?.sectors||[])if(!byId.has(row.id))byId.set(row.id,{id:row.id,name:row.name||row.id});
- for(const item of list)if(!byId.has(item.code))byId.set(item.code,{id:item.code});
- const sectors=[...byId.values()].map(base=>{
-  const meta=entries.get(base.id),quote=quotes.get(base.id);
-  const label=meta?.name||base.name||quote?.name||base.id;
-  const name=meta?.fullname&&!/[\u3400-\u9fff]/u.test(label)?meta.fullname.replace(/指数$/u,''):label;
-  return {id:base.id,name,fullname:meta?.fullname,intro:meta?.intro,kind:meta?.kind,taxonomy:'SSE',directoryEntry:true,live_quote:quote,daily_quote:closes.get(base.id)||base.daily_quote,
-   searchText:[base.id,meta?.name,meta?.fullname,meta?.quote_name,base.name,quote?.name,...(meta?.keywords||[])].map(searchKey).join('|')};
+let panelLoading=false,panelFailed=false;
+function loadPanels(){
+ if(panelLoading||window.GuanlanPanels||!window.navigator)return;
+ panelLoading=true;panelFailed=false;
+ fundAsset('/overview-panels.js?v=8a02d9a864b0c290').catch(()=>{panelFailed=true;}).finally(()=>{
+  panelLoading=false;
+  if(state.page==='overview')renderPublicationChange('panels');
  });
- const comparison=sectorComparison(sectors);
- // The full catalogue stays in code order when quotes move.
- const thsSectors=thsDirectory(today);
- const thsRows=thsSectors.map(sector=>({sector,q:{}}));
- const tech=thsTechnology(thsSectors).map(sector=>({sector,q:{}}));
- const ordered=[...comparison.rows,...thsRows].sort((a,b)=>a.sector.id.localeCompare(b.sector.id));
- const ranked=thsRows.filter(({sector})=>sector.ranking).sort((a,b)=>a.sector.ranking.rank-b.sector.ranking.rank).slice(0,10);
- const active=comparison.rows.filter(({sector,q})=>q.day===today&&q.quote.trusted&&finite(q.price)&&
-  finite(sector.live_quote?.amount)&&Number(sector.live_quote.amount)>0)
-  .sort((a,b)=>Number(b.sector.live_quote.amount)-Number(a.sector.live_quote.amount)||a.sector.id.localeCompare(b.sector.id));
- const hot=ranked.length?ranked:active.slice(0,10);
- const note=ranked.length?`同花顺 A股概念热榜 · ${rankings.trade_date===today?'今日':'历史榜'} ${snapshotTime(rankings)} · 按中转站热度排名`:
-  active.length?`热榜待更新 · 交易所成交活跃榜 · ${today} ${chinaClock.format(Math.max(...active.map(({q})=>q.quote.time)))} · 按当日累计成交额排序`:'同花顺概念热榜待更新';
- lastDirectory={inputs,sectors:ordered.map(row=>row.sector),exchange:sectors,comparison,ordered,hot,tech,note};return lastDirectory;
 }
-function renderOverviewIndustries(){
- const section=document.getElementById('overview-industries');
- if(!section){render();return;}
- const focus=document.activeElement;
- const focusId=section.contains(focus)?focus.id:null;
- const selection=focusId==='directory-search'?[focus.selectionStart,focus.selectionEnd]:null;
- const position={left:window.scrollX,top:window.scrollY,behavior:'instant'};
- section.replaceWith(pageWithAvailableData(overviewIndustryBoard).body);
- if(selection)restoreSearch(focusId,...selection);
- else if(focusId)document.getElementById(focusId)?.focus({preventScroll:true});
- window.GuanlanListScroll?.reconcile();
- if(window.scrollY!==position.top||window.scrollX!==position.left)window.scrollTo(position);
-}
-function changeDirectoryScope(scope){
- directoryView.scope=scope;directoryView.page=0;
- if(scope==='hot'||scope==='tech')directoryView.query='';
- renderOverviewIndustries();
-}
-function directoryToolbar(total){
- const commit=(input)=>{
-  directoryView.query=input.value;directoryView.page=0;
-  if(searchKey(input.value)&&directoryView.scope==='hot')directoryView.scope='all';
-  renderOverviewIndustries();
- };
- return h('div',{class:'directory-toolbar'},
-  h('label',{class:'search directory-search'},icon('search',15),h('input',{id:'directory-search',type:'search',
-   placeholder:'搜索半导体、人工智能或代码',value:directoryView.query,'aria-label':'搜索板块名称或代码',
-   ...searchEvents('directory-search',()=>directoryView.query,commit)})),
-  h('div',{class:'directory-filters'},[['hot','热门'],['tech','热门科技'],['all',`全部 ${total}`],['industry','行业'],['concept','概念'],['theme','主题']]
-   .map(([value,label])=>h('button',{type:'button',id:'directory-filter-'+value,'data-overview-focus':true,'aria-pressed':String(directoryView.scope===value),
-    onClick:()=>changeDirectoryScope(value)},label))));
-}
-function directoryPage(board){
- const {scope,query}=directoryView;
- const search=searchKey(query);
- const hot=scope==='hot',tech=scope==='tech';
- const matchesSearch=({sector})=>!search||sector.searchText.includes(search);
- const results=hot?board.hot.slice(0,10):tech?board.tech.filter(matchesSearch):board.ordered.filter(row=>
-  (scope==='all'||row.sector.kind===scope)&&matchesSearch(row));
- const pages=Math.max(1,Math.ceil(results.length/directoryPageSize));
- const page=Math.min(directoryView.page,pages-1);
- const rows=results.slice(page*directoryPageSize,(page+1)*directoryPageSize);
- const move=step=>{directoryView.page=page+step;renderOverviewIndustries();};
- const pager=!hot&&pages>1?h('div',{class:'directory-pager'},
-  h('button',{type:'button',id:'directory-prev','data-overview-focus':true,disabled:page===0,onClick:()=>move(-1)},'上一页'),
-  h('span',{},`${page+1} / ${pages}`),h('button',{type:'button',id:'directory-next','data-overview-focus':true,disabled:page+1>=pages,onClick:()=>move(1)},'下一页')):null;
- const note=hot?board.note:tech?thsTechnologyNote(results.map(({sector})=>sector)):
-  `共 ${results.length} 个匹配板块${rows.length?` · 显示 ${page*directoryPageSize+1}–${page*directoryPageSize+rows.length}`:''}`;
- return {rows,results,note,pager};
-}
+function renderOverviewIndustries(){window.GuanlanPanels?.renderIndustries();}
 function overviewIndustryBoard(d){
- const useDirectory=visibleDirectory();
- const board=useDirectory?exchangeDirectory(d):null;
- const swMeta=new Map((state.thsCatalog?.sw_items||[]).map(item=>[item.code,item]));
- const sectors=board?.sectors||d.sectors.map(item=>swMeta.has(item.id)?{...item,intro:swMeta.get(item.id).intro}:item);
- const comparison=board?.comparison||sectorComparison(sectors);
- const page=board?directoryPage(board):null;
- const quoted=new Set(comparison.rows.filter(({q})=>q.day===comparison.day&&finite(q.price)).map(({sector})=>sector.id));
- const selected=board&&directoryView.scope==='tech'?
-  (page.rows.find(({sector})=>sector.id===state.overviewSelected)||page.rows[0])?.sector:
-  sectors.find(item=>item.id===state.overviewSelected)||board?.hot[0]?.sector||sectors.find(item=>quoted.has(item.id))||sectors[0];
- const chartCode=useDirectory&&selected&&sectorCode.test(selected.id)&&(state.overviewSelected===selected.id||selected.live_quote)&&!d.sectors.some(item=>item.id===selected.id)?selected.id:null;
- if(chartCode!==directoryView.chartCode){
-  directoryView.chartCode=chartCode;
-  if(chartCode)setTimeout(()=>{if(directoryView.chartCode===chartCode&&visibleDirectory())requestSectorSeries(chartCode);},300);
- }
- const switchTaxonomy=value=>{
-  if(value===state.taxonomy)return;
-  directoryView.selection[state.taxonomy]=selected?.id;
-  directoryView.views[state.taxonomy]=state.overviewIndustryView;
-  state.taxonomy=value;
-  state.overviewSelected=directoryView.selection[value]||null;
-  state.overviewIndustryView=directoryView.views[value]||{metric:'intraday',range:21};
-  renderOverviewIndustries();loadVisibleDirectoryFeeds();
- };
- return h('section',{id:'overview-industries',class:'overview-section','aria-labelledby':'overview-industry-title'},
-  h('header',{class:'overview-section-head'},h('h3',{id:'overview-industry-title'},'行业涨跌'),
-   h('div',{class:'segmented',role:'group','aria-label':'板块分类'},industryOptions().filter(([id])=>!relayOnly||id!=='eastmoney').map(([id,label])=>h('button',{
-    id:'overview-taxonomy-'+id,type:'button',class:id===state.taxonomy?'active':'','data-overview-focus':true,
-    'aria-pressed':String(id===state.taxonomy),onClick:()=>switchTaxonomy(id)},label)))),
-  marketBreadth(board?{...d,sectors:board.exchange}:d,comparison),
-  h('div',{class:'industry-board-grid'},
-   h('div',{class:'panel industry-quotes'},
-    board?directoryToolbar(sectors.length):null,page?h('div',{class:'directory-note','aria-live':'polite'},page.note):null,
-    (page?page.rows.length:sectors.length)?heatmap(d,page?directoryPageSize:sectors.length,page?{...comparison,rows:page.rows}:comparison,selected?.id):
-     page&&sectors.length?empty(directoryView.scope==='hot'?'等待板块热榜':'暂无匹配板块',
-      directoryView.scope==='hot'?'可切换到全部板块查看已有行情。':'试试其他名称、代码或分类。'):
-      empty('等待行业行情','取得报价后自动更新。'),page?.pager),
-   h('div',{class:'industry-detail-stack'},h('div',{id:'overview-sector-trend','data-asset':selected?.id},selected?
-    (selected.taxonomy==='THS'?thsSectorPanel(selected):trendPanel(d,selected,state.overviewIndustryView)):panel('行业走势',null,empty('等待行业分时','取得行业数据后显示走势。'))),
-    leadersPanel(d,comparison,selected?.id,board?()=>changeDirectoryScope('all'):undefined))));
+ if(window.GuanlanPanels)return window.GuanlanPanels.industries(d);
+ if(!panelFailed)loadPanels();
+ return h('section',{class:'panel section-loading',role:'status'},panelFailed?['行业涨跌暂时无法打开',
+  button('重新加载',()=>{loadPanels();renderPublicationChange('panels');})]:['正在读取行业涨跌',h('div',{class:'opening-track'})]);
 }
 const weekendTopics=[['market','本周行情'],['week_news','本周资讯和公告'],['weekend_news','周末资讯和公告'],['outlook','下周展望']];
 function marketBriefReferences(items,label,key,announcement=false){
@@ -2348,7 +2249,7 @@ function personalWatch(){
  watchDOM={node,data,page:watchPage,failed:watchFailed};
  return node;
 }
-function overview(d){
+function overview(d,partial=false){
  const {items,selected}=overviewIndices(d);
  const pulse=overviewPulse();
  const prefs=relayOnly&&!state.demo?window.GuanlanFavorites?.workspace?.()?.layout:null;
@@ -2384,6 +2285,13 @@ function overview(d){
   }}:{})},h('span',{},'沪深两市成交量'),h('strong',{},(volume.trading_volume/1e8).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})+' 亿股'),
   h('small',{},intradayVolume?pulse.status+' · '+(pulse.end?volume.date:pulse.stamp):volume.date+' 收盘')):relayOnly&&!state.demo?h('span',{class:'overview-turnover overview-volume-pending'},
   h('span',{},'沪深两市成交量'),pendingDay?quoteLoading(true,['relayStocks','marketFundamentals']):h('small',{},state.marketFundamentals?'暂无同日收盘量':publications.get('marketFundamentals')?.failures?'等待读取':'正在读取…')):null;
+ const drawTrend=()=>h('div',{id:'overview-trend','data-asset':selected?.id},selected?(isGlobalIndex(selected)?globalIndexTrend(selected,items):trendPanel(d,selected)):
+     panel('指数走势',null,h('div',{class:'chart-body'},quoteLoading(false,['liveQuotes','cloudDaily'])),null,'chart-panel current-trend'));
+ const glance=()=>relayOnly&&!state.demo&&indexView.region==='china'&&!isGlobalIndex(selected)&&shown('fundamentals')&&shown('compass')
+     ?window.GuanlanCompass?.glance?.({packet:state.marketFundamentals,pulse,
+      bonds:shown('bonds')&&state.chinaBondYields,etf:shown('etf')&&state.etfShareMoves,
+      reading:state.marketReading,prior:priorMainlandSession},h,s,link):null;
+ if(partial)return {items,selected,blocks,order,shown,volumeButton,drawTrend,glance,comparison};
  return h('div',{class:'market-overview'},h('h2',{class:'sr-only'},'市场总览'),
   h('section',{id:'overview-indices',class:'overview-section','aria-labelledby':'overview-indices-title'},
    h('header',{class:'overview-section-head'},h('div',{class:'overview-index-heading'},h('h3',{id:'overview-indices-title'},'大盘指数'),isGlobalIndex(selected)?globalSessionHours(selected):volumeButton),
@@ -2409,12 +2317,7 @@ function overview(d){
      items.map(item=>statCard(item,item===selected)),
      !items.length?h('div',{class:'index-skeleton','aria-hidden':true},Array.from({length:9},()=>h('span'))):null),
     indexPages(),
-    h('div',{id:'overview-trend','data-asset':selected?.id},selected?(isGlobalIndex(selected)?globalIndexTrend(selected,items):trendPanel(d,selected)):
-     panel('指数走势',null,h('div',{class:'chart-body'},quoteLoading(false,['liveQuotes','cloudDaily'])),null,'chart-panel current-trend')),
-    relayOnly&&!state.demo&&indexView.region==='china'&&!isGlobalIndex(selected)&&shown('fundamentals')&&shown('compass')
-     ?window.GuanlanCompass?.glance?.({packet:state.marketFundamentals,pulse,
-      bonds:shown('bonds')&&state.chinaBondYields,etf:shown('etf')&&state.etfShareMoves,
-      reading:state.marketReading,prior:priorMainlandSession},h,s,link):null)),
+    drawTrend(),glance())),
   personalWatch(),order.filter(shown).map(key=>{
    const block=blocks[key]();
    if(block?.dataset)block.dataset.overviewSection=key;
@@ -2710,6 +2613,20 @@ function mountFundsPage(refresh=false){
   const status=pane.querySelector('.fund-status');
   if(status)status.textContent='暂时无法打开基金目录，可点右上角刷新。';
  });
+}
+function sourceBadges(d){
+ return ['sxdata','minimax'].map(id=>{
+     const source=d.sources.find(x=>x.id===id),ok=source?.status==='ok';
+     return h('div',{class:'side-source',title:source?.last_success?dateText(source.last_success):null},
+      h('i',{class:'status-dot '+(ok?'live':'')}),id==='sxdata'?'行情资讯':'专属模型',
+      h('span',{},source?.status==='cooldown'?'暂缓':source?.last_success?dateText(source.last_success,chinaDay(new Date(source.last_success))===chinaDay(new Date())):'待更新'));
+    });
+}
+function updateSourceBadges(d){
+ const previous=document.querySelectorAll('.side-bottom .side-source'),next=sourceBadges(d);
+ if(previous.length!==next.length)return false;
+ next.forEach((el,i)=>{if(!previous[i].isEqualNode(el))previous[i].replaceWith(el);});
+ return true;
 }
 function connectedSources(directory, feed){
  const names={sxdata:'行情与资讯接口',minimax:'专属模型'};
@@ -3025,7 +2942,9 @@ const feeds=[
 // Separate keys keep shortened data out of full-history snapshots and ETags.
 for(const [from,key,file] of [['cloudDaily','indexDaily','index-market'],['minuteRecovery','indexRecovery','index-recovery']]){
  const source=feeds.find(f=>f.key===from);
- feeds.push({...source,key,file,archive:source.file,timeoutMs:6200,pages:['indices']});
+ // Global collection starts at :30. Allow the compact projection to publish
+ // before revalidation, so a single old response does not cost a full minute.
+ feeds.push({...source,key,file,archive:source.file,offset:key==='indexDaily'?45000:source.offset,timeoutMs:6200,pages:['indices']});
 }
 const newsFeed=feeds.find(feed=>feed.key==='cloudNews');
 const dashboardFeed={key:'data',label:'研究概览'};
@@ -3098,7 +3017,7 @@ function publicationNotice(){
  return h('div',{class:'banner',role:'status'},icon('info',15),h('span',{},Array.isArray(sections)?`待更新字段：${sections.join('、')}。`:'',issues.map(({spec})=>
   `${spec.label}暂时读取失败，${state[spec.key]?'保留上次数据':'等待首次成功读取'}`).join('。')));
 }
-function renderAfterRefresh(){
+function renderAfterRefresh(changes){
  if(heldControl?.target.isConnected&&heldControl.page===state.page){heldControl.pending=true;return;}
  if(window.GuanlanGlass?.hold?.(document.getElementById('app'),renderAfterRefresh))return;
  if(window.GuanlanGesture?.hold(document.getElementById('app'),renderAfterRefresh))return;
@@ -3154,7 +3073,7 @@ function renderAfterRefresh(){
  const sectorQuotes=document.getElementById('sector-quote-scroll');
  const quoteScroll=sectorQuotes&&{top:sectorQuotes.scrollTop,left:sectorQuotes.scrollLeft};
  const opened=new Set(Array.from(document.querySelectorAll?.('details[data-reader-key][open]')||[],el=>el.dataset.readerKey));
- render();
+ if(!(changes instanceof Set&&window.GuanlanPanels?.refresh(changes)))render();
  const newSectorQuotes=quoteScroll&&document.getElementById('sector-quote-scroll');
  if(newSectorQuotes){
   newSectorQuotes.scrollTop=quoteScroll.top;
@@ -3347,9 +3266,14 @@ async function restoreOverviewCache(){
  }
 }
 let overviewRefreshTimer=null;
+const changedPanels=new Set();
 function renderPublicationChange(key){
- if(state.page==='indices'&&indexPanel?.isConnected&&(key!=='connectedSources'||indexPanel.contains(document.activeElement))){indicesPage(data());return;}
+ if(state.page==='indices'&&indexPanel?.isConnected){
+  const d=data();
+  if(key!=='connectedSources'||updateSourceBadges(d)||indexPanel.contains(document.activeElement)){indicesPage(d);return;}
+ }
  if(state.page!=='overview'){renderAfterRefresh();return;}
+ changedPanels.add(key);
  if(overviewRefreshTimer!==null)return;
  // Packets are already in state. Let momentum scrolling finish before
  // replacing the page, without rearming a timer on each wheel event or
@@ -3357,7 +3281,7 @@ function renderPublicationChange(key){
  const deadline=performance.now()+3000;
  overviewRefreshTimer=setTimeout(function paint(){
   overviewRefreshTimer=null;
-  if(state.page!=='overview')return;
+  if(state.page!=='overview'){changedPanels.clear();return;}
   if(document.getElementById('index-rail')?.deferUntil>Date.now()){
    overviewRefreshTimer=setTimeout(paint,80);
    return;
@@ -3367,8 +3291,10 @@ function renderPublicationChange(key){
    overviewRefreshTimer=setTimeout(paint,Math.ceil(delay));
    return;
   }
-  renderAfterRefresh();
- },16);
+  const changed=new Set(changedPanels);
+  changedPanels.clear();
+  renderAfterRefresh(changed);
+ },!key||/^(?:liveQuotes|indexDaily|overviewIndexIntraday|panels)$/.test(key)?16:72);
 }
 // A month packet is complete for Beijing time only. A user paging away
 // while it is in flight must receive the full archive in that same refresh.
@@ -3477,8 +3403,11 @@ function refreshFeed(spec,regular){
   if(spec.key==='sectorHot'&&previous?.trade_date===next.trade_date&&snapshotTime(next)<snapshotTime(previous))return null;
   if(spec.key==='cloudNews')next.news_digest=retainDayDigest(next.news_digest,previous?.news_digest,next.trade_date);
   if(spec.key==='liveQuotes'&&quoteSnapshotStamp(next)<=quoteSnapshotStamp(previous))return null;
-  const packet={...next,version};
-  if(spec.key==='indexDaily'||spec.key==='cloudDaily')packet.arrived=task.lastStartedAt;
+  let packet={...next,version};
+  if(spec.key==='indexDaily'||spec.key==='cloudDaily'){
+   packet.arrived=task.lastStartedAt;
+   packet=newerSessions(packet,previous);
+  }
   if(measure&&!task.cancelled)measure(response,packet);
   if(regular===true&&typeof digestFollowup==='function'&&(spec===newsFeed||spec.key==='companyAnnouncements')){
    const ms=digestFollowup(spec,packet,previous),section=newsPageView.section;
@@ -3537,6 +3466,7 @@ async function loadOverviewFeeds(specs,read=refreshFeed){
  overviewCoreReady=Promise.race([first,new Promise(resolve=>{timeout=setTimeout(resolve,4200);})]);
  async function readNext(){
   while(later.length&&state.page==='overview'&&!state.demo&&!state.away){
+   if(marketSearch?.reading){await marketSearch.reading;continue;}
    const spec=later.shift();
    if(visiblePublication(spec)&&!(publications.get(spec.key)?.lastStartedAt>startedAt))await read(spec);
   }
@@ -3546,7 +3476,10 @@ async function loadOverviewFeeds(specs,read=refreshFeed){
  const withPreview=opening&&indexView.region==='china'&&
   (opening.intraday?.series?.sh000001?.length||opening.recovery?.previous_session?.series?.sh000001?.length);
  // Warm only the small index controls before data for offscreen panels.
- if(window.navigator&&!document.hidden&&!navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType))indexAssets().catch(()=>{});
+ if(window.navigator&&!document.hidden&&!navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType)){
+  indexAssets().catch(()=>{});
+  if(!marketSearch?.bound)marketSearch?.prepare();
+ }
  const previewRead=withPreview?readNext():null;
  await overviewCoreReady;
  clearTimeout(timeout);
@@ -3674,6 +3607,7 @@ window.addEventListener('guanlan:favorites',()=>{
 function renderLocationPage(){
  const next=pageFromHash();
  if(!pages.some(x=>x[0]===next))return;
+ if(next==='overview')selectLinkedIndex(new URLSearchParams(location.search).get('index'));
  restoreWorkbench(next);state.page=next;cancelHiddenOverviewReads();render();loadVisibleDirectoryFeeds();
  if(relayOnly&&next==='news')poll(()=>refreshFeed(newsFeed));
 }
@@ -3681,6 +3615,10 @@ window.addEventListener('hashchange',renderLocationPage);
 window.addEventListener('popstate',()=>{
  // A history entry changing both the query and hash may omit hashchange.
  const before=fundView.active, hash=location.hash.slice(1);
+ if(!before&&['indices','overview'].includes(hash)&&state.page!==hash){
+  setTimeout(()=>{if(state.page!==hash&&location.hash.slice(1)===hash)renderLocationPage();},0);
+  return;
+ }
  if(hash===fundSections[before]?.hash||(!before&&!Object.values(fundSections).some(s=>s.hash===hash)))return;
  setTimeout(()=>{if(fundView.active===before&&location.hash.slice(1)===hash)renderLocationPage();},0);
 });
@@ -3729,7 +3667,7 @@ if(relayOnly)document.addEventListener?.('visibilitychange',()=>{
  poll(()=>{
   if(visiblePublication(newsFeed))pollFeed(newsFeed);
   if(visiblePublication(reportIndexFeed)&&Date.now()-(publications.get('reportIndex')?.lastStartedAt||0)>=reportIndexFeed.interval)pollFeed(reportIndexFeed);
-  for(const feed of feeds)if(['liveQuotes','relayStocks','overviewIndexIntraday','relayIntraday','cloudDaily','marketFundamentals'].includes(feed.key)&&visiblePublication(feed))pollFeed(feed);
+  for(const feed of feeds)if(['liveQuotes','relayStocks','overviewIndexIntraday','relayIntraday','cloudDaily','indexDaily','indexRecovery','marketFundamentals'].includes(feed.key)&&visiblePublication(feed))pollFeed(feed);
  });
 });
 if(relayOnly)setInterval(()=>poll(()=>{if(announcementTabVisible())loadVisibleAnnouncementAnalyses();}),45000);

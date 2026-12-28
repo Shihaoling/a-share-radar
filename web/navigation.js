@@ -65,6 +65,7 @@
     let last=0;
     const apply=()=>{
       if(cancel.signal.aborted)return;
+      if(s.route!==location.pathname+location.search+location.hash){end();return;}
       const input=document.getElementById('market-search');
       if(s.search&&input&&!input.value)input.value=s.search;
       const pane=document.querySelector('#sector-quote-scroll'),table=document.querySelector('.stock-frame');
@@ -77,7 +78,7 @@
     };
     const observer=new MutationObserver(()=>{if(!cancel.signal.aborted)requestAnimationFrame(apply);});
     const stop=setTimeout(end,5500);
-    for(const type of ['pointerdown','wheel','keydown','touchstart','hashchange','pagehide'])window.addEventListener(type,end,options);
+    for(const type of ['pointerdown','wheel','keydown','touchstart','hashchange','radar:navigate','pagehide'])window.addEventListener(type,end,options);
     observer.observe(document.getElementById('app')||document.body,{childList:true,subtree:true});
     requestAnimationFrame(apply);
   }
@@ -97,6 +98,12 @@
     if(!a||a.target==='_blank'||!sameSite(a.href)||a.hasAttribute('download'))return;
     if(a.hasAttribute('data-go-back')){
       if(canReturn()){event.preventDefault();history.back();}
+      return;
+    }
+    // Opening an index from its quote card is an in-document navigation.
+    // Preserve normal new-tab, modified click and direct URL behavior.
+    if(root&&a.closest('.index-room')&&window.GuanlanIndices?.follow?.(a)){
+      event.preventDefault();
       return;
     }
     if(!a.getAttribute('href')?.startsWith('#')){

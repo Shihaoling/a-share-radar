@@ -27,6 +27,8 @@ class Fixture:
         self.shift=self.epoch-time.time()
         self.day=clock[:10]
         self.files={"/assets/"+p.name:p.read_bytes() for p in (output/"assets").iterdir()}
+        for name in ('overview-panels.js','section-pages.css','delivery-time.js'):
+            self.files['/'+name]=(ROOT/'web'/name).read_bytes()
         self.files["/"]=(output/"index.html").read_bytes().replace(
             b"<head>",b'<head><meta name="radar-live-quotes" content="sxdata">',1)
         self.policy="default-src 'self'; script-src 'self' '"+integrity+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
@@ -122,6 +124,9 @@ def check(chrome,output,integrity,clock,kind,group):
         page=open_probe(context,origin,kind)
         page.wait_for_timeout(350)
         reports=[]
+        if kind=='quote':
+            page.locator('#overview-industries').wait_for(state='attached',timeout=4000)
+            page.evaluate("() => {window.stableParts=['index-rail','market-search','overview-industries'].map(id=>document.getElementById(id))}")
         def exercise(mode,expected):
             fixture.mode=mode
             if mode!="etag":
@@ -133,6 +138,10 @@ def check(chrome,output,integrity,clock,kind,group):
              }""",[kind=="news",mode])
             page.wait_for_timeout(220)
             rows=results(page)
+            if kind=='quote':
+                # Live ticks can update industry prices, but the index scroller and
+                # the global search must not be replaced during that operation.
+                assert page.evaluate('() => stableParts.slice(0,2).every(node=>node?.isConnected)&&!!stableParts[2]'),mode
             assert len(rows)==int(expected),(group,mode,"unexpected count",len(rows))
             if rows:
                 values=rows[0].split(".")

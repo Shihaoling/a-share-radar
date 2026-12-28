@@ -662,7 +662,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=a4e79ccc183de582');
+  const guides=()=>import('/assistant-guide.js?v=5b3dfda88119cc19');
   function openRequestedPages(turn,event,fresh=false){
     if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,display,()=>fresh&&expanded&&
       turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim())).catch(()=>{});

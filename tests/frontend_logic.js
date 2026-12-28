@@ -20,7 +20,7 @@ function runFrontendChecks(source) {
     querySelector: () => root, getElementById: () => null};
   const fakeFetch = () => ({then() { return this; }, catch() { return this; }});
   const bootstrapRemoved = source.replace(/^refresh\(\);$/m, '');
-  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', bootstrapRemoved + '\nreturn {restoredTrend,publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
+  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', bootstrapRemoved + '\nreturn {indexMarket,newerSessions,restoredTrend,publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
   function startDisplay(document, getNow = Date.now) {
     class DisplayDate extends Date {
       constructor(...args) { super(...(args.length ? args : [getNow()])); }
@@ -980,6 +980,26 @@ function runFrontendChecks(source) {
     ok(f.chartTitle('overview-trend').includes('恒生指数'));
     f.select('overview-indices',n=>n.attrs.id==='index-region-foreign');
     ok(f.chartTitle('overview-trend').includes('标普500指数'));
+  });
+  check('overseas quote age is measured per exchange, never by download order',()=>{
+    const {cloud}=overviewFixture(()=>Date.parse('2026-10-16T10:55:00+08:00'));
+    const market=(a,b)=>({trade_date:'2026-10-15',global_intraday:{HSI:a,HKTECH:b}});
+    const tick=(m,p)=>({date:'2026-10-16',points:[['2026-10-16T10:'+m+':00+08:00',p]]});
+    const a=tick('48',22500),b=tick('49',22503),x=tick('51',3401),y=tick('52',3402);
+    const full=cloud.state.cloudDaily={...market(b,x),arrived:1,stocks:{A:{}}};
+    const small=cloud.state.indexDaily={...market(a,y),arrived:2};
+    const result=cloud.indexMarket();
+    eq(result.global_intraday.HSI,b);
+    eq(result.global_intraday.HKTECH,y);
+    eq(cloud.indexMarket(),result);
+    eq(full.global_intraday.HKTECH,x);eq(small.global_intraday.HSI,a);
+    eq(cloud.newerSessions(full,{...market(tick('57',123),x)}),full);
+    eq(cloud.newerSessions(full,market(tick('49',22517),x)),full);
+    cloud.state.cloudDaily={...market(b,x),arrived:3};
+    eq(cloud.indexMarket().global_intraday.HKTECH,y);
+    eq(cloud.indexMarket().stocks,undefined);
+    const next=market({...b,date:'2026-10-17',points:[]},x);
+    eq(cloud.newerSessions(next,full),next);
   });
   check('global indices use their local minute sessions and can switch to daily bars',()=>{
     const f=overviewFixture(()=>Date.parse('2026-10-17T12:00:00+08:00'));

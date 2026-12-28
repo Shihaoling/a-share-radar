@@ -29,7 +29,7 @@
     const saved=cache.get(file);
     if(ttl&&saved&&Date.now()<saved.expires)return saved.job;
     const indexOnly=file==='index-directory';
-    const job=fetch((indexOnly?'/data/':'/data/equities/')+file+'.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)})
+    const job=fetch((indexOnly?'/data/':'/data/equities/')+file+'.json',{cache:'no-cache',signal:AbortSignal.timeout(15000),priority:indexOnly||file==='catalog'||file==='search'?'high':'auto'})
       .then(r=>{if(!r.ok)throw Error('directory');return r.json();})
       .then(d=>{
         if(d?.schema!==1)throw Error('directory');
@@ -165,6 +165,9 @@
     let filter='全部',cursor=-1,opened=false,composing=false,timer=0,loadId=0,ready=false,pending=false;
     let records=[],unavailable=0,options=[],direct=false,confirmed=false,hasIndices=false,lastTerm='';
     frame.hidden=true;root.bound=true;
+    // Only the small, reusable index slice is warmed. Equity and fund
+    // catalogues still wait for an actual search interaction.
+    if(!root.contains(document.activeElement))load('index-directory').catch(()=>{});
     list.setAttribute('role','listbox');list.id='market-matches';list.setAttribute('aria-label','匹配标的');
     msg.setAttribute('role','status');
     input.setAttribute('aria-controls',list.id);
@@ -217,9 +220,16 @@
         !has?'常用标的':!total?'没有匹配的标的，试试简称或代码':total>rows.length?'匹配 '+total.toLocaleString('zh-CN')+' 项，输入更多关键词可缩小范围':'共 '+total+' 项';
       msg.classList.toggle('retry',Boolean(unavailable));
     }
+    let resume;
     async function read(){
       if(pending)return;
       const serial=++loadId;
+      // Let a new search get in front of offscreen archives. Never delay a
+      // price refresh or hold an overview reader on a stalled directory.
+      root.reading=new Promise(resolve=>{
+        resume=()=>{clearTimeout(deadline);root.reading=null;resolve();};
+        const deadline=setTimeout(resume,1500);
+      });
       pending=true;unavailable=0;hasIndices=false;
       paint();
       const parts={};
@@ -237,11 +247,11 @@
         records=['index','reference','HK','CN','listed','otc','sector'].flatMap(k=>parts[k]||[]);
         paint();
       }));
-      pending=false;ready=!unavailable;paint();
+      resume();pending=false;ready=!unavailable;paint();
     }
     const outside=e=>{if(!root.contains(e.target))close();};
     function close(){
-      opened=false;frame.hidden=true;clearTimeout(timer);
+      resume?.();opened=false;frame.hidden=true;clearTimeout(timer);
       input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
       document.removeEventListener('pointerdown',outside,true);
       document.removeEventListener('focusin',outside);

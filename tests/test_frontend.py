@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FrontendContracts(unittest.TestCase):
     def test_display_invariants(self):
-        app = '\n;\n'.join((ROOT / 'web' / name).read_text() for name in ('section-pages.js','app.js'))
+        app = '\n;\n'.join((ROOT / 'web' / name).read_text() for name in ('section-pages.js','overview-panels.js','app.js'))
         harness = (ROOT / 'tests/frontend_logic.js').read_text()
         expression = f'runFrontendChecks({json.dumps(app, ensure_ascii=False)})'
         node = shutil.which('node')
