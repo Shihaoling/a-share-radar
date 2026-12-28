@@ -264,6 +264,30 @@ def record_share_change(row, source, inventory, today):
         info.setdefault('share_changes', {})[ex, period] = ratio
 
 
+def collapse_period_aliases(items):
+    """Some A-share special distributions repeat under a meeting and a fiscal date.
+
+    Require the same implementation, record, ex and pay dates and the same
+    cash. Two real quarter ends may pay identical amounts on the same day.
+    """
+    by_schedule = defaultdict(list)
+    for key, row in items.items():
+        if (row.get('source') == 'primary' and not row.get('shift') and row.get('period')
+                and all(row.get(k) for k in ('ann', 'record', 'ex', 'pay', 'cash'))):
+            by_schedule[tuple(row[k] for k in ('ann','record','ex','pay','cash'))].append(key)
+    ends = ('-03-31','-06-30','-09-30','-12-31')
+    for keys in by_schedule.values():
+        if len(keys) != 2:
+            continue
+        fiscal, other = sorted(keys, key=lambda k: items[k]['period'])
+        a, b = items[fiscal], items[other]
+        if (a['period'].endswith(ends) and not b['period'].endswith(ends)
+                and b['period'] < a['ann']):
+            # Keep one payment but do not present either disputed reporting period.
+            del items[other]
+            a.pop('period')
+
+
 def records(base, inventory, numbers, today):
     events = defaultdict(dict)
     coverage = {market: set() for market in MARKETS}
@@ -295,6 +319,9 @@ def records(base, inventory, numbers, today):
                 code, item = event
                 key = identity(code, item)
                 events[code][key] = merge(events[code].get(key), item)
+    for code, items in events.items():
+        if inventory[code]['market'] == 'cn' and len(items) > 1:
+            collapse_period_aliases(items)
     return events, coverage, latest, errors
 
 

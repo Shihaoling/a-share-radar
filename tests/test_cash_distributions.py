@@ -43,6 +43,20 @@ def hk(**kwargs):
 
 
 class Distributions(unittest.TestCase):
+    def test_one_special_dividend_under_both_fiscal_and_meeting_dates(self):
+        a=dict(source="primary",period="2025-09-30",ann="2026-02-04",record="2026-02-10",
+               ex="2026-02-11",pay="2026-02-11",cash=.03)
+        for changes, count in (({},1), (dict(period="2025-12-31"),2), (dict(cash=.02),2),
+                               (dict(ann="2026-02-05"),2), (dict(record="2026-02-09"),2),
+                               (dict(pay="2026-02-12"),2), (dict(shift=True),2)):
+            b={**a,"period":"2026-01-08",**changes}
+            items={cd.identity(MA,r):dict(r) for r in (b,a)}
+            cd.collapse_period_aliases(items)
+            self.assertEqual(len(items),count)
+            if count==1:
+                self.assertNotIn("period",next(iter(items.values())))
+                self.assertEqual(sum(row["cash"] for row in items.values()),.03)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
