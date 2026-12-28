@@ -20,7 +20,7 @@ from recovery_priority import ledger
 import cloud_news as news
 import news_health
 import major_news
-from news_signals import CORRECTION, urgent
+from news_signals import CORRECTION, market_note, urgent
 
 
 CHANNELS = {"10jqka":"同花顺财经", "wallstreetcn":"华尔街见闻", "sina":"新浪财经"}
@@ -139,6 +139,10 @@ def candidates(channel, rows, start, now, secret, *, observed=None):
         if not scored:
             continue
         points,topic=scored
+        if channel == major_news.CHANNEL and market_note(item.get("title") or ""):
+            # Keep attributable analysis, behind primary events about markets,
+            # industry or policy. Long reports often quote all three.
+            points,topic=3,"机构观点"
         item.update(category=topic)
         title=item["title"] or item["full_text"]
         if len(title)>70:

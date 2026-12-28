@@ -13,7 +13,7 @@ import news_batch
 import news_digest_delta as delta
 import news_health
 import major_news
-from news_signals import urgent
+from news_signals import market_note, urgent
 from collector_db import connect as collector_connect
 from recovery_priority import due_stamp, ledger as shared_ledger
 import time
@@ -797,6 +797,8 @@ def update_digest(db, key, day):
                 "source":article.get("source")}
         if major_news.is_major(article):
             info["kind"]="要闻"
+            if market_note(article["title"]):
+                info["material_type"]="机构观点，引用背景不代表本次新公布的数据"
         if ident in fresh:
             snippet = major_news.excerpt(article) if ident not in original_text and not article.get("llm_analysis") else ""
             info.update(basis="来源全文" if ident in original_text else "要闻正文节选" if snippet else

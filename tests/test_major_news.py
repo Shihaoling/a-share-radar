@@ -97,6 +97,22 @@ class MajorNews(unittest.TestCase):
         self.assertEqual(news.checkpoint(self.db,"context_spent"),bucket+"|4")
         self.assertEqual(news.checkpoint(self.db,"major_spent"),bucket+"|2")
 
+    def test_research_notes_cannot_outweigh_current_policy_or_release_by_quoting_prior_data(self):
+        commentary = feature("甲乙期货：钢材周报", text="美国GDP录得3%，美联储利率决议已有定论。欧洲央行也已宣布利率不变。")
+        sector = feature("本周黑色系日报", text="美联储再次更新通胀预测，原油价格冲高。结合市场情况我们对钢铁市场有新的判断。")
+        current = feature("国家统计局发布PMI", when=NOW-timedelta(minutes=22),
+                          text="国家统计局公布当月制造业PMI，前值为50%。")
+        a = self.collect([commentary, sector, current, feature(when=NOW-timedelta(minutes=32))])
+        self.assertEqual(a["added"], 2)
+        self.assertEqual({r["title"] for r in self.projected()["articles"]}, {current["title"], feature()["title"]})
+        pairs,_=ctx.candidates(major.CHANNEL, [commentary, sector], NOW-timedelta(hours=1), NOW, "")
+        self.assertEqual(len(pairs),2)
+        for score,item in pairs:
+            self.assertEqual((score,item["category"]),(3,"机构观点"))
+            self.assertFalse(news.urgent(item))
+        self.assertFalse(ctx.market_note("上期所发布原油期货合约交易规则"))
+        self.assertFalse(ctx.market_note("甲乙期货：更正此前关于降息的表述"))
+
     def test_unsuitable_rows_never_trigger_a_summary(self):
         result = self.collect([feature(when=NOW+timedelta(seconds=1)), feature(when=NOW-timedelta(days=1)),
                                feature(source=""), feature(source="fixtureKey"), feature(source="<b>央行</b>"),

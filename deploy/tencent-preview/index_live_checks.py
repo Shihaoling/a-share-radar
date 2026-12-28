@@ -47,9 +47,14 @@ def verify_snapshot(response, code, now, raw, previous):
     hm = (now.hour, now.minute)
     lunch = (11,30) <= hm < (13,0)
     if (timestamp > now+timedelta(seconds=2)
-            or (lunch and not "112900" <= quote[30][8:] <= "113200")
+            or (lunch and not "112900" <= quote[30][8:] < "130000")
             or (not lunch and (now-timestamp).total_seconds() > 180)):
         raise ValueError("stale or future snapshot")
+    # During the break the quote header can keep ticking even though trading
+    # stopped. Only accept a completed morning curve ending at 11:30. Its
+    # header must never advance the bar clock or validate afternoon prices.
+    if lunch:
+        timestamp = min(timestamp, now.replace(hour=11,minute=30,second=0,microsecond=0))
     last_label = (timestamp + timedelta(minutes=1)).strftime("%H%M")
     high, low = price(quote[33]), price(quote[34])
     if low > high:
@@ -67,7 +72,8 @@ def verify_snapshot(response, code, now, raw, previous):
         last = stamp
         points[day+"T"+stamp[:2]+":"+stamp[2:]] = val
     last_key = next(reversed(points))
-    if abs(points[last_key]-price(quote[3])) > .006 or last < quote[30][8:12] and not (lunch and last == "1130"):
+    if (abs(points[last_key]-price(quote[3])) > .006
+            or (lunch and last != "1130") or (not lunch and last < quote[30][8:12])):
         raise ValueError("delayed curve or mismatched quote")
     cutoff = (min(now,timestamp) - timedelta(minutes=2)).isoformat()[:16]
     closed = {label: val for label,val in points.items() if label <= cutoff}

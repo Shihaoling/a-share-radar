@@ -121,6 +121,29 @@ class DisplayMinutes(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.packet,raw)
 
+    def test_lunch_header_keeps_ticking_but_the_bar_clock_stops(self):
+        self.bars.extend(f"11{m} 3500.00" for m in range(14,31))
+        lunch = self.t.replace(hour=12,minute=31)
+        for at in ("113500", "122959", "123100"):
+            with self.subTest(at=at):
+                self.header[30] = "20261228"+at
+                points,stamp = live.verify_snapshot(self.packet,self.code,lunch,self.raw,3450)
+                self.assertEqual(stamp, self.day+"T11:30:00+08:00")
+                self.assertEqual(max(points), self.day+"T11:28")
+                self.assertIn(self.day+"T10:43",points)
+        for at in ("112855","123116","130000"):
+            self.header[30] = "20261228"+at
+            with self.assertRaises(ValueError):
+                live.verify_snapshot(self.packet,self.code,lunch,self.raw,3450)
+        self.header[30] = "20261228123100"
+        for end in ("1129", "1131", "1300"):
+            self.bars[-1] = end+" 3500.00"
+            with self.assertRaises(ValueError):
+                live.verify_snapshot(self.packet,self.code,lunch,self.raw,3450)
+        self.bars[-1] = "1130 3500.01"
+        with self.assertRaises(ValueError):
+            live.verify_snapshot(self.packet,self.code,lunch,self.raw,3450)
+
     def test_market_break_and_denial_handling(self):
         self.bars.extend(f"11{m} 3500.00" for m in range(14,31))
         self.header[30]="20261228113000"

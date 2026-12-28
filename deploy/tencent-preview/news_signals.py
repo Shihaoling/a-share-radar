@@ -21,9 +21,23 @@ CORRECTION = re.compile(
 OUTLOOK = re.compile(r"或将|有望|前瞻|可能会|市场猜测|下周关注|机构预计|传闻|据传|展望|持仓披露")
 
 
+# A broker's trading note may cite several prior official releases. Those
+# mentions are context, not another rate decision or statistical release.
+MARKET_NOTE = re.compile(
+    r"^[【（(]?[A-Za-z0-9\u3400-\u9fff·]{2,14}期货(?:[：:丨|】）)]|.{0,8}(?:早报|晨报|周报|日报|收评|策略))|"
+    r"(?:期市|期货|大宗商品|黑色系|有色金属)(?:早报|晨报|周报|日报|夜盘点评|收盘点评)|"
+    r"(?:本周|今日|每日)(?:期货|商品|大宗)(?:策略|观点|研判)")
+
+
+def market_note(title):
+    return bool(MARKET_NOTE.search(title.strip()) and not CORRECTION.search(title))
+
+
 def urgent(item):
     """Fast lane for high-impact releases and corrections, never speculative outlooks."""
     title=item.get("title") or ""
+    if item.get("source_id") == "stock_api:major_news" and market_note(title):
+        return False
     if OUTLOOK.search(title) and not CORRECTION.search(title):
         return False
     text=title+" "+(item.get("full_text") or item.get("summary") or "")[:360]
