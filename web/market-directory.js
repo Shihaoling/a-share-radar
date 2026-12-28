@@ -94,7 +94,7 @@
     const codeKey=norm(code);
     const noFlag=kind==='CN'?label.replace(/^(XD|DR|XR)/,''):label;
     return {code,kind,label,group,codeKey,short,noFlag,name,alias,counter,currency:kind==='HK'?tag:'CNY',industry:stock?row[4]:'',
-      type:kind==='sector'&&tag?tag:types[kind]};
+      type:kind==='sector'&&tag?(window.GuanlanIndustries?.label(code,null,tag==='交易所指数板块'?'交易所指数':tag)||tag):types[kind]};
   }
   function prepare(value){
     const q=norm(value).replace(/^(CSI|CNI)\.?([A-Z0-9]\d{5})$/,'$2.$1').replace(/^([A-Z]{2})\.?(\d{1,6})$/, (all,p,n)=>
@@ -357,7 +357,28 @@
     pages.setAttribute('aria-label','股票页码');
     search.type='search';search.placeholder='名称、拼音首字母或代码';search.autocomplete='off';
     search.value=query;search.id='stock-search';search.maxLength=60;search.setAttribute('aria-label','搜索股票');
-    label.append(icon('search',17),search);controls.append(tabs,label);name.append(title,status);
+    let sw=null,loading=false,industry=typeof previous.industry==='string'?previous.industry:'';
+    const choice=el('select','stock-industry');
+    choice.setAttribute('aria-label','按申万一级行业筛选股票');
+    choice.hidden=true;
+    choice.onchange=()=>{industry=choice.value;page=0;paint();};
+    function syncIndustry(mk){
+      choice.hidden=mk!=='CN'||!sw;
+      if(mk!=='CN'||sw||loading||!window.GuanlanIndustries)return;
+      loading=true;
+      window.GuanlanIndustries.load().then(packet=>{
+        if(!host.isConnected)return;
+        sw=packet;
+        choice.append(new Option('全部行业 · 申万一级',''));
+        for(const {name,id,count} of [...sw.groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')))
+          choice.append(new Option(name+' · '+count,id));
+        choice.append(new Option('待归类','other'));
+        if(industry!=='other'&&!sw.groups.has(industry))industry='';
+        choice.value=industry;choice.hidden=market()!=='CN';
+        if(!reading&&market()==='CN')paint();
+      }).catch(()=>{industry='';if(!reading&&market()==='CN')paint();}).finally(()=>{loading=false;});
+    }
+    label.append(icon('search',17),search);controls.append(tabs,choice,label);name.append(title,status);
     bar.append(name,controls);
     table.append(head,body);frame.append(table);
     const owners=el('details','stock-owners'),ownerTarget=el('div','ow');
@@ -383,19 +404,20 @@
           validUntil=Date.now()+60000;
         }finally{ownerReading=false;}
       }
-      const id=scope+'|'+norm(query)+'|'+Boolean(norm(query)&&directory);
+      const id=scope+'|'+industry+'|'+!!sw+'|'+norm(query)+'|'+Boolean(norm(query)&&directory);
       if(renderOwners&&id!==ownerKey&&host.isConnected&&owners.open){
         ownerKey=id;
-        renderOwners(market(),norm(query)?new Set(filter().map(r=>r.code)):scope==='internet'?internet:null);
+        renderOwners(market(),norm(query)||market()==='CN'&&industry?new Set(filter().map(r=>r.code)):scope==='internet'?internet:null);
       }
     }
     owners.addEventListener('toggle',displayOwners);
     function save(){
-      history.replaceState({...history.state,equities:{scope,sort,direction,page,query,explicitSort}},'');
+      history.replaceState({...history.state,equities:{scope,sort,direction,page,query,explicitSort,industry}},'');
     }
     function filter(){
       const mk=market(),pool=directory?.[mk]||[];
       let rows=scope==='internet'?pool.filter(r=>internet.has(r.code)):pool;
+      if(mk==='CN'&&industry)rows=sw?rows.filter(r=>(sw.assets.get(r.code)?.id||'other')===industry):[];
       return norm(query)?results(rows,query,'股票',rows.length).rows:rows;
     }
     const columns=()=>[
@@ -444,6 +466,12 @@
         a=el('a'),small=el('small','',r.counter?'临时 '+r.counter:r.code);
       const other=r.kind==='HK'&&({CNY:'人民币',USD:'美元'})[r.currency];
       if(other)small.textContent+=' · '+other;
+      if(r.kind==='CN'&&sw){
+        const group=sw.assets.get(r.code);
+        const subtitle=el('span','stock-sw',group?.name||'待归类');
+        subtitle.title=[group?'申万一级 · '+group.name+' · 核对于 '+group.checked:'待归类',r.industry?'原细分 · '+r.industry:''].filter(Boolean).join(' / ');
+        small.append(subtitle);
+      }
       a.href=href(r);a.title=r.name+' · '+(r.counter?r.code+' · ':'')+small.textContent;
       const txt=el('strong','',r.name);
       a.append(txt,small);
@@ -478,12 +506,13 @@
     function paint(){
       if(!host.isConnected)return;
       const mk=market(),day=expected(mk),latest=quotes[mk];
+      syncIndustry(mk);
       if(owners.open)displayOwners();
-      const preview=(!directory||!latest||day&&day!==latest.day)
+      const preview=!(mk==='CN'&&industry)&&(!directory||!latest||day&&day!==latest.day)
         ?previewFor(previews[mk],mk,scope,day,{sort,direction,page,query}):null;
       const feed=preview?previews[mk]:latest,usable=!!feed&&(!day||day===feed.day);
       const unit=mk==='HK'?'港元，其他币种另标':'元',period=usable?feed.day:day;
-      title.textContent=scope==='internet'?'港股互联网科技':mk==='HK'?'港股行情':'A 股行情';
+      title.textContent=scope==='internet'?'港股互联网科技':mk==='HK'?'港股行情':industry&&sw?'A 股 · '+(sw.groups.get(industry)?.name||'待归类'):'A 股行情';
       for(const b of tabs.children){
         const active=b.dataset.scope===scope;
         b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
@@ -512,7 +541,7 @@
         headings();head.dataset.mode=mk+sort+direction;
         if(focus)head.querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
       }
-      if(!preview&&!directory){
+      if(!preview&&(!directory||mk==='CN'&&industry&&!sw)){
         body.replaceChildren();pager(0);summary.textContent='';breadth.hidden=true;
         visible=[];visibleDay=period;
         return; // Keep the user's page number until we know how many pages there are.

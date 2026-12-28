@@ -30,7 +30,7 @@ def check(browser, width):
             return route.fulfill(path=WEB / "valuations/index.html", content_type="text/html")
         if path == "/asset/":
             return route.fulfill(body="<title>详情</title>", content_type="text/html")
-        if path in ("/valuations/details.js", "/valuations/screen.js", "/navigation.js", "/favorites.js"):
+        if path in ("/valuations/details.js", "/industry.js", "/valuations/screen.js", "/navigation.js", "/favorites.js"):
             return route.fulfill(path=WEB / path[1:], content_type="application/javascript")
         if path.endswith((".css", ".js")):
             return route.fulfill(body="", content_type="text/css" if path.endswith("css") else "application/javascript")

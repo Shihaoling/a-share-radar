@@ -504,6 +504,12 @@ def main():
         index_members.collect(args.cache, target.isoformat(), primary_request)
     render(args.cache, args.output, args.quotes, args.database, target.isoformat(), now.isoformat(timespec="seconds"), only=args.only)
     if not args.from_cache and not args.only and args.cache == CACHE and args.output == OUTPUT:
+        # This reverse lookup is independent of prices and of the cash ledger.
+        try:
+            import equity_industries
+            equity_industries.refresh(STATE)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            print("industry lookup deferred", type(exc).__name__, flush=True)
         # The main valuation tables are already public. An unavailable disclosure
         # service must leave both them and the last good cash ledger intact.
         try:

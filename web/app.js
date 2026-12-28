@@ -220,13 +220,12 @@ window.addEventListener('guanlan:assistant-ready',()=>{
 },{once:true});
 const relayOnly=document.querySelector('meta[name="radar-live-quotes"]')?.content==='sxdata';
 state.overviewIndustryView={metric:'intraday',range:21};
-const directoryView={scope:'hot',query:'',page:0,selection:{},views:{}};
+const directoryView={source:'ths',scope:'hot',query:'',page:0,selection:{},views:{}};
 const directoryPageSize=12;
-const radarView={ths:false,kind:'all',page:0};
-const thsKinds={industry:'行业',concept:'概念',theme:'主题'};
+const radarView={ths:false,kind:'industry',page:0};
 const sectorCode=/^\d{6}\.(?:SH|SZ)$/;
 const thsCode=/^\d{6}R?\.TI$/;
-if(relayOnly)state.taxonomy='sse';
+
 function quoteSnapshotStamp(snapshot){return String(snapshot?.collector?.checked_at||snapshot?.generated_at||'');}
 function currentPageQuotes(){
  const full=state.pageQuotes;
@@ -458,9 +457,18 @@ function mergeCloudNews(d,news){
   d.news_digest=effective;
  }
 }
-function taxonomyLabel(d){if(relayOnly&&!state.demo&&['sectors','overview'].includes(state.page)&&state.taxonomy==='sse')return d.sectors.length?`交易所行业与主题 · ${d.sectors.length} 个指数`:'行业行情等待更新';if(!relayOnly&&['sectors','overview'].includes(state.page)&&state.taxonomy==='eastmoney')return'东方财富行业 · 网页采样';return d.sectors.length&&d.sectors.every(isCanonicalSector)?`申万 2021 · ${d.sectors.length} 个一级行业`:'行业分类等待更新';}
+function taxonomyLabel(d){
+ if(relayOnly&&!state.demo&&state.taxonomy==='sse')return usingThsRadar()?'同花顺':'交易所指数';
+ if(!relayOnly&&state.taxonomy==='eastmoney')return '东方财富行业 · 网页采样';
+ return d.sectors.length&&d.sectors.every(isCanonicalSector)?'申万一级 · '+d.sectors.length+' 个行业':'行业分类等待更新';
+}
 function usingThsRadar(){return relayOnly&&!state.demo&&state.page==='sectors'&&radarView.ths;}
-function industryOptions(){return relayOnly&&!state.demo?[['sse',state.page==='overview'?'板块行情目录':'交易所行业与主题'],['sw','申万行业 · 权重股估算'],...(state.page==='sectors'?[['ths','同花顺板块']]:[])]:[['sw','申万行业'],['eastmoney','东方财富 · 网页采样']];}
+function industryOptions(){
+ return relayOnly&&!state.demo?[['sw','申万一级'],['hot','热门'],['tech','热门科技'],['ths','同花顺'],['sse','交易所指数']]:[['sw','申万行业'],['eastmoney','东方财富 · 网页采样']];
+}
+const boardKind=sector=>window.GuanlanIndustries.kind(sector.id,sector.kind);
+const thsFilters=[['industry','行业'],['fine','细分行业'],['concept','概念'],['theme','主题'],['other','其他行业'],['all','全部']];
+const exchangeFilters=[['exchange','行业指数'],['basket','主题指数'],['all','全部']];
 function providerName(value){return({hsi_report:'恒生指数公司',stock_api:relayOnly?'行情接口':'Tushare',tushare:'Tushare',tencent:'腾讯行情',sina:'新浪行情',eastmoney:'东方财富',baostock:'BaoStock',eastmoney_page:'东方财富网页'})[value]||value||'来源待确认';}
 const chinaDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'});
 function chinaDay(value){if(!value)return null;const text=String(value);if(/^\d{8}$/.test(text))return`${text.slice(0,4)}-${text.slice(4,6)}-${text.slice(6,8)}`;if(/^\d{4}-\d{2}-\d{2}$/.test(text))return text;const d=new Date(value);return Number.isFinite(d.getTime())?chinaDate.format(d):null;}
@@ -1201,7 +1209,7 @@ function ensureSectionViews(warm=false){
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=a51a20b982261567',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=9660c8f8be872623',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;
@@ -1215,7 +1223,7 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=52e8bbc5da2f60bf'),fundAsset('/market-directory.css?v=c7d7ba8f97543419',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=9bc65fa1db63cecb'),fundAsset('/market-directory.css?v=0c72be77015f2477',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
@@ -1250,7 +1258,7 @@ function mountDirectory(){
 // the directory sort even while the reader is on the other end of the page.
 let indexPanel;
 function indexAssets(){
- return Promise.all([fundAsset('/index-room.js?v=0a8d134a16220607'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=52e8bbc5da2f60bf')]);
+ return Promise.all([fundAsset('/index-room.js?v=0a8d134a16220607'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=9bc65fa1db63cecb')]);
 }
 function indicesPage(d){
  if(!indexPanel)indexPanel=h('div',{class:'index-room'});
@@ -1559,8 +1567,53 @@ function quoteActivity(item){
  return h('div',{class:'quote-activity'},finite(q.amount)?h('span',{},'累计成交额 ',amount(q.amount)):null,
   finite(q.volume)?h('span',{},'累计成交量 ',num(q.volume,0),q.volume_unit==='share'?' 股':'（源单位待核实）'):null);
 }
-function sectorComparison(sectors){
- const rows=sectors.map(sector=>({sector,q:sectorQuote(sector)}));
+function exchangeRows(d){
+ const catalog=state.sectorCatalog,feed=state.sectorQuotes;
+ const list=catalog?.items||[];
+ const entries=new Map(list.map(item=>[item.code,item]));
+ const quotes=new Map();
+ function remember(quote){
+  if(!quote||!sectorCode.test(quote.id)||!finite(quote.price)||Number(quote.price)<=0||quote.timestamp_quality!=='source_reported')return;
+  const time=quoteTime(quote.quote_timestamp);
+  if(time===null||time>Date.now()+60000||quote.quote_date!==chinaDay(quote.quote_timestamp))return;
+  const prior=quotes.get(quote.id);
+  if(!prior||time>=quoteTime(prior.quote_timestamp))quotes.set(quote.id,quote);
+ }
+ const closes=new Map();
+ for(const row of feed?.sectors||[]){
+  remember(row);
+  if(row.daily_quote?.timestamp_quality==='daily_close'&&row.daily_quote.quote_date===row.quote_date)
+   closes.set(row.id,row.daily_quote);
+ }
+ for(const row of d.sectors)remember(row);
+ const byId=new Map(d.sectors.map(item=>[item.id,item]));
+ // Quotes can arrive before the independently published catalogue. Their verified IDs
+ // remain usable while names, aliases and classifications load.
+ for(const row of feed?.sectors||[])if(!byId.has(row.id))byId.set(row.id,{id:row.id,name:row.name||row.id});
+ for(const item of list)if(!byId.has(item.code))byId.set(item.code,{id:item.code});
+ const sectors=[...byId.values()].map(base=>{
+  const meta=entries.get(base.id),quote=quotes.get(base.id);
+  const label=meta?.name||base.name||quote?.name||base.id;
+  const name=meta?.fullname&&!/[\u3400-\u9fff]/u.test(label)?meta.fullname.replace(/指数$/u,''):label;
+  return {...base,id:base.id,name,fullname:meta?.fullname,intro:meta?.intro,kind:meta?.kind,taxonomy:'SSE',directoryEntry:true,live_quote:quote||base.live_quote,daily_quote:closes.get(base.id)||base.daily_quote,
+   searchText:[base.id,meta?.name,meta?.fullname,meta?.quote_name,base.name,quote?.name,...(meta?.keywords||[])].map(searchKey).join('|')};
+ });
+ return sectors;
+}
+function thsRadarQuote(sector,today){
+ const {reference,ranking}=sector;
+ const sampled=boardSample(sector.id,today);
+ const hotPrice=finite(ranking?.price)&&Number(ranking.price)>0?ranking.price:null;
+ const hotDay=ranking&&(hotPrice!==null||finite(ranking.change_pct))?state.sectorHot.trade_date:null;
+ if(reference&&reference.quote_date>=(sampled?today:hotDay||''))
+  return {day:reference.quote_date,price:reference.price,value:reference.change_pct,label:reference.quote_date+' 收盘'};
+ if(sampled)return {day:today,price:null,value:sampled.change_pct,label:'成分股等权 · '+chinaClock.format(quoteTime(sampled.quote_at))};
+ if(hotDay)return {day:hotDay,price:hotPrice,value:ranking.change_pct,label:'热榜 · '+snapshotTime(state.sectorHot)};
+ return {day:null,price:null,value:null,label:'待更新'};
+}
+
+function sectorComparison(sectors,read=sectorQuote){
+ const rows=sectors.map(sector=>({sector,q:read(sector)}));
  rows.sort((a,b)=>String(b.q.day||'').localeCompare(String(a.q.day||''))||
   Number(finite(b.q.value))-Number(finite(a.q.value))||Number(b.q.value||0)-Number(a.q.value||0));
  const day=rows.find(({q})=>q.day&&(finite(q.price)||finite(q.value)))?.q.day;
@@ -1635,37 +1688,6 @@ function thsSectorPanel(item){
   h('div',{class:'directory-snapshot'},entries.length?h('dl',{},entries.map(([label,value])=>[h('dt',{},label),h('dd',{},value)])):
    h('p',{},'该板块的最新行情尚未发布。')),h('div',{class:'panel-tools'},longChart(item,'sector'),sectorDetailsLink(item)));
 }
-function heatmap(d,limit=12,comparison=sectorComparison(d.sectors),selectedId=state.overviewSelected){
- const today=chinaDay(new Date());
- return h('div',{class:'heatmap'},comparison.rows.slice(0,limit).map(({sector:sec,q})=>{
-  const ths=sec.taxonomy==='THS',rank=sec.ranking,reference=sec.reference;
-  const comparable=Boolean(comparison.day&&q.day===comparison.day&&finite(q.value));
-  const closed=ths&&reference?.quote_date===today&&finite(reference.change_pct);
-  const hot=!closed&&rank;
-  const sampled=ths&&!closed?boardSample(sec.id,today):null;
-  const value=sampled?sampled.change_pct:ths?(hot?rank.change_pct:reference?.change_pct):comparable?q.value:null;
-  const price=ths?(hot?rank.price:reference?.price):q.price;
-  const stamp=q.estimate?sec.intraday_estimate?.quote_timestamp:q.quote?.as_of;
-  const time=quoteTime(stamp,q.quote?.daily&&!q.estimate);
-  const when=sampled?'成分等权 '+chinaClock.format(quoteTime(sampled.quote_at)):ths?(hot?'热榜 '+snapshotTime(state.sectorHot):reference?reference.quote_date+' 收盘':'待更新'):
-   !q.day?'待更新':q.quote?.daily&&!q.estimate?q.day.slice(5)+' 收盘':q.day!==today?`${q.day} 参考`:time===null?'时点待确认':q.day.slice(5)+' '+chinaClock.format(time);
-  const basis=sampled?'':q.estimate?estimateLabel(sec.intraday_estimate):q.proxy?'ETF代理':'';
-  const selected=selectedId===sec.id;
-  const category=ths?'同花顺'+({industry:'行业',concept:'概念',theme:'主题'}[sec.kind]||''):
-   sec.directoryEntry?'交易所'+({industry:'行业',theme:'主题'}[sec.kind]||'指数'):'申万一级行业';
-  const enriched=relayOnly&&!state.demo&&(sec.directoryEntry||isCanonicalSector(sec));
-  const tile=h('button',{class:`heat-tile ${finite(value)?value>0?'positive':value<0?'negative':'':''} ${Math.abs(value)>1.8?'strong':''} ${selected?'selected-sector':''}`,
-   id:`overview-industry-${sec.id}`,type:'button','aria-pressed':String(selected),'aria-controls':'overview-sector-trend',
-   onClick:()=>chooseOverviewIndustry(sec.id),title:[sec.fullname||sec.name,category,basis,when].filter(Boolean).join(' · ')},
-   h('span',{class:'name'},rank?h('small',{class:'directory-rank'},'#'+rank.rank):null,sec.name),
-   enriched?h('span',{class:'directory-code'},category+' · '+sec.id):null,h('strong',{class:'change'},pct(value)),
-   h('span',{class:'industry-quote'},sampled?`覆盖 ${sampled.quoted_count}/${sampled.total_count} 只`:finite(price)&&price>0?`${num(price)} 点`:'点位待更新'),
-   h('span',{class:'industry-stamp'},[basis,when].filter(Boolean).join(' · ')),
-   rank&&finite(rank.hot)?h('span',{class:'industry-stamp'},'热度 '+num(rank.hot,0)):null);
-  return enriched?h('article',{class:'sector-listing'},tile,h('div',{class:'directory-foot'},
-   h('p',{},sec.intro||'板块简介待更新。'),sectorDetailsLink(sec,'card'))):tile;
- }));
-}
 function trendPanel(d,item=selectedMarket(d),view=state){
  const mainQuote=displayQuote(item),today=relayOnly&&!state.demo;
  const shown=isCanonicalSector(item)?sectorQuote(item):null;
@@ -1714,7 +1736,8 @@ function trendPanel(d,item=selectedMarket(d),view=state){
    metric==='cap'&&today&&!hist?.length?h('p',{class:'chart-data-note'},'该指数暂无可核验的总市值历史。'):null,
    !today&&!intraday&&metric!=='cap'?quoteCaption(mainQuote):null,intraday&&!today?tickNote(ticks):null,
    !today||!intraday||ticks.length?h('div',{class:'chart-footer'},h('span',{class:'legend'},h('i',{}),item.name||'上证指数'),h('span',{},intraday?'悬停查看分时数据状态':'悬停查看当日数据状态')):null),
-  item.taxonomy==='SSE'?(relayOnly&&!state.demo?h('div',{class:'panel-tools'},longChart(item,'sector'),sectorDetailsLink(item)):null):h('div',{class:'panel-tools'},isCanonicalSector(item)&&relayOnly&&!state.demo?sectorDetailsLink(item):assetResearchLink('index',item,'指数研究 ↗'),marketIndex&&intraday&&ticks.length&&!state.demo?askIndexMinute(item,plotDay):null,segmented([['intraday',historical?'分时走势':'今日走势'],['index','日线'],['cap','市值']],view.metric,v=>{view.metric=v;render();}),longChart(item,marketIndex?'index':'sector',metric==='cap'?'market_cap':'close'),!intraday?segmented([[21,'1M'],[63,'3M'],[252,'1Y']],view.range,v=>{view.range=v;render();}):null),today?'chart-panel current-trend':'chart-panel');
+  item.taxonomy==='SSE'?(relayOnly&&!state.demo?h('div',{class:'panel-tools'},longChart(item,'sector'),sectorDetailsLink(item)):null):h('div',{class:'panel-tools'},isCanonicalSector(item)&&relayOnly&&!state.demo?sectorDetailsLink(item):assetResearchLink('index',item,'指数研究 ↗'),marketIndex&&intraday&&ticks.length&&!state.demo?askIndexMinute(item,plotDay):null,segmented([['intraday',historical?'分时走势':'今日走势'],['index','日线'],['cap','市值']],view.metric,v=>{view.metric=v;
+   if(view===state.overviewIndustryView){renderOverviewIndustries();loadVisibleDirectoryFeeds();}else render();}),longChart(item,marketIndex?'index':'sector',metric==='cap'?'market_cap':'close'),!intraday?segmented([[21,'1M'],[63,'3M'],[252,'1Y']],view.range,v=>{view.range=v;view===state.overviewIndustryView?renderOverviewIndustries():render();}):null),today?'chart-panel current-trend':'chart-panel');
 }
 function askIndexMinute(item,day){
  return h('button',{type:'button',class:'index-ask',title:'向研究助手询问分时行情',
@@ -1795,24 +1818,6 @@ function globalIndexTrend(item,items){
   'chart-panel current-trend');
 }
 function globalIndexMode(item){return indexView.modes[item.id]||'intraday';}
-function marketBreadth(d,comparison=sectorComparison(d.sectors)){
- const {ranked,label}=comparison,up=ranked.filter(({q})=>q.value>0).length,down=ranked.filter(({q})=>q.value<0).length;
- if(!ranked.length)return h('div',{class:'breadth'},h('span',{},taxonomyLabel(d),' · ',label),h('span',{},'暂无可统计涨跌幅'));
- return h('div',{class:'breadth'},h('span',{},taxonomyLabel(d),' · ',label),h('strong',{class:'up'},`${up} 涨`),
-  h('strong',{class:'down'},`${down} 跌`),h('span',{},`${ranked.length-up-down} 平`));
-}
-function leadersPanel(d,comparison=sectorComparison(d.sectors),selectedId=state.overviewSelected,browse=()=>go('sectors')){
- const row=({sector:x,q},i)=>h('button',{class:'leader-row overview-leader',type:'button',
-  id:`overview-leader-${x.id}`,'aria-controls':'overview-sector-trend','aria-pressed':String(x.id===selectedId),
-  onClick:()=>chooseOverviewIndustry(x.id)},h('span',{class:'leader-rank'},i+1),h('strong',{},x.name),
-  h('span',{class:`change ${sign(q.value)}`},pct(q.value),q.estimate?h('small',{class:'panel-subtitle',title:estimateLabel(x.intraday_estimate)},'（估算）'):null));
- const rising=comparison.ranked.filter(({q})=>q.value>0).slice(0,3);
- const falling=comparison.ranked.filter(({q})=>q.value<0).reverse().slice(0,3);
- return panel('行业焦点',comparison.label,h('div',{class:'leaders-grid'},
-  h('div',{},h('h4',{class:'up'},'涨幅居前'),rising.length?rising.map(row):comparison.ranked.length?'已覆盖行业中暂无上涨':'等待同日涨跌幅'),
-  h('div',{},h('h4',{class:'down'},'跌幅居前'),falling.length?falling.map(row):comparison.ranked.length?'已覆盖行业中暂无下跌':'等待同日涨跌幅')),
-  button('查看全部行业 ↗',browse,'text-button'));
-}
 function visibleDirectory(){return relayOnly&&!state.demo&&state.page==='overview'&&state.taxonomy==='sse';}
 function searchKey(value){return String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/gu,'');}
 const thsTechFocus=[
@@ -1854,7 +1859,8 @@ let panelLoading=false,panelFailed=false;
 function loadPanels(){
  if(panelLoading||window.GuanlanPanels||!window.navigator)return;
  panelLoading=true;panelFailed=false;
- fundAsset('/overview-panels.js?v=8a02d9a864b0c290').catch(()=>{panelFailed=true;}).finally(()=>{
+ fundAsset('/industry.css?v=6f2090c18ae4384f',true).catch(()=>{});
+ fundAsset('/overview-panels.js?v=6ea67bfa4663ff01').catch(()=>{panelFailed=true;}).finally(()=>{
   panelLoading=false;
   if(state.page==='overview')renderPublicationChange('panels');
  });
@@ -2386,7 +2392,7 @@ function openingTrend(){
  const small=state.overviewMarketTrends;
  const packet=state.demo?null:state.trends||(small?.subset==='sw'&&overviewTrendsFeed.valid(small)?small:null);
  const partial=packet?.subset==='sw';
- const groups=[['sw','申万一级'],['exchange','交易所板块'],['ths','同花顺']].filter(([id])=>
+ const groups=[['sw','申万一级'],['exchange','交易所指数'],['ths','同花顺']].filter(([id])=>
   partial?packet.groups.includes(id):packet?.boards.some(row=>row.group===id));
  const waiting=partial&&groups.some(([id])=>id===trendView.group)&&trendView.group!=='sw';
  return {packet,groups,waiting};
@@ -2942,12 +2948,12 @@ const feeds=[
   valid:p=>dateKey(p.trade_date)&&p.trade_date<=chinaDay(new Date())&&records(p.items)&&p.items.length>0&&
    p.items.every(x=>thsCode.test(x.code)&&typeof x.name==='string'&&Number.isInteger(x.rank)&&x.rank>0)&&
    new Set(p.items.map(x=>x.code)).size===p.items.length&&new Set(p.items.map(x=>x.rank)).size===p.items.length},
- {file:'sector-catalog',key:'sectorCatalog',label:'交易所板块目录',interval:30000,maxAge:3600000,pages:['overview'],directory:true,
+ {file:'sector-catalog',key:'sectorCatalog',label:'交易所指数目录',interval:30000,maxAge:3600000,pages:['overview','sectors'],directory:true,
   valid:p=>/^\d{4}-\d{2}-\d{2}$/.test(p.as_of)&&records(p.items)&&p.items.length>0&&
    p.items.every(x=>sectorCode.test(x.code)&&typeof x.name==='string'&&typeof x.fullname==='string'&&
     ['industry','theme'].includes(x.kind)&&(x.keywords==null||Array.isArray(x.keywords)&&x.keywords.every(k=>typeof k==='string')))&&
    new Set(p.items.map(x=>x.code)).size===p.items.length},
- {file:'sector-quotes',key:'sectorQuotes',label:'板块行情',interval:10000,pages:['overview'],directory:true,source:'sxdata_relay',
+ {file:'sector-quotes',key:'sectorQuotes',label:'板块行情',interval:10000,pages:['overview','sectors'],directory:true,source:'sxdata_relay',
   valid:p=>/^\d{4}-\d{2}-\d{2}$/.test(p.trade_date)&&quoteTime(p.generated_at)!==null&&records(p.sectors)&&p.sectors.every(x=>sectorCode.test(x.id))},
  {file:'live-quotes',key:'liveQuotes',label:'行情',interval:10000,pages:[...marketPages,'news'],source:'sxdata_relay',
   valid:p=>records(p.market)&&records(p.sectors)&&Boolean(quoteSnapshotStamp(p))},
@@ -2994,7 +3000,8 @@ function visiblePublication(spec){
  if(spec.key==='indexDaily')return state.page==='overview'&&!state.cloudDaily&&overviewCoreFeed(spec);
  if(state.page==='stocks')return false;
  if(spec===dashboardFeed)return !relayOnly||state.page==='settings'||state.demo;
- if(spec.key==='sectorHistory')return relayOnly&&!state.demo&&['overview','sectors'].includes(state.page)&&state.taxonomy==='sw'&&!usingThsRadar();
+ if(spec.key==='sectorHistory')return relayOnly&&!state.demo&&state.taxonomy==='sw'&&!usingThsRadar()&&
+  (state.page==='sectors'||state.page==='overview'&&state.overviewIndustryView.metric!=='intraday');
  if(spec===trendFeed&&state.page==='overview')return !relayOnly&&!state.demo;
  if(spec===overviewTrendsFeed&&state.page==='trend')return !state.trends;
  if(spec.pages&&!spec.pages.includes(state.page))return false;
@@ -3017,6 +3024,7 @@ function visiblePublication(spec){
  }
  if(state.page==='sectors'&&spec.key==='cloudNews')return !relayOnly||state.demo;
  return !spec.directory||visibleDirectory()||
+  (spec.directory===true&&relayOnly&&!state.demo&&state.page==='sectors'&&!usingThsRadar()&&state.taxonomy==='sse')||
   (spec.directory==='taxonomy'&&relayOnly&&!state.demo&&state.page==='overview')||
   (['ths','taxonomy'].includes(spec.directory)&&usingThsRadar());
 }
@@ -3559,7 +3567,7 @@ function pageFromHash(){
 window.addEventListener('guanlan:save-view',e=>{
  if(!e.detail)return;
  if(state.page==='overview')e.detail.index={region:indexView.region,selected:{...indexView.selected},modes:{...indexView.modes},range:indexView.range,fundamentals:indexView.fundamentals};
- if(state.page==='sectors')e.detail.board={taxonomy:state.taxonomy,selected:state.selected,search:state.search,group:state.group,sort:state.sort};
+ if(state.page==='sectors')e.detail.board={radar:{...radarView},taxonomy:state.taxonomy,selected:state.selected,search:state.search,group:state.group,sort:state.sort};
  if(state.page==='trend'){
   e.detail.trend={...trendView,query:trendView.query.slice(0,80),
    readers:Array.from(document.querySelectorAll('.trend-room details[data-reader-key][open]'),el=>el.dataset.readerKey)};
@@ -3585,7 +3593,7 @@ function restoreWorkbench(next){
  const saved=window.GuanlanNavigation?.reading?.();
  if(!saved||saved.route!==location.pathname+location.search+location.hash)return;
  if(next==='overview'&&saved.index)Object.assign(indexView,saved.index);
- if(next==='sectors'&&saved.board)Object.assign(state,saved.board);
+ if(next==='sectors'&&saved.board){const {radar,...prior}=saved.board;Object.assign(state,prior);if(radar)Object.assign(radarView,radar);}
  if(next==='trend'&&record(saved.trend)){
   Object.assign(trendView,restoredTrend(saved.trend));
   const readers=saved.trend.readers;

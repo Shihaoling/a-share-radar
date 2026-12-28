@@ -196,6 +196,19 @@ const RadarResearch = (() => {
       if(typeof window!=='undefined')window.GuanlanValuations?.mount(document.getElementById('val-profile'),type,code,code);
       document.getElementById('asset-meta').textContent=labels[type]+' · '+code;
       document.getElementById('asset-title').textContent=code;
+      if (type==='stock' && !code.endsWith('.HK') && typeof window!=='undefined' && document.createElement) {
+        const meta=document.getElementById('asset-meta');
+        import('/industry.js?v=be2d18656e51fff2').then(()=>window.GuanlanIndustries.load()).then(data=>{
+          if (!meta?.isConnected || !meta.textContent.includes(code))return;
+          const group=data.assets.get(code);
+          if(!group){meta.append(' · 行业待归类');return;}
+          const link=document.createElement('a');
+          link.textContent='申万一级 · '+group.name;
+          link.href='/sector/?code='+encodeURIComponent(group.id);
+          link.title='行业成分核对于 '+group.checked;
+          meta.append(' · ',link);
+        }).catch(()=>{});
+      }
       const fundLink=document.getElementById('asset-funds');
       if (fundLink) {
         fundLink.hidden = type !== 'index';

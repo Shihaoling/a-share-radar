@@ -511,8 +511,8 @@ html:has(.read-pair[open]) {overflow:hidden}
 }
 @media(max-width:810px){
  #app .toolbar:has(#sector-search) .search {max-width:none}
- #app .toolbar:has(#sector-search) .segmented:first-child {flex:1 0 100%;width:100%;display:grid;grid-template-columns:1.28fr 1.58fr 1fr}
- #app .toolbar:has(#sector-search) .segmented:first-child button {padding-inline:3px;white-space:normal;text-wrap:balance;font-size:12px}
+ #app .toolbar:has(#sector-search) .segmented:first-child {flex:1 0 100%;width:100%;display:flex;flex-wrap:nowrap;min-width:0}
+ #app .toolbar:has(#sector-search) .segmented:first-child button {padding-inline:3px;white-space:nowrap;min-width:0;flex:1 1 auto;font-size:12px}
 }
 @media(max-width:700px){
  #app .toolbar:has(#sector-search) {gap:8px}
@@ -781,4 +781,22 @@ html:has(.read-pair[open]) {overflow:hidden}
  #app .trend-room .brief-body p {font-size:14px}
  #app .trend-room .brief-sources>summary {min-height:34px}
  #app .trend-room .brief-case-title .trend-evidence {flex-basis:100%;margin:0 0 5px}
+}
+
+#app .board-tools .segmented,#app .board-types .segmented {max-width:100%;flex-wrap:wrap}
+#app .board-types {padding-bottom:10px}
+#app .board-types button {min-width:0;flex:1 0 auto;padding-inline:10px}
+@media(max-width:720px){
+ #app .board-tools .segmented:first-child {width:100%;gap:1px}
+ #app .board-tools .segmented:first-child button,#app .board-types button {flex:auto;font-size:12px;padding:8px 4px}
+ #app .board-types .segmented {width:100%}
+}
+
+@media(max-width:720px){
+
+ #app .board-tools .segmented:first-child {display:flex;flex-wrap:nowrap;width:100%;min-width:0;gap:1px}
+ #app .board-tools .segmented:first-child button {flex:1 1 auto;min-width:0;min-height:35px;padding:8px 3px;white-space:nowrap;font-size:12px}
+}
+@media(max-width:350px){
+ #app .board-tools .segmented:first-child button {font-size:11px;padding-inline:2px}
 }

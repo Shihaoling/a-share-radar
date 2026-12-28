@@ -81,3 +81,6 @@ main.vd-root{width:min(1150px,95vw);margin:32px auto 65px;display:grid;gap:17px}
 .val-chart-stats button[aria-pressed=true]::after,.val-chart-stats button:focus-visible::after{box-shadow:inset 0 0 0 1.5px var(--v-accent)}
 .val-chart-stats button:hover::after{background:color-mix(in srgb,var(--v-accent) 7%,transparent)}
 @media(max-width:480px){.val-detail .val-basics>div{padding:8px}.val-detail .val-basics{gap:7px}.val-chart-stats div{padding:7px 5px}.val-chart-stats dd{font-size:.8rem}.val-chart-stats small{font-size:.69rem}}
+
+.vd-root .vd-sectors button[aria-pressed=true]{color:var(--v-ink);border-color:var(--v-accent);box-shadow:inset 0 0 0 1px var(--v-accent);background:color-mix(in srgb,var(--v-accent) 7%,var(--v-panel))}
+.vd-root .vd-sectors small{line-height:1.45}

@@ -133,3 +133,17 @@
  #app .stock-breadth {padding-inline:6px;gap:6px}
  #app .stock-table :is(th,td) {padding-inline:4px}
 }
+
+.stock-options .stock-industry:not([hidden]){
+  min-width:0;max-width:100%;height:38px;color:var(--ink);font:inherit;font-size:13px;
+  border:1px solid var(--line);padding:0 12px;border-radius:11px;background:var(--dir-fill,var(--card));
+}
+.stock-name .stock-sw {display:inline-block;margin-left:.55em;color:var(--workspace-accent);font-size:11px}
+@media(max-width:760px){
+ .stock-options:has(.stock-industry:not([hidden])) {display:grid;grid-template-columns:minmax(118px,.9fr) minmax(0,1.25fr)}
+ .stock-options .stock-tabs {grid-column:1/-1}
+ .stock-options .stock-industry:not([hidden]) {padding-inline:7px;width:100%;font-size:12px}
+ .stock-options .stock-query {min-width:0}
+ .stock-options .stock-query input {min-width:0}
+ .stock-name .stock-sw {display:block;margin:2px 0 0}
+}

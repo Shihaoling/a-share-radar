@@ -616,6 +616,7 @@ function runFrontendChecks(source) {
     }));
     const sw = {id:'801780.SI',name:'申万银行',taxonomy:'SW2021',level:'L1',provider:'stock_api'};
     cloud.state.data = {...cloud.baseData(),market,sectors:[sw]};
+    cloud.state.sectorCatalog = {items:sectors.map(({id,name})=>({code:id,name,kind:'industry'}))};
     const feed = {schema_version:1,source:'sxdata_relay',trade_date:day,market,sectors};
     const nodes = (node,match) => (match(node)?[node]:[]).concat(
       node.children.flatMap(child=>nodes(child,match)));
@@ -813,7 +814,10 @@ function runFrontendChecks(source) {
      {id:codes[4],group:'ths',rank_basis:'ranking_pending',leaders:[]}]};
     f.cloud.render();
     const click=label=>f.nodes(f.page,n=>n.tag==='button'&&text(n)===label)[0].events.click();
-    click('同花顺板块');
+    click('同花顺');
+    ok(text(f.byId('sector-quote-scroll')).includes('同花顺测试行业'));
+    ok(!text(f.byId('sector-quote-scroll')).includes('测试概念'));
+    f.nodes(f.page,n=>n.tag==='button'&&text(n)==='全部').at(-1).events.click();
     const quoted=f.nodes(f.page,n=>n.tag==='tr'&&text(n).includes('测试概念3'))[0];
     ok(text(f.page).includes('23 个板块'));ok(text(quoted).includes('+2.50%'));ok(!text(quoted).includes('+9.00%'));
     ok(f.nodes(f.page,n=>n.tag==='a'&&n.attrs.href==='./sector/?code='+codes[3]).length===1);
@@ -864,7 +868,7 @@ function runFrontendChecks(source) {
 
     state.page='sectors';f.cloud.render();
     const click=label=>f.nodes(f.page,n=>n.tag==='button'&&text(n)===label)[0].events.click();
-    click('同花顺板块');click('热门科技');
+    click('同花顺');click('热门科技');
     const rows=f.nodes(f.byId('sector-quote-scroll'),n=>n.tag==='tr'&&typeof n.events.click==='function');
     eq(rows.length,expected.length);
     expected.forEach((item,i)=>ok(text(rows[i]).includes(item.code)));
@@ -879,6 +883,9 @@ function runFrontendChecks(source) {
     eq(boards.map(n=>n.attrs.id).join(','),'overview-indices,overview-industries');
     eq(f.buttons('overview-indices',n=>n.attrs['aria-controls']==='overview-trend').length,6);
     ok(f.chartTitle('overview-trend').includes(f.market[0].name));
+    ok(text(f.byId('overview-industries')).includes(f.sw.name));
+    eq(f.cloud.state.taxonomy,'sw');eq(f.byId('overview-taxonomy-sw').attrs['aria-pressed'],'true');
+    f.byId('directory-filter-hot').events.click();
     ok(!text(f.byId('overview-industries')).includes(f.sw.name));
     f.cloud.state.liveQuotes=f.feed;
     f.cloud.render();
@@ -887,7 +894,7 @@ function runFrontendChecks(source) {
       && n.attrs['aria-controls']==='overview-sector-trend' && n.attrs['aria-pressed']!==undefined);
     eq(tileButtons().length,10);
     ok(text(f.byId('overview-industries')).includes('交易所成交活跃榜'));
-    f.select('overview-industries',n=>text(n)==='全部 16');
+    f.byId('overview-taxonomy-sse').events.click();
     const first=tileButtons();eq(first.length,12);
     f.select('overview-industries',n=>text(n)==='下一页');
     const tiles=[...first,...tileButtons()];eq(tiles.length,16);
@@ -930,6 +937,7 @@ function runFrontendChecks(source) {
     f.select('overview-indices',f.named(f.market[1].name));
     f.select('overview-trend',n=>text(n)==='日线');
     f.select('overview-trend',n=>text(n)==='3M');
+    f.byId('overview-taxonomy-sse').events.click();
     f.select('overview-industries',n=>n.attrs['aria-pressed']!==undefined&&f.named(f.sectors[2].name)(n));
     eq(f.cloud.state.page,'overview');
     ok(f.chartTitle('overview-trend').includes(f.market[1].name));
@@ -942,8 +950,7 @@ function runFrontendChecks(source) {
     f.select('overview-indices',f.named(f.market[2].name));
     ok(f.chartTitle('overview-trend').includes(f.market[2].name));
     ok(f.chartTitle('overview-sector-trend').includes(f.sectors[14].name));
-    f.select('overview-industries',n=>text(n)==='全部 16');
-    f.select('overview-industries',n=>text(n)==='下一页');
+    ok(text(f.byId('overview-industries')).includes('2 / 2'),'rank jump must also reveal its tile');
     const selectedTiles=f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('heat-tile')
       && n.attrs['aria-pressed']==='true');
     eq(selectedTiles.length,1);ok(f.named(f.sectors[14].name)(selectedTiles[0]));
@@ -957,6 +964,7 @@ function runFrontendChecks(source) {
     f.cloud.state.data=f.cloud.baseData();
     f.cloud.state.liveQuotes={...f.feed,market:[]};
     f.cloud.render();
+    f.byId('overview-taxonomy-sse').events.click();
     f.select('overview-industries',n=>n.attrs['aria-pressed']!==undefined&&f.named(f.sectors[3].name)(n));
     ok(f.chartTitle('overview-sector-trend').includes(f.sectors[3].name));
     ok(!text(f.byId('overview-indices')).includes(f.sectors[3].name));
@@ -1116,7 +1124,7 @@ function runFrontendChecks(source) {
     f.select('overview-indices',f.named(f.market[1].name));
     f.select('overview-trend',n=>text(n)==='日线');
     f.select('overview-trend',n=>text(n)==='3M');
-    f.select('overview-industries',n=>text(n).includes('申万行业')&&text(n).includes('估算'));
+    f.byId('overview-taxonomy-sw').events.click();
     ok(f.chartTitle('overview-sector-trend').includes(f.sw.name));
     ok(!text(f.byId('overview-industries')).includes(f.sectors[0].name));
     f.select('overview-sector-trend',n=>text(n)==='市值');
@@ -1124,7 +1132,7 @@ function runFrontendChecks(source) {
     eq(f.buttons('overview-trend',n=>n.className==='active'&&text(n)==='3M').length,1);
     eq(f.buttons('overview-trend',n=>n.className==='active'&&text(n)==='日线').length,1);
     ok(f.chartTitle('overview-trend').includes(f.market[1].name));
-    f.select('overview-industries',n=>text(n)==='板块行情目录');
+    f.byId('overview-taxonomy-sse').events.click();
     ok(f.chartTitle('overview-sector-trend').includes(f.sectors[0].name));
     ok(!text(f.byId('overview-industries')).includes(f.sw.name));
   });
@@ -1148,9 +1156,10 @@ function runFrontendChecks(source) {
     const board=()=>f.byId('overview-industries');
     const tiles=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('heat-tile'));
     const query=value=>{const input=f.byId('directory-search');input.value=value;input.events.input({target:input});};
+    f.byId('directory-filter-hot').events.click();
     eq(tiles().length,10);ok(text(board()).includes('历史榜 '+older+' 10:30:05'));
-    ok(text(tiles()[0]).includes(concept.name));ok(text(tiles()[0]).includes('点位待更新'));
-    ok(!text(tiles()[0]).includes('404.42'));ok(!text(tiles()[0]).includes('0.00 点'));
+    ok(text(tiles()[0]).includes(concept.name));ok(text(tiles()[0]).includes(older+' 收盘'));
+    ok(text(tiles()[0]).includes('404.42'));ok(!text(tiles()[0]).includes('0.00 点'));
     state.sectorHot={trade_date:day,rank_time:'09:46:01',items:hot};
     f.cloud.render();
     ok(text(board()).includes('今日 '+day+' 09:46:01'));ok(!text(board()).includes('交易所成交活跃榜'));
@@ -1174,17 +1183,21 @@ function runFrontendChecks(source) {
     composing.events.compositionstart({target:composing});
     composing.value='bandaoti';composing.events.input({target:composing,isComposing:true});eq(tiles().length,10);
     composing.value='半导体';composing.events.compositionend({target:composing});
-    eq(tiles().length,2);ok(tiles().some(f.named('交易所主题')));ok(tiles().some(f.named('同花顺行业')));
-    ok(text(board()).includes(exchange.intro));ok(text(board()).includes(ths.intro));
-    ok(f.chartTitle('overview-sector-trend').includes(concept.name));
+    eq(tiles().length,1);ok(tiles().some(f.named('同花顺行业')));
+    ok(text(board()).includes(ths.intro));ok(!text(board()).includes(exchange.intro));
+    ok(f.chartTitle('overview-sector-trend').includes(ths.name));
+    ok(text(f.byId('directory-other')).includes('交易所指数 还有 1 项'));
+    f.byId('directory-other').events.click();
+    eq(tiles().length,1);ok(tiles().some(f.named('交易所主题指数')));ok(text(board()).includes(exchange.intro));
+    ok(f.chartTitle('overview-sector-trend').includes(exchange.name));
     query('集成电路');eq(tiles().length,1);ok(text(tiles()[0]).includes(exchange.code));
-    query('７０００５１ｒ.ti');eq(tiles().length,1);ok(text(tiles()[0]).includes(unusual.name));
+    query('７０００５１ｒ.ti');eq(tiles().length,0);f.byId('directory-other').events.click();eq(tiles().length,1);ok(text(tiles()[0]).includes(unusual.name));
     query('人工智能');f.select('overview-industries',n=>text(n)==='行业');eq(tiles().length,0);
     f.select('overview-industries',n=>text(n)==='概念');eq(tiles().length,1);
-    f.select('overview-industries',n=>text(n).includes('申万行业')&&text(n).includes('估算'));
+    f.byId('overview-taxonomy-sw').events.click();
     ok(text(board()).includes('关注商业银行及相关金融服务'));
     ok(f.nodes(board(),n=>n.tag==='a'&&n.attrs.href==='./sector/?code='+f.sw.id).length>0);
-    f.select('overview-industries',n=>text(n)==='板块行情目录');
+    f.byId('overview-taxonomy-ths').events.click();
     eq(tiles().length,1);ok(f.chartTitle('overview-sector-trend').includes(concept.name));
   });
   return {passed, failures};

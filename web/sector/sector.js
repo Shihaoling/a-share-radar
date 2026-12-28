@@ -3,7 +3,7 @@
 const sectorPattern = /^\d{6}(?:\.(?:SH|SZ|SI)|R?\.TI)$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const sectorKinds = {industry:'行业指数', theme:'主题指数', I:'同花顺行业', N:'同花顺概念', TH:'同花顺主题', L1:'申万一级行业'};
-const memberMethods = {ths_member:'同花顺板块成分', index_weight:'指数成分及权重', index_member_all:'申万行业成分'};
+const memberMethods = {ths_member:'同花顺板块成分', index_weight:'指数成分及权重', index_member_all:'申万一级成分'};
 const pageSize = 30;
 const cnTime = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit',
   day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
@@ -45,7 +45,7 @@ function sourceRows(code, feeds) {
     const history = feeds.daily?.bars?.[code];
     const last = history && Object.keys(history).filter(day => datePattern.test(day)).sort().at(-1);
     const closing = history?.[last];
-    if (closing) add({price:closing.close, change_pct:closing.change_pct}, last, null, '申万行业', true);
+    if (closing) add({price:closing.close, change_pct:closing.change_pct}, last, null, '申万一级', true);
     const estimates = feeds.stocks?.board_estimates;
     const estimate = Array.isArray(estimates) && estimates.find(row => row?.id === code);
     add(estimate, estimate?.quote_date, estimate?.quote_timestamp, estimate?.estimate_phase==='close'?'盘后权重股估算':'盘中权重股估算');
@@ -144,7 +144,7 @@ async function openDetail() {
   if(typeof window!=='undefined')window.GuanlanValuations?.mount(id('val-profile'),'sector',code,entry.name);
   document.title = entry.name + ' · 板块详情 · 观澜';
   id('sector-title').textContent = entry.name;
-  id('sector-meta').textContent = [sectorKinds[entry.kind], code].join(' · ');
+  id('sector-meta').textContent = [window.GuanlanIndustries?.label(code,entry.kind,sectorKinds[entry.kind])||sectorKinds[entry.kind], code].join(' · ');
   id('sector-intro').textContent = [entry.fullname !== entry.name && entry.fullname, entry.intro].filter(Boolean).join(' · ');
   const fundLink = id('sector-funds');
   if (fundLink) { fundLink.href = '../funds/?sector=' + encodeURIComponent(code); fundLink.hidden = false; }

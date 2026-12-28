@@ -176,7 +176,7 @@ async function checks() {
   api['../data/stock-quotes.json'] = response(quote({source:'sxdata_relay',
     board_estimates:[{id:si, quote_date:hotDate, quote_timestamp:hotDate + 'T11:30:00+08:00', change_pct:-0.75}]}));
   const sw = await mount(si, api);
-  assert.match(sw.nodes['quote-price-time'].textContent, /申万行业.*2026-11-18/);
+  assert.match(sw.nodes['quote-price-time'].textContent, /申万一级.*2026-11-18/);
   assert.match(sw.nodes['quote-change-time'].textContent, /权重股估算.*11:30:00/);
   api['../data/sector-quotes.json'] = response(quote({source:'sxdata_relay', sectors:[{id:'000004.SH', quote_date:hotDate,
     quote_timestamp:hotDate + 'T11:29:57+08:00', price:6000.12, change_pct:0}]}));

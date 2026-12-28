@@ -1,0 +1,63 @@
+/* The primary board has one shared time basis. Per-name metadata lives by the chart. */
+#overview-industries.board-hub .industry-board-grid {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+#overview-industries .industry-quotes {container-type:inline-size}
+#app #overview-industries .breadth>span:first-child {color:var(--market-muted,var(--muted))}
+#overview-industries .industry-detail-stack {container-type:inline-size}
+@container(max-width:575px) {
+ #app #overview-sector-trend .panel-head {flex-wrap:wrap;gap:9px}
+ #app #overview-sector-trend .panel-head>div:first-child {min-width:100%}
+ #app #overview-sector-trend .panel-head .panel-tools {justify-content:flex-start}
+}
+#overview-industries .sw-map .heatmap {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:10px}
+.sw-tile {--sw-color:var(--muted);--sw-fill:8%;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
+ border-radius:9px;border:1px solid color-mix(in srgb,var(--sw-color) 7%,transparent);font-size:13px;
+ background:color-mix(in srgb,var(--sw-color) var(--sw-fill),transparent);
+ padding:10px 11px;gap:3px;text-align:left;cursor:pointer;line-height:1.3;
+ transition:background-color .15s ease,border-color .15s ease;font-variant-numeric:tabular-nums}
+.sw-tile.up {--sw-color:var(--red,#c53c43)}
+.sw-tile.down {--sw-color:var(--green,#10846e)}
+.sw-tile span {font-weight:580;color:var(--ink);overflow-wrap:anywhere}
+.sw-tile b {font-size:14px;font-weight:640;color:inherit}
+.sw-tile small {margin-left:4px;font-size:.7em}
+.sw-tile:hover {border-color:color-mix(in srgb,var(--sw-color) 35%,transparent)}
+#overview-industries .sw-tile.selected-sector {outline:2px solid var(--market-link,var(--blue));outline-offset:-2px}
+#overview-industries .sw-tile:focus-visible {outline:2px dashed var(--market-link,var(--blue));outline-offset:0}
+#overview-industries .sw-tile[data-strength="1"] {--sw-fill:12%}
+#overview-industries .sw-tile[data-strength="2"] {--sw-fill:19%}
+#overview-industries .sw-tile[data-strength="3"] {--sw-fill:26%}
+.board-context {padding:0 12px;line-height:1.6;font-size:13px;color:var(--muted)}
+.board-context strong {font-size:14px;font-weight:650;color:var(--ink);margin-right:10px}
+.board-context p {margin:2px 0 0}
+#overview-industries .directory-foot {padding:6px 9px}
+#overview-industries .directory-code {overflow-wrap:anywhere}
+#overview-industries .directory-filters {flex-wrap:wrap}
+#overview-industries .directory-note {line-height:1.5}
+#overview-industries .directory-other {font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;min-height:32px}
+@container(max-width:465px) {
+ #overview-industries .sw-map .heatmap {gap:4px;padding:7px}
+ #overview-industries .sw-tile {padding:8px 6px;font-size:12px}
+ #overview-industries .sw-tile b {font-size:13px}
+}
+@container(max-width:355px) {
+ #overview-industries .sw-map .heatmap {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:960px){
+ #overview-industries.board-hub .industry-board-grid {grid-template-columns:minmax(0,1fr)}
+ #overview-industries .board-tabs {width:100%}
+ #overview-industries .board-tabs button {flex:auto;padding:7px 6px;font-size:12px}
+}
+@media(max-width:500px){
+ #app #overview-industries .breadth>span:first-child {flex:1 0 100%}
+ #overview-industries .board-tabs {gap:1px}
+ #overview-industries .board-tabs button {padding:8px 3px;font-size:12px}
+ #overview-industries .board-context {padding-inline:4px}
+}
+
+@media(max-width:720px){
+ #app #overview-industries.board-hub .overview-section-head {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+ #app #overview-industries .board-tabs {display:flex;flex-wrap:nowrap;width:100%;min-width:0;gap:1px}
+ #app #overview-industries .board-tabs button {flex:1 1 auto;min-width:0;min-height:35px;padding:8px 3px;white-space:nowrap;font-size:12px}
+}
+@media(max-width:350px){
+ #app #overview-industries .board-tabs button {font-size:11px;padding-inline:2px}
+}
