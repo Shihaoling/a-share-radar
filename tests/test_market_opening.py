@@ -20,6 +20,19 @@ def close(day, value):
 class OpeningTests(TestCase):
     now = datetime.fromisoformat("2026-12-11T14:25:00+08:00")
 
+    def test_embedded_chart_retains_only_allowed_sources_of_real_display_minutes(self):
+        day = "2026-12-11"
+        first,second,missing = [day+"T10:"+m for m in ("43","44","57")]
+        self.feeds["minute-recovery"] = {
+            "trade_date":day,"source":"sxdata_minute_recovery",
+            "series":{"sh000001":[[first+":00+08:00",3500],[second+":00+08:00",3501]]},
+            "supplement_sources":{"sh000001":{first:"tencent",second:"private",missing:"tencent"},
+                                  "sz399001":{first:"tencent"}}}
+        packet=market_opening(self.feeds,self.now)
+        self.assertEqual(packet["recovery"]["supplement_sources"],{"sh000001":{first:"tencent"}})
+        self.feeds["minute-recovery"]["supplement_sources"]={"sh000001":[]}
+        self.assertNotIn("supplement_sources",market_opening(self.feeds,self.now)["recovery"])
+
     def setUp(self):
         self.live = dict(id="sh000001", name="</template>", quote_date="2026-12-11",
                          quote_timestamp="2026-12-11T14:24:55+08:00", price=9,

@@ -1205,7 +1205,7 @@ async function runRefreshChecks(source) {
   }
   const program = source.replace(/^refresh\(\);$/m, '') + `
     render=()=>onRender();
-    return {refresh,refreshFeed,pollFeed,scheduledFeed,quietQuoteSession,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
+    return {refresh,refreshFeed,pollFeed,scheduledFeed,quietQuoteSession,isMorningClose,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
   `;
   const followups=[];
   const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout','performance',program)(
@@ -1273,6 +1273,16 @@ async function runRefreshChecks(source) {
   await api.refreshFeed(quoteSpec);
   assert.equal(requests.length,beforeLunchPoll+2);
   const quoteAt=(phase,trade_date=today)=>({...quiet,trade_date,collector:{session:phase}});
+  const morning={session:'midday_break',market:['11:29:27','11:30:00'].map(t=>({quote_timestamp:today+'T'+t+'+08:00',quote_date:today}))};
+  for(const [at,expected] of [['11:29:59',false],['11:30:00',true],['12:59:59',true],['13:00:00',false],['15:10:00',false]]){
+    assert.equal(api.isMorningClose(morning,today,stamp(at)),expected,at);
+  }
+  assert.equal(api.isMorningClose({...morning,session:'morning'},today,stamp('12:01:00')),false);
+  for(const at of ['11:28:59','11:31:00','12:03:00','not a time']){
+    const wrong={quote_date:today,quote_timestamp:today+'T'+at+'+08:00'};
+    assert.equal(api.isMorningClose({...morning,market:[...morning.market,wrong]},today,stamp('12:01:00')),false);
+  }
+  assert.equal(api.isMorningClose(morning,yesterday,stamp('12:01:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:29:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('closed',yesterday),stamp('09:30:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('pre_open'),stamp('09:30:00')),false);

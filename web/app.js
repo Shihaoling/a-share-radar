@@ -235,6 +235,14 @@ function currentPageQuotes(){
  if(full?.trade_date!==latest.trade_date)return latest;
  return {...full,...latest};
 }
+function isMorningClose(packet,today,now){
+ if(packet.session!=='midday_break'||!packet.market?.length)return false;
+ const noon=quoteTime(today+'T11:30:00+08:00');
+ return now>=noon&&now<noon+5400000&&packet.market.every(row=>{
+  const t=quoteTime(row.quote_timestamp);
+  return row.quote_date===today&&t>=noon-60000&&t<noon+60000&&t<=now+60000;
+ });
+}
 function readOpeningSnapshot(){
  if(!relayOnly||state.demo||!['overview','indices','news'].includes(state.page))return null;
  try{
@@ -244,7 +252,11 @@ function readOpeningSnapshot(){
      !Array.isArray(packet.market)||!packet.market.length||packet.market.length>6||
      !packet.market.every(row=>row.provider==='stock_api'&&mainlandIndexOrder.includes(row.id))||
      !(age>=-60000&&age<=86400000))return null;
-  if(packet.session!=='closed'&&Date.now()>=quoteTime(today+'T09:25:00+08:00')&&Date.now()<quoteTime(today,true)&&age>90000)return null;
+  const now=Date.now();
+  if(packet.session==='midday_break'){
+   if(!isMorningClose(packet,today,now))return null;
+  }else if(packet.session!=='closed'&&now>=quoteTime(today+'T09:25:00+08:00')&&age>90000&&
+     !(now>=quoteTime(today,true)&&packet.session==='post_close'))return null;
   if(packet.revision){
    try{
     const extra=JSON.parse(document.getElementById('market-extra')?.content?.textContent);

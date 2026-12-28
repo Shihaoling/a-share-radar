@@ -348,7 +348,10 @@
       return;
     }
     const active=data.session!=='closed'&&time>='09:25';
-    if(active&&time<'15:00'&&age>90000)return;
+    if(data.session==='midday_break'){
+      if(time<'11:30'||time>='13:00'||!data.market.every(r=>r?.quote_date===today&&typeof r.quote_timestamp==='string'&&
+         r.quote_timestamp.startsWith(today+'T')&&/^11:(29|30):/.test(r.quote_timestamp.slice(11))))return;
+    }else if(active&&time<'15:00'&&age>90000)return;
     // A cached mid-session quote must not look like a final close.
     if(active&&time>='15:00'&&age>90000&&data.session!=='post_close')return;
     const children=[];

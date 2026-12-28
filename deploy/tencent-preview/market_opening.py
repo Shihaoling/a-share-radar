@@ -56,6 +56,15 @@ def selected_ticks(feed, now):
                     and point[1]>0 and (stamp:=at(point[0],day,now))):
                 data.append([stamp,point[1]])
         result[field] = {"sh000001":data} if data else {}
+    # The embedded first chart must retain the same per-point provenance
+    # as the regular minute feed, including while a slower read is pending.
+    origins = feed.get("supplement_sources")
+    marks = origins.get("sh000001") if isinstance(origins,dict) else None
+    if isinstance(marks,dict):
+        valid = {stamp[:16]:"tencent" for stamp,_ in result["series"].get("sh000001",())
+                 if marks.get(stamp[:16]) == "tencent"}
+        if valid:
+            result["supplement_sources"] = {"sh000001":valid}
     return result
 
 
