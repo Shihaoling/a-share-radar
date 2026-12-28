@@ -13,7 +13,7 @@ def check(browser, width):
     context = browser.new_context(offline=True, viewport={"width": width, "height": 860},
                                   has_touch=width < 800, is_mobile=width < 800)
     page = context.new_page()
-    errors, reads, stocks = [], [], []
+    errors, reads, stocks, ranks = [], [], [], []
     page.on("pageerror", lambda e: errors.append(str(e)))
     date = "2026-12-25"
     rows = [[f"{i:06}.SZ", "测试科技" + str(i), "A股", date,
@@ -30,7 +30,22 @@ def check(browser, width):
             return route.fulfill(path=WEB / "valuations/index.html", content_type="text/html")
         if path == "/asset/":
             return route.fulfill(body="<title>详情</title>", content_type="text/html")
-        if path in ("/valuations/details.js", "/industry.js", "/valuations/screen.js", "/navigation.js", "/favorites.js"):
+        if path in ("/valuations/index-ranks.css", "/valuations/valuations.css"):
+            return route.fulfill(path=WEB / path[1:], content_type="text/css")
+        if path == "/data/index-percentiles.json":
+            ranks.append(path)
+            if len(ranks)==1:
+                return route.fulfill(status=503)
+            def metric(field, rank):
+                return dict(field=field, date=date, value=10, periods={
+                    str(n):dict(first="2026-01-02",last="2026-12-24",count=9,median=9,low=7,high=11,
+                                rank=rank if n!=1 else 50) for n in (0,1,3,5,10)})
+            return route.fulfill(json=dict(schema=1,items=[
+                dict(name="中证A500",code="000510.SH",aliases=[],frequency="day",group="cn",
+                     pe=metric("pe_ttm",75),pb=metric("pb",0)),
+                dict(name="中证A50",code="930050.CSI",aliases=[],frequency="day",group="reference",
+                     pe=metric("pe_ttm",25),pb=None)]))
+        if path in ("/valuations/details.js", "/valuations/index-ranks.js", "/industry.js", "/valuations/screen.js", "/navigation.js", "/favorites.js"):
             return route.fulfill(path=WEB / path[1:], content_type="application/javascript")
         if path.endswith((".css", ".js")):
             return route.fulfill(body="", content_type="text/css" if path.endswith("css") else "application/javascript")
@@ -53,6 +68,23 @@ def check(browser, width):
 
     context.route("**/*", respond)
     page.goto(HOST + "/valuations/?kind=index&metric=pb")
+    # Each table retries independently. Never turn a missing PB into a zero percentile.
+    page.locator("#ip-rows .ip-empty button").click()
+    expect(page.locator(".ip-row")).to_have_count(2)
+    page.locator("[data-order=pbRank]").click()
+    expect(page.locator(".ip-row").first).to_contain_text("0.00%")
+    expect(page.locator(".ip-row").last).to_contain_text("暂缺")
+    page.fill("#ip-search", "中证Ａ５０")
+    expect(page.locator(".ip-row")).to_have_count(1)
+    expect(page.locator(".ip-row")).to_contain_text("25.00%")
+    page.locator("[data-years='1']").click()
+    expect(page.locator(".ip-row")).to_contain_text("50.00%")
+    page.locator(".ip-toggle").click()
+    expect(page.locator(".ip-detail:visible")).to_contain_text("2026-01-02")
+    assert page.evaluate("GuanlanScreenContext().selected_index") == "930050.CSI"
+    page.locator("#ip-fold").click()
+    expect(page.locator("#ip-content")).to_be_hidden()
+    assert len(ranks)==2
     page.locator("#vd-count button").click()
     expect(page.locator("#vd-rows tr")).to_have_count(1, timeout=2500)
     assert len(reads) == 3 and reads[0] == reads[2] != reads[1]

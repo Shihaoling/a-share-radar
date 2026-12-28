@@ -159,6 +159,14 @@ def parse_page(raw):
             value = raw.get(key)
             if isinstance(value,str) and len(value) <= 80:
                 output[key] = value
+        if (output.get("asset_kind")=="index" and output.get("metric")=="index_ranks"
+                and raw.get("index_years") in ("0","1","3","5","10") and isinstance(raw.get("visible_indices"),list)):
+            output["title"]="指数估值分位"
+            output["index_years"]=raw["index_years"]
+            output["visible_indices"]=list(dict.fromkeys(c for c in raw["visible_indices"][:10]
+                if isinstance(c,str) and (valid_subject("index",c) or REFERENCE_CODE.fullmatch(c))))
+            if raw.get("selected_index") in output["visible_indices"]:
+                output["selected_index"]=raw["selected_index"]
         for key in ("lo","hi","plo","phi","bin_min","bin_max"):
             value = raw.get(key)
             if type(value) in (int,float) and abs(value) < 1e16:

@@ -12,7 +12,7 @@
   const size=25;
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
   const industry=window.GuanlanIndustries;
-  const boardGroups=new Map();
+  const boardGroups=new Map(),indexNames=new Map();
   let members;
   async function prepare(k,force){
     if(!industry)return;
@@ -22,6 +22,10 @@
         for(const x of meta.items)if(['industry','theme'].includes(x.kind))boardGroups.set(x.code,x.kind);
       }
       if(k==='stock'&&!members)members=await industry.load();
+      if(k==='index'&&(!indexNames.size||force)){
+        const d=await V.read('/data/index-directory.json',force);
+        for(const [code,name] of d.index)if(name)indexNames.set(code,name);
+      }
     }catch{/* A missing classification never hides the underlying list. */}
   }
   function grouped(s){
@@ -143,6 +147,8 @@
     $('chart').replaceChildren();bins=[];
     let note=n?'点击柱形可查看该区间的标的。':'当前条件下没有可绘制的样本。';
     if(key==='unit_nav')note+=' 单位净值用于观察份额价值，历史分位只反映净值水平。';
+    $('history-label').textContent=kind==='index'?'月末分位':'历史分位';
+    if(kind==='index')note+=' 筛选表按此前最多 13 个月的月末样本计算分位。';
     $('chart-note').textContent=note;
     if(!n)return;
     const thresholds=key.includes('pe')&&key!=='premium_pct'?[10,15,20,30,50,80]:
@@ -260,6 +266,7 @@
     try{
       const [packet]=await Promise.all([firstRead(k,initialMetric,saved,force),prepare(k,force)]);
       if(token!==selection)return;
+      if(k==='index'&&indexNames.size)packet.items=packet.items.map(s=>({...s,name:indexNames.get(s.code)||s.name}));
       selecting=false;packets[k]=packet;setOptions(initialMetric);
       if(initialMetric&&[...$('metric').options].some(o=>o.value===initialMetric))$('metric').value=initialMetric;
       if(!searchTerm)restore(saved);
@@ -299,6 +306,8 @@
   $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
   $('reset').onclick=()=>{clear();if(packets[kind])setOptions();$('sort').selectedIndex=0;render();};
   window.GuanlanScreenContext=()=>{
+    const indices=window.GuanlanIndexRanks?.context();
+    if(indices)return indices;
     const chosen=bins[selectedBin];
     return {page:'valuations',asset_kind:kind,metric:$('metric').value,taxonomy:$('tax').value?titleFor($('tax').value):'',query:$('search').value.trim(),
       lo:range('lo'),hi:range('hi'),plo:range('plo'),phi:range('phi'),bin_min:chosen?.low,bin_max:chosen?.high,sort:$('sort').value};

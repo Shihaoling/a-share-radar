@@ -827,12 +827,69 @@ class Published:
                 row.update(self.study_snapshot("fund",row["code"],requested))
         return Evidence("基金专区", "/funds/", latest, len(matches), facts)
 
+    def index_ranks(self, terms, requested, context):
+        """Treat client IDs as selectors, not evidence. Re-read the exact public window."""
+        board = self.load(self.out, "index-percentiles.json")
+        years = context["index_years"]
+        interval = "近" + years + "年" if years != "0" else "全部历史"
+        visible = context.get("visible_indices", [])[:10]
+        selected = context.get("selected_index")
+        entries = {s["code"]:s for s in board.get("items", []) if isinstance(s,dict) and s.get("code")}
+        names = {c:relevance(terms,c,s.get("name",""),*s.get("aliases",[])) for c,s in entries.items()} if terms else {}
+        ordered = sorted(visible,key=lambda c: c != selected)
+        if any(names.values()):
+            ordered = sorted([c for c,v in names.items() if v],
+                             key=lambda c:(-names[c],c != selected,c not in visible))[:10]
+        rows,dates = [],[]
+        for code in ordered:
+            item = entries.get(code)
+            if not item:
+                continue
+            row = dict(code=code,name=item["name"],frequency=item["frequency"],pe=None,pb=None)
+            for field in ("pe","pb"):
+                meta = item.get(field)
+                if not meta or requested and meta["date"] != requested:
+                    continue
+                sample = meta["periods"][years]
+                row[field] = dict(field=meta["field"],as_of=meta["date"],value=meta["value"],
+                                  percentile=sample["rank"],count=sample["count"],first=sample.get("first"),
+                                  last=sample.get("last"),median=sample.get("median"))
+                dates.append(meta["date"])
+            if not requested or row["pe"] or row["pb"]:
+                rows.append(row)
+        facts = dict(kind="index",metric="PE、PB 历史分位",window=interval,
+                     selected=selected if any(r["code"]==selected for r in rows) else None,
+                     first_results=rows,count=len(rows),
+                     method="倍数及百分比分位。各指数分别比较此前同口径正值，排除估算，同值计半。"
+                            "day 按日、month 按月。按实际样本区间解读。缺值不可作为零。")
+        return Evidence("指数估值分位 · "+interval,"/valuations/",max(dates,default=""),len(rows),facts)
+
     def valuations(self, terms, requested, context=None):
         context = context or {}
         kind = context.get("asset_kind", "sector")
         metric = context.get("metric") or {"sector":"pe","fund":"premium_pct"}.get(kind,"pe_ttm")
+        if kind == "index" and metric == "index_ranks" and context.get("index_years") in ("0","1","3","5","10"):
+            return self.index_ranks(terms, requested, context)
         file = "fund-valuations" if kind == "fund" else "valuation-history"
         catalog = self.load(self.out / file, "catalog.json")
+        target = context.get("taxonomy")
+        category = {}
+        if kind == "sector" and target:
+            for s in self.load(self.site,"sector-catalog.json").get("items",[]):
+                category[s["code"]]={"industry":"交易所行业指数","theme":"交易所主题指数"}.get(s.get("kind"))
+            for s in self.load(self.site,"ths-sector-catalog.json").get("items",[]):
+                code=s["code"]
+                if s.get("kind")=="I":
+                    category[code]="同花顺行业" if code.startswith("881") else "同花顺细分行业" if code.startswith("884") else "同花顺其他行业"
+                elif s.get("kind") in ("N","TH"):
+                    category[code]="同花顺概念" if s["kind"]=="N" else "同花顺主题"
+        if kind == "stock" and target:
+            for _,name,_,members in self.load(self.out/"equities","industries.json").get("groups",[]):
+                if target==name:
+                    category.update((code,name) for code in members)
+        labels = {}
+        if kind == "index":
+            labels = {row[0]:row[1] for row in self.load(self.state/"request-usage","public-index-directory.json").get("index",[])}
         result = []
         def bounds(value, lower, upper):
             if lower not in context and upper not in context:
@@ -843,11 +900,13 @@ class Published:
                 continue
             code = entity.get("code", "")
             tax = entity.get("taxonomy") or ("场外公募" if code.endswith(".OF") else "场内基金")
-            if context.get("taxonomy") and tax != context["taxonomy"]:
+            display = "申万一级" if kind=="sector" and code.endswith(".SI") else category.get(code)
+            if target and target not in (tax,display):
                 continue
-            if context.get("query", "").casefold() not in (code+" "+entity.get("name","")).casefold():
+            name = labels.get(code) or entity.get("name") or code
+            if context.get("query", "").casefold() not in (code+" "+name).casefold():
                 continue
-            if terms and not relevance(terms, code, entity.get("name",""), tax):
+            if terms and not relevance(terms, code, name, display or tax):
                 continue
             m = entity.get("metrics",{}).get(metric) or {}
             v, p = m.get("value"), m.get("percentile")
@@ -857,7 +916,7 @@ class Published:
                 continue
             if v <= context.get("bin_min",float("-inf")) or v > context.get("bin_max",float("inf")):
                 continue
-            result.append({"code":code,"name":entity.get("name"),"value":v,"percentile":p,"as_of":m.get("as_of"),"samples":m.get("count")})
+            result.append({"code":code,"name":name,"value":v,"percentile":p,"as_of":m.get("as_of"),"samples":m.get("count")})
         order = context.get("sort")
         result.sort(key=lambda r: (r["percentile"] if number(r["percentile"]) else float("inf"),r["value"]) if order=="pct" else r["value"],reverse=order=="high")
         return Evidence("估值筛选","/valuations/",date_of(catalog.get("generated_at") or catalog.get("as_of","")),len(result),

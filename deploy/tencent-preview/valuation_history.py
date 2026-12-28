@@ -504,6 +504,13 @@ def main():
         index_members.collect(args.cache, target.isoformat(), primary_request)
     render(args.cache, args.output, args.quotes, args.database, target.isoformat(), now.isoformat(timespec="seconds"), only=args.only)
     if not args.from_cache and not args.only and args.cache == CACHE and args.output == OUTPUT:
+        # The compact board is independent of quote requests and can be retried
+        # after a partial archive update without disturbing the previous board.
+        try:
+            import index_percentiles
+            index_percentiles.refresh(STATE)
+        except Exception as exc:
+            print("index percentiles deferred", type(exc).__name__, flush=True)
         # This reverse lookup is independent of prices and of the cash ledger.
         try:
             import equity_industries

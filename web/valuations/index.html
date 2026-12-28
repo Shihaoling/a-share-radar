@@ -2,15 +2,67 @@
 <link rel="stylesheet" href="/sector/sector.css"><link rel="stylesheet" href="/market-theme.css?v=a27b5e3c9614e01d"><script src="/market-theme.js?v=b03bb7359e263e35"></script>
 <link rel="stylesheet" href="/favorites.css?v=20261201"><script defer src="/cycle-entry.js?v=4650db9df1c24524"></script>
   <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
-<link rel="stylesheet" href="./valuations.css?v=954545848983e8f3"><script defer src="./details.js?v=28b80574de826b09"></script><script defer src="/industry.js?v=be2d18656e51fff2"></script><script defer src="/valuations/screen.js?v=0b91b3d4680154a8"></script>
+<link rel="stylesheet" href="./valuations.css?v=954545848983e8f3"><script defer src="./details.js?v=28b80574de826b09"></script><script defer src="/industry.js?v=be2d18656e51fff2"></script><script defer src="/valuations/screen.js?v=2ac4054c292afd0f"></script>
 <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202"><script defer src="/list-scroll.js?v=433c252152453456"></script>
 <link rel="stylesheet" href="/research-assistant.css?v=d90c1f8418c9a3bb"><script defer src="/research-assistant.js?v=c146c92ee241f747" data-assistant-page="valuations"></script>  <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
   <script fetchpriority="high" src="/navigation.js?v=aad570091504aa05"></script>
+  <link rel="stylesheet" href="/valuations/index-ranks.css?v=0ea9a4816615e01f">
+  <script defer src="/valuations/index-ranks.js?v=fcc9dc8acefe1669"></script>
   <link rel="stylesheet" href="/reading-room.css?v=3290e27437e7d7c1">
 </head>
-<body><header class="masthead"><div><a href="/#overview" data-go-back aria-label="返回上一页">返回</a><a href="/#overview">观澜</a><span>估值筛选</span><a href="/account/#favorites">我的收藏</a></div></header>
-<main class="vd-root"><header class="vd-title"><h1>估值筛选</h1><div id="vd-tabs" role="group" aria-label="标的类别"></div></header>
+<body><header class="masthead"><div><a href="/#overview" data-go-back aria-label="返回上一页">返回</a><a href="/#overview">观澜</a><span>估值筛选</span><a href="/account/#favorites" class="ip-favorites"><svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 2.47 5.04 5.53.77-4 3.94.94 5.52L10 14.66l-4.94 2.61L6 11.75 2 7.81l5.53-.77Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6"/></svg>我的收藏</a></div></header>
+<main class="vd-root">
+<section class="vd-card ip-board" id="index-ranks" aria-labelledby="ip-title" aria-busy="true">
+  <header class="ip-heading">
+    <div class="ip-title-wrap"><h1 id="ip-title">指数估值分位</h1>
+      <button id="ip-help" type="button" aria-expanded="false" aria-controls="ip-rules" title="计算口径" aria-label="计算口径">i</button>
+    </div>
+    <button type="button" id="ip-fold" aria-expanded="true" aria-controls="ip-content" aria-label="收起指数分位" title="收起指数分位"></button>
+    <div class="gl-periods ip-periods" role="group" aria-label="比较区间">
+      <button type="button" data-years="1">近1年</button><button type="button" data-years="3">近3年</button>
+      <button type="button" data-years="5" aria-pressed="true">近5年</button><button type="button" data-years="10">近10年</button>
+      <button type="button" data-years="0">全部历史</button>
+    </div>
+  </header>
+  <div id="ip-rules" hidden>
+    <p>分位表示当前估值在该指数自身历史中的位置。分位越高，当前倍数高于的历史读数越多。</p>
+    <p>分位 =（低于当前值的样本数 + 相同值样本数 × 0.5）÷ 有效历史样本数 × 100%。排除本次读数、非正值及估算值，历史样本少于 3 个时不计算。</p>
+    <p>PE 优先用滚动市盈率，只有普通 PE 时按披露口径单独比较。PB 使用市净率。港股及纳斯达克综合指数取此前各月最后一次披露，其余按日。全部历史最早从 2015 年起算。沪深双代码合并显示。扩展指数来自跟踪基准目录，包含部分 A 股指数。</p>
+  </div>
+  <div id="ip-content">
+  <div class="ip-tools">
+    <div class="ip-groups" role="group" aria-label="指数范围">
+      <button type="button" data-list="all" aria-pressed="true">全部</button>
+      <button type="button" data-list="cn" title="行情目录中的 A 股指数">A 股</button><button type="button" data-list="hk">港股</button>
+      <button type="button" data-list="us">美股</button><button type="button" data-list="reference">扩展指数</button>
+    </div>
+    <label class="ip-find"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.8"/><path d="m12.4 12.4 5 5"/></svg>
+      <input id="ip-search" type="search" autocomplete="off" maxlength="70" aria-label="搜索指数名称或代码" placeholder="搜索指数名称或代码">
+    </label>
+  </div>
+  <div class="ip-table" role="table" aria-label="各指数 PE 和 PB 历史分位">
+    <div class="ip-layout ip-head" role="row">
+      <div role="columnheader"><button type="button" data-order="name">指数</button></div>
+      <div role="columnheader" class="ip-raw"><button type="button" data-order="pe">PE（倍）</button></div>
+      <div role="columnheader"><button type="button" data-order="peRank">PE 分位</button></div>
+      <div role="columnheader" class="ip-raw"><button type="button" data-order="pb">PB（倍）</button></div>
+      <div role="columnheader"><button type="button" data-order="pbRank">PB 分位</button></div>
+      <div role="columnheader" class="ip-day"><button type="button" data-order="date">数据日期</button></div>
+    </div>
+    <div id="ip-rows" role="rowgroup"><div class="ip-loading" role="status">正在核对指数估值…</div></div>
+  </div>
+  <footer class="ip-footer">
+    <div id="ip-count" role="status" aria-live="polite"></div>
+    <nav class="ip-pages" aria-label="指数分位分页" hidden>
+      <button id="ip-prev" type="button" aria-label="上一页指数" disabled>‹</button>
+      <select id="ip-page" aria-label="指数页码"></select>
+      <button id="ip-next" type="button" aria-label="下一页指数" disabled>›</button>
+    </nav>
+  </footer>
+  </div>
+</section>
+<header class="vd-title"><h2>估值筛选</h2><div id="vd-tabs" role="group" aria-label="标的类别"></div></header>
 <section id="vd-sectors" class="vd-sectors" aria-label="各板块分类估值中位数" hidden></section>
 <section class="vd-card vd-controls" aria-label="筛选条件"><label>估值指标<select id="vd-metric"></select></label><label>分类<select id="vd-tax"></select></label>
 <label>指标下限<input id="vd-lo" type="number" step="any" placeholder="不限"></label><label>指标上限<input id="vd-hi" type="number" step="any" placeholder="不限"></label>
@@ -18,6 +70,6 @@
 <label>名称或代码<input type="search" id="vd-search" autocomplete="off"></label><button type="button" id="vd-reset">重置</button></section>
 <section class="vd-card"><div class="vd-section-title"><h2 id="vd-chart-title">板块估值分布</h2><span id="vd-scope"></span></div><div id="vd-chart" class="vd-bins"></div><p id="vd-chart-note"></p></section>
 <section class="vd-card"><div class="vd-section-title"><h2 id="vd-count" role="status">正在读取…</h2><label>排序 <select id="vd-sort"><option value="low">指标从低到高</option><option value="high">指标从高到低</option><option value="pct">历史分位从低到高</option></select></label></div>
-<div class="vd-table-scroll" data-list-scroll><table><thead><tr><th>标的</th><th>分类</th><th id="vd-value-title">当前值</th><th>历史分位</th><th>数据日期</th><th>收藏</th></tr></thead><tbody id="vd-rows"></tbody></table></div>
+<div class="vd-table-scroll" data-list-scroll><table><thead><tr><th>标的</th><th>分类</th><th id="vd-value-title">当前值</th><th id="vd-history-label">历史分位</th><th>数据日期</th><th>收藏</th></tr></thead><tbody id="vd-rows"></tbody></table></div>
 <nav class="vd-pager" aria-label="筛选结果分页"><button id="vd-prev">上一页</button><span id="vd-page"></span><button id="vd-next">下一页</button></nav></section></main>  <script async type="module" fetchpriority="low" src="/festivals.js?v=3cdc7ec5a667a3e3"></script>
 </body></html>
