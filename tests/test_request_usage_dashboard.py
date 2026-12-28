@@ -698,6 +698,17 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(data["bars"], {"sh000001": {d: bars[d] for d in sorted(bars)[-2:]}})
         self.assertEqual(data["stocks"], {})
         self.assertEqual(len(raw["bars"]["sh000001"]), 3)
+        self.assertNotIn("tile_history", data)
+        all_rows = [bars[d] for d in sorted(bars)]
+        hsi["history"] = all_rows
+        lean = usage.index_market(raw)
+        self.assertTrue(lean["tile_history"])
+        self.assertEqual(lean["global_indices"]["HKTECH"]["history"], all_rows[-2:])
+        self.assertEqual(len(hsi["history"]), 3)
+        self.assertEqual(lean["global_intraday"]["HKTECH"]["points"], points)
+        for bad in (list(reversed(all_rows)), [all_rows[0]]*3, [None]*3):
+            with self.assertRaises(ValueError):
+                usage.index_market({**raw, "global_indices": {"HKTECH": {**hsi, "history": bad}}})
         for bad in ({"source": "wrong"}, {"bars": {"sh000001": {"2026-12-24": {"date": "2026-12-25"}}}}):
             with self.assertRaises(ValueError):
                 usage.index_market({**raw, **bad})

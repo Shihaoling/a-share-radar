@@ -532,12 +532,14 @@ let selectedMarketInputs;
 function indexMarket(){
  const small=state.indexDaily,full=state.cloudDaily;
  if(!full||!small)return small||full;
- const cached=selectedMarketInputs;
- if(cached?.small===small&&cached.full===full)return cached.value;
- const preferSmall=small.trade_date!==full.trade_date?small.trade_date>full.trade_date:
-   (small.arrived||0)>(full.arrived||0);
+ const cached=selectedMarketInputs,tiles=state.page==='indices';
+ if(cached?.small===small&&cached.full===full&&cached.tiles===tiles)return cached.value;
+ // Returning from the board must restore full daily history, even if its
+ // minute quotes are older. newerSessions still picks the freshest ticks.
+ const preferSmall=(tiles||!small.tile_history)&&(small.trade_date!==full.trade_date?small.trade_date>full.trade_date:
+   (small.arrived||0)>(full.arrived||0));
  const value=preferSmall?newerSessions(small,full):newerSessions(full,small);
- selectedMarketInputs={small,full,value};
+ selectedMarketInputs={small,full,tiles,value};
  return value;
 }
 function globalReference(item,now=Date.now()){
@@ -1775,6 +1777,8 @@ function globalIndexTrend(item,items){
      h('span',{},clock.format(quoteTime(latest.timestamp))+' · '+providerName(latest.provider)))}),globalSessionFacts(entry,ticks,item.history?.at(-1))),
    h('div',{class:'panel-tools'},askIndexMinute(item,entry.date),tools),'chart-panel current-trend');
  }
+ if(indexMarket()?.tile_history)return panel(item.name+' · 走势',zone,
+   h('div',{class:'chart-body'},quoteLoading(false,['cloudDaily'],'正在读取日线')),tools,'chart-panel current-trend');
  const sessions=items.filter(row=>row.market===item.market).flatMap(row=>row.history.map(bar=>bar.date));
  const reference=globalReference(item);
  const close=reference?.atClose?reference:null;

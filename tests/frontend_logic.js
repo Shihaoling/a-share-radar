@@ -1010,6 +1010,16 @@ function runFrontendChecks(source) {
     eq(cloud.indexMarket().stocks,undefined);
     const next=market({...b,date:'2026-10-17',points:[]},x);
     eq(cloud.newerSessions(next,full),next);
+    const history=[1,2,3].map(close=>({close}));
+    cloud.state.cloudDaily={...full,global_indices:{HSI:{history}}};
+    cloud.state.indexDaily={...small,tile_history:true,global_indices:{HSI:{history:history.slice(1)}}};
+    cloud.state.page='indices';
+    eq(cloud.indexMarket().global_indices.HSI.history.length,2);
+    cloud.state.page='overview';
+    eq(cloud.indexMarket().global_indices.HSI.history,history);
+    eq(cloud.indexMarket().global_intraday.HKTECH,y);
+    cloud.state.page='indices';
+    eq(cloud.indexMarket().global_indices.HSI.history.length,2);
   });
   check('global indices use their local minute sessions and can switch to daily bars',()=>{
     const f=overviewFixture(()=>Date.parse('2026-10-17T12:00:00+08:00'));

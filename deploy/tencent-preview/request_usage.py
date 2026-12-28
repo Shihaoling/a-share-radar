@@ -1101,7 +1101,7 @@ GLOBAL_INDICES = frozenset(("HSI", "HKTECH", "HKAH", "DJI", "SPX", "IXIC"))
 
 
 def index_market(packet):
-    """Keep each global series intact. Domestic tiles use the latest two closes."""
+    """Keep all intraday ticks, but only the two closes needed for tile changes."""
     if (packet.get("schema_version") != 1 or packet.get("source") != "sxdata_daily"
             or not isinstance(packet.get("bars"), dict)):
         raise ValueError("invalid daily market")
@@ -1118,6 +1118,16 @@ def index_market(packet):
         if not isinstance(rows, dict):
             raise ValueError("invalid global markets")
         result[field] = {code: row for code, row in rows.items() if code in GLOBAL_INDICES}
+    for code, row in result["global_indices"].items():
+        history = row.get("history") if isinstance(row, dict) else None
+        if not isinstance(history, list):
+            raise ValueError("missing global history")
+        if len(history) > 2:
+            dates = [bar.get("date") if isinstance(bar, dict) else None for bar in history]
+            if any(not isinstance(d, str) for d in dates) or dates != sorted(set(dates)):
+                raise ValueError("invalid global close sequence")
+            result["global_indices"][code] = {**row, "history": history[-2:]}
+            result["tile_history"] = True
     if not result["bars"] and not result["global_indices"]:
         raise ValueError("empty index market")
     return result

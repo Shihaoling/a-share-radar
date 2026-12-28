@@ -526,7 +526,7 @@ function newsDigestCard(d){
   const key=['digest',a.date,kind,index,...(row.article_ids||[])].join('-');
   return h('details',{class:'digest-evidence','data-reader-key':key},
     h('summary',{},evidence.length+' 条资讯依据'),evidence.map(n=>h('div',{class:'digest-source'},
-     h('small',{},[n.source,n.published_at?dateText(n.published_at):''].filter(Boolean).join(' · ')),
+     h('small',{},[newsKind(n),n.source,n.published_at?dateText(n.published_at):''].filter(Boolean).join(' · ')),
      n.article_text_url?newsTextCard(n,n.title,key+'-'+n.id):link(n.title,n.url))));
  };
  const section=(title,key,cls)=>!a[key]?.length?null:h('details',{class:'digest-column','data-reader-key':'digest-'+a.date+'-'+key},
@@ -540,8 +540,8 @@ function newsDigestCard(d){
  const count=a.article_count||0,received=a.current_article_count;
  const newCount=ready&&a.date===chinaDay(new Date())&&received>count?received-count:0;
  const prior=Number.isSafeInteger(a.prior_reference_count)?a.prior_reference_count:0;
- const scope=[count?'当日已汇总 '+count+' 条':'',a.major_news_count?'含要闻 '+a.major_news_count+' 条':'',prior?'参考此前资讯 '+prior+' 条':'',
-  newCount?newCount+' 条待更新':''].filter(Boolean).join(' · ');
+ const scope=[count?'当日已读 '+count+' 条':'',a.major_news_count?'含要闻 '+a.major_news_count+' 条':'',prior?'参考此前资讯 '+prior+' 条':'',
+  newCount?newCount+' 条未纳入':''].filter(Boolean).join(' · ');
  const coverage=ready?scope||'摘要范围':'已收录 '+(received||0)+' 条';
  return h('section',{class:'panel news-digest'},digestHeading(ready?a:null),
  ready?h('p',{class:'digest-lead'},a.summary):h('p',{class:'digest-lead'},a.status==='temporarily_unavailable'?'摘要暂缓更新，可先浏览下方资讯。':received?'正在汇总最新资讯':'等候当日资讯'),
@@ -580,7 +580,7 @@ function newsItem(n,d,compact=false){
  const method=!ready&&n.analysis_method==='keyword_rules'?'关键词线索':null;
  const header=newsEntryHeader(newsKind(n),n.title||'无标题',n.url,pill(...credibility),h('span',{},n.source||'未知来源'),h('span',{},'·'),
   h('time',{datetime:published===null?'':n.published_at},published===null?'发布时间未确认':dateText(/^\d{4}-\d{2}-\d{2}$/.test(n.published_at)?n.published_at:published)),
-  !compact&&n.in_digest===true?pill('已纳入摘要'):null,queueNote?pill(queueNote):null,!compact?askMedia(n):null);
+  !compact&&n.cited_in_digest===true?pill('摘要引用'):!compact&&n.in_digest===true?pill('摘要已读'):null,queueNote?pill(queueNote):null,!compact?askMedia(n):null);
  const intro=(n.title||'').replace(/…$/,'').trim();
  let lead=n.summary||'';
  if(intro.length>10&&lead.startsWith(intro)){

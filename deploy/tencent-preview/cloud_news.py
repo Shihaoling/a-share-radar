@@ -1278,6 +1278,8 @@ def project(db, now):
     include_late_arrivals(db,current,recent,now)
     keys=tuple(current)+tuple(recent)
     included=confirmed_inputs(db,keys)
+    # Membership is cumulative. Only current visible points can cite an item.
+    cited=digest_citations(previous_digest or digest)
     for current_digest in (digest, previous_digest):
         if current_digest and (count := prior_reference_count(db, current_digest)):
             current_digest["prior_reference_count"] = count
@@ -1311,6 +1313,8 @@ def project(db, now):
             row=project_article(ident,payload,retries.get(ident),provider_retry)
             if ident in included:
                 row["in_digest"]=True
+            if ident in cited:
+                row["cited_in_digest"]=True
             items.append(row)
         items.sort(key=lambda row:row.get("published_at") or row.get("first_seen_at") or "",reverse=True)
         return items

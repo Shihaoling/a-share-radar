@@ -147,6 +147,10 @@ class MajorNews(unittest.TestCase):
         self.assertEqual((current["article_count"], current["major_news_count"]), (2,2))
         self.assertEqual((current["fulltext_analysis_count"], current["fulltext_source_count"]), (0,1))
         self.assertTrue(all(r["in_digest"] for r in data["articles"]))
+        self.assertTrue(all(r["cited_in_digest"] for r in data["articles"]))
+        self.db.execute("UPDATE digests SET payload=json_set(payload,'$.watch',json('[]')) WHERE day=?", (DAY,))
+        reread = self.projected()["articles"]
+        self.assertTrue(all(r["in_digest"] and "cited_in_digest" not in r for r in reread))
         self.assertEqual(set(current["watch"][0]["article_ids"]), {r["id"] for r in data["articles"]})
         self.assertFalse(news.pending_digest_day(self.db, DAY, NOW.isoformat()))
 
