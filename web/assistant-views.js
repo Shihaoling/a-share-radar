@@ -151,16 +151,18 @@ function chart(node,c,readout,axis){
 }
 
 function barList(node,c){
-  const group=node('div','av-bars');
+  const distribution=c.metric==='单次分红率'&&c.unit==='%'&&c.amounts.every(([d,v])=>stamp(d)&&v>=0);
+  const group=node('div',distribution?'av-bars av-distributions':'av-bars');
   const max=Math.max(1e-10,...c.amounts.map(([,v])=>Math.abs(v)));
   for(const [label,v] of c.amounts){
     const row=node('div','av-bar-row');
     const track=node('span','av-track');
-    const fill=node('span',v>0?'av-plus':v<0?'av-minus':'av-flat');
-    fill.style.width=(50*Math.abs(v)/max)+'%';
-    fill.style[v<0?'right':'left']='50%';
+    const fill=node('span',distribution?'av-rate':v>0?'av-plus':v<0?'av-minus':'av-flat');
+    fill.style.width=((distribution?100:50)*Math.abs(v)/max)+'%';
+    fill.style[v<0?'right':'left']=distribution?'0%':'50%';
     track.append(fill);
-    row.append(node('span','',label),track,node('b','',format(c,v,true)));
+    const value=distribution?(v>0&&v<.005?'<0.01%':format(c,v)+'%'):format(c,v,true);
+    row.append(node('span','',label),track,node('b','',value));
     group.append(row);
   }
   return group;
@@ -213,7 +215,7 @@ function metricCard({node,inline},c,i){
   }
   if(c.pin_missing)card.append(node('p','av-reason',c.pin_missing+' 未标注 · 下方为区间数据'));
   if(c.amounts){
-    card.append(node('div','av-time',[c.day,c.live,'单位 '+c.unit].filter(Boolean).join(' · ')),
+    card.append(node('div','av-time',[c.day,c.live,c.metric==='单次分红率'&&c.unit==='%'?null:'单位 '+c.unit].filter(Boolean).join(' · ')),
       barList(node,c),node('div','av-caption',c.basis));
     return card;
   }

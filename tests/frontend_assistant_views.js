@@ -83,3 +83,14 @@ const flow=render({layout:'flow',charts:[{name:'分档',metric:'净额',unit:'�
   '**主力净流入 1 亿元**\n较上一交易日增加 0.5 亿元。\n中单净流出 1 亿元。').message;
 assert.equal(flow.descendants('av-bar-row').length,2);
 assert.equal(flow.descendants('av-detail').length,1);
+assert.equal(flow.descendants('av-plus')[0].style.left,'50%');
+assert.equal(flow.descendants('av-minus')[0].style.right,'50%');
+const distributions=show([{name:'红利ETF',metric:'单次分红率',ref:1,unit:'%',day:'2026-12-25',
+  amounts:[['2026-03-27',4.5],['2025-03-27',2.25],['2024-03-27',.001]]}]);
+const bars=distributions.descendants('av-rate');
+assert.equal(bars.length,3);
+assert.equal(bars[0].style.left,'0%');
+assert.equal(bars[0].style.width,'100%');
+assert.equal(bars[1].style.width,'50%');
+assert.equal(distributions.descendants('av-bar-row')[0].children[2].textContent,'4.50%');
+assert.equal(distributions.descendants('av-bar-row')[2].children[2].textContent,'<0.01%');

@@ -79,6 +79,16 @@
 .av-track {flex:auto;border-radius:4px;position:relative;background:var(--assistant-base);height:10px}
 .av-track::before {position:absolute;left:50%;top:-3px;bottom:-3px;content:'';width:1px;background:var(--rule)}
 .av-track span {position:absolute;top:0;bottom:0;border-radius:2px}
+.av-distributions {gap:8px}
+.av-distributions .av-bar-row {gap:8px}
+.av-distributions .av-bar-row>span:first-child {flex:0 0 6.6em;white-space:nowrap}
+.av-distributions .av-bar-row b {flex:0 0 4.8em;white-space:nowrap}
+.av-distributions .av-track {height:7px;background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.av-distributions .av-track::before {content:none}
+.av-distributions .av-rate {border-radius:inherit;background:var(--accent)}
+@container answer (max-width:275px) {
+  .av-distributions .av-bar-row {font-size:12px;gap:5px}
+}
 .av-plus {fill:var(--up);background:var(--up)}
 .av-minus {fill:var(--down);background:var(--down)}
 .av-flat {fill:var(--quiet);background:var(--quiet)}

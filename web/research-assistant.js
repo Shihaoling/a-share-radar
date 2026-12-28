@@ -362,7 +362,7 @@
     attempt++;
     const style=node('link');
     style.rel='stylesheet';
-    style.href='/assistant-views.css?v=1ebeda70dc3c8e49'+suffix;
+    style.href='/assistant-views.css?v=b9d3caeee3bd1582'+suffix;
     const css=new Promise((resolve,reject)=>{
       style.onload=resolve;
       style.onerror=reject;
@@ -371,7 +371,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=52fa1ae04f13c545'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=a52f65103efe61fb'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;
