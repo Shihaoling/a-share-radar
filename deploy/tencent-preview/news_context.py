@@ -350,9 +350,11 @@ def collect(db, now, fetch, secret, book=None, *, features=False):
     choices=rank_candidates(pairs,waiting,known,now,unserved=unserved,qualified=qualified) if pairs or waiting else []
     with db:
         db.execute("BEGIN IMMEDIATE")
-        # One shared ten-minute budget. Do not reset spent places when quota
-        # changes mid-bucket, and never hold the DB lock for an API request.
-        spent=news.checkpoint(db,"context_spent").split("|")
+        # The three flash channels share their existing budget. A late burst
+        # of wire releases must not lock out every feature in the final slot.
+        # Only intake is separate. Model calls still use the common quota.
+        spend_key="major_spent" if features else "context_spent"
+        spent=news.checkpoint(db,spend_key).split("|")
         used=int(spent[1]) if len(spent)==2 and spent[0]==bucket and spent[1].isdigit() else 0
         if choices:
             changed=[json.loads(row[0]) for row in db.execute(
@@ -367,10 +369,11 @@ def collect(db, now, fetch, secret, book=None, *, features=False):
                         duplicate.add(item["id"])
                 choices=[item for item in choices if item["id"] not in duplicate]
                 qualified=[item for item in qualified if item["id"] not in duplicate]
-        available=capacity(limit,used,now.minute,choices)
         if features:
-            # Long features cost more than wire dispatches. Reuse unspent places only.
-            available=min(available, 6 if limit>=8 else 4)
+            limit=min(4,limit//2)
+            available=max(0,limit-used)
+        else:
+            available=capacity(limit,used,now.minute,choices)
         news.observe_candidates(db,(item for _,item in pairs),returned)
         admitted=[]
         while choices and len(admitted)<available:
@@ -385,7 +388,7 @@ def collect(db, now, fetch, secret, book=None, *, features=False):
         if not features:
             carry=carry_candidates(db,choices,now,bucket)
             news.set_checkpoint(db,"context_waiting",carry)
-        news.set_checkpoint(db,"context_spent",bucket+"|"+str(used+result["added"]))
+        news.set_checkpoint(db,spend_key,bucket+"|"+str(used+result["added"]))
         if features and observed:
             news.set_checkpoint(db,"major_latest",max(max(observed),news.checkpoint(db,"major_latest")))
         news.poll_receipt(db,channel,now,max(observed,default=None),len(observed),added_here,

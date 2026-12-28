@@ -714,6 +714,11 @@ class UsageTests(unittest.TestCase):
             self.assertEqual(small["previous_session"][key], {"sh000001": old[key]["sh000001"]})
         self.assertEqual(small["previous_session"]["trade_date"], old["trade_date"])
         self.assertNotIn("other", json.dumps(small))
+        stamp = raw["trade_date"]+"T10:43"
+        full = {**raw, "series":{"sh000001":[[stamp+":00+08:00",3500], [stamp[:-1]+"4:00+08:00",3501]]},
+                "supplement_sources":{"sh000001":{stamp:"tencent",stamp[:-1]+"4":"private",stamp[:-1]+"5":"tencent"},
+                                      "other":{stamp:"tencent"}}}
+        self.assertEqual(usage.index_recovery(full)["supplement_sources"],{"sh000001":{stamp:"tencent"}})
         with self.assertRaises(ValueError):
             usage.index_recovery({**raw, "series": None})
 

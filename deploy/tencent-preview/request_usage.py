@@ -1138,6 +1138,16 @@ def index_recovery(packet):
             if not isinstance(source, dict):
                 raise ValueError("invalid minute series")
             result[field] = {code: rows for code, rows in source.items() if code in INDICES}
+        origins = body.get("supplement_sources")
+        if isinstance(origins, dict):
+            for code, rows in result["series"].items():
+                if not isinstance(origins.get(code), dict) or not isinstance(rows, list):
+                    continue
+                labels = {r[0][:16] for r in rows if isinstance(r,list) and len(r)==2
+                          and isinstance(r[0],str) and r[0].startswith(day+"T")}
+                known = {k:"tencent" for k in sorted(labels) if origins[code].get(k)=="tencent"}
+                if known:
+                    result.setdefault("supplement_sources", {})[code] = known
         return result
 
     result = {k: packet[k] for k in ("schema_version", "source", "generated_at", "last_sample") if k in packet}

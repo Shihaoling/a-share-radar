@@ -13,6 +13,7 @@ import time
 from typing import NamedTuple
 
 import index_minute_checks as closing_checks
+import index_live_checks as live_checks
 
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import primary_token, credential_matches, gate_state
@@ -51,7 +52,7 @@ CREATE INDEX IF NOT EXISTS minute_recovery_pending ON minute_recovery_tasks(atte
 CREATE TABLE IF NOT EXISTS minute_recovery_meta (
     key TEXT PRIMARY KEY, value TEXT NOT NULL
 ) WITHOUT ROWID;
-""" + closing_checks.SCHEMA
+""" + closing_checks.SCHEMA + live_checks.SCHEMA
 
 
 def meta(db, key, default=""):
@@ -464,6 +465,7 @@ def project(db, output, symbols, now, state):
     slots = elapsed_minutes(day, now)
     series = {}
     missing = 0
+    display = {}
     bar_gaps = opening_gaps = 0
     # A consistent read snapshot across symbols. All writes above have already committed.
     db.execute("BEGIN")
@@ -477,6 +479,13 @@ def project(db, output, symbols, now, state):
             # Publish already recovered bars until the day changes. A browser may still
             # hold the previous independent relay snapshot when a live observation arrives.
             rows = session_rows(db, "minute_recovery", symbol, day)
+            if slots.expected and slots.expected - seen:
+                for label, value in live_checks.overlays(db, symbol, day):
+                    if label in slots.expected:
+                        display.setdefault(symbol, {})[label] = "tencent"
+                        rows.append([label+":00+08:00", value])
+                if symbol in display:
+                    rows.sort()
             if rows:
                 series[symbol] = rows
         expected = len(slots.expected) * len(symbols)
@@ -490,8 +499,11 @@ def project(db, output, symbols, now, state):
                                 "recovered_symbol_minutes": recovered}}
         if len(slots.expected)==240:
             payload["coverage"].update(missing_opening_minutes=opening_gaps,missing_bar_end_minutes=bar_gaps)
+        if display:
+            count = sum(map(len, display.values()))
+            payload["coverage"].update(display_supplement_minutes=count, display_missing_symbol_minutes=missing-count)
         if recovered:
-            checks={}
+            checks=display
             for ident,minute,provider in db.execute("""SELECT id,minute,provider FROM index_minute_sources
                     WHERE minute BETWEEN ? AND ? ORDER BY id,minute""",(day+"T09:30",day+"T15:00")):
                 if ident in series:
@@ -537,6 +549,13 @@ def run(db, output, symbols, client_factory, clock=shanghai_now, ledger=None, *,
         state = "waiting"
     else:
         state = attempt(db, now, client_factory, clock, ledger,opening_checks=bool(supplement))
+    if supplement and state in ("waiting","partial") and time.monotonic()-started < 19:
+        tick=clock()
+        if 10 <= tick.hour < 15:
+            count=live_checks.fill(db,tick,symbols,elapsed_minutes(tick.date().isoformat(),tick),clock,
+                                   read=supplement,deadline=started+23)
+            if count:
+                print("index display minutes",count,flush=True)
     if supplement and state=="waiting" and time.monotonic()-started < 20:
         now=clock()
         day=now.date().isoformat()

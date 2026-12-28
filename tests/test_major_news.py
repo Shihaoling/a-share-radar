@@ -85,6 +85,18 @@ class MajorNews(unittest.TestCase):
         self.assertFalse(self.flag.exists())
         self.assertEqual(self.db.execute("select count(*) from news_delivery where admitted is not null").fetchone()[0], 1)
 
+    def test_wire_burst_cannot_starve_features_or_let_replays_exceed_the_limit(self):
+        bucket=NOW.replace(minute=50,second=0).isoformat()
+        with self.db:
+            news.set_checkpoint(self.db, "context_spent", bucket+"|4")
+        rows = [feature(title=f"央行第{i}期报告发布", text=f"央行公布第{i}期货币政策报告，宣布支持科技企业融资。")
+                for i in range(1,6)]
+        result=self.collect(rows)
+        self.assertEqual((result["added"],result["intake_limit"]), (2,2))
+        self.assertEqual(self.collect(rows)["added"], 0)
+        self.assertEqual(news.checkpoint(self.db,"context_spent"),bucket+"|4")
+        self.assertEqual(news.checkpoint(self.db,"major_spent"),bucket+"|2")
+
     def test_unsuitable_rows_never_trigger_a_summary(self):
         result = self.collect([feature(when=NOW+timedelta(seconds=1)), feature(when=NOW-timedelta(days=1)),
                                feature(source=""), feature(source="fixtureKey"), feature(source="<b>央行</b>"),

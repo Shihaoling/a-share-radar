@@ -660,18 +660,19 @@ function intradayFor(d,entity,sector){const keys=[sector&&entity?.code?`${sector
 function relayIntraday(snapshot, latest, item, day, recovery){
  const minutes=new Map();
  const start=quoteTime(day+'T09:30:00+08:00');
- function add(row,quality){
+ function add(row,quality,origins){
   if(!Array.isArray(row))return;
   const [timestamp,price]=row;
   const time=quoteTime(timestamp),seconds=(time-start)/1000,minute=Math.floor(seconds/60);
   if(typeof price!=='number'||!Number.isFinite(price)||price<=0||time===null||minute<0||minute>330||minute>120&&minute<210)return;
   const prior=minutes.get(minute);
   if(!prior||(prior.timestamp_quality==='minute_backfill'&&quality==='source_reported')||time>=prior.time)
-   minutes.set(minute,{timestamp,price,time,minute,seconds,timestamp_quality:quality});
+   minutes.set(minute,{timestamp,price,time,minute,seconds,timestamp_quality:quality,
+    ...(quality==='minute_backfill'&&origins?.[String(timestamp).slice(0,16)]==='tencent'?{provider:'tencent'}:{})});
  }
  for(const [feed,quality,field='series'] of [[snapshot,'minute_backfill','recovered'],[recovery,'minute_backfill'],[snapshot,'source_reported']]){
   const rows=feed?.trade_date===day?feed[field]?.[item.id]:null;
-  if(Array.isArray(rows))for(const row of rows)add(row,quality);
+  if(Array.isArray(rows))for(const row of rows)add(row,quality,feed.supplement_sources?.[item.id]);
  }
  if(latest?.quote_date===day&&latest.timestamp_quality==='source_reported')add([latest.quote_timestamp,latest.price],'source_reported');
  return [...minutes.values()].sort((a,b)=>a.minute-b.minute);

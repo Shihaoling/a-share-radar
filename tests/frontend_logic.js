@@ -516,6 +516,10 @@ function runFrontendChecks(source) {
     eq(bundled.length,7);
     eq(bundled[3].price,103);eq(bundled[3].timestamp_quality,'source_reported');
     eq(bundled[4].price,99);eq(bundled[4].timestamp_quality,'minute_backfill');
+    const extra=api.relayIntraday(state,latest,item,day,{trade_date:day,series:early.recovered,
+      supplement_sources:{idx:{[day+'T13:02']:'tencent',[day+'T13:01']:'tencent'}}});
+    eq(extra[4].provider,'tencent');eq(extra[4].price,99);
+    eq(extra[3].provider,undefined);eq(extra[3].price,103);
     const revised=api.relayIntraday(early,latest,item,day,{trade_date:day,series:{idx:[[stamp('13:02:00'),102]]}});
     eq(revised[4].price,102);
     eq(api.relayIntraday(early,latest,item,'2026-11-19').length,0);
