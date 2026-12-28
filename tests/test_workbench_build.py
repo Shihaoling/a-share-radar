@@ -106,6 +106,8 @@ class WorkbenchBuild(unittest.TestCase):
             end=html.index('</template>',opening)
             self.assertLess(end,html.index('<script data-stream '))
             self.assertEqual(html[opening:end].count('rel="preload"'),3)
+            self.assertLess(html.index('<template id="market-opening">'), html.index('<template id="market-extra">'))
+            self.assertIn("page==='indices'||page==='overview'?'market-extra'",html)
             self.assertIn('id="opening-query"',html)
             self.assertIn('id="fund-pane-otc"',html)
             for script in ("otc.js","funds.js","fund-cache.js"):

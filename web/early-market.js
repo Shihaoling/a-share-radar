@@ -394,7 +394,9 @@
   if(document.readyState==='loading'){
     document.addEventListener('readystatechange',preview,{once:true});
     // A slow stylesheet at the end of the document can postpone readyState.
-    const ready=()=>document.getElementById(fast?'opening-readings':page==='indices'?'market-opening':page==='overview'?'market-extra':'fund-pane-listed');
+    // Chromium may expose the opening template before its streamed JSON has
+    // arrived. Its next sibling proves the closing tag has been parsed.
+    const ready=()=>document.getElementById(fast?'opening-readings':page==='indices'||page==='overview'?'market-extra':'fund-pane-listed');
     if(!ready()){
       const waiting=new MutationObserver(()=>{
         if(ready()||window.GuanlanAppStarted){

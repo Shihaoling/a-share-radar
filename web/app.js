@@ -3674,6 +3674,10 @@ function pollFeed(feed,now=Date.now(),regular){
  if(!visiblePublication(feed))return;
  const task=publications.get(feed.key);
  if(feed.maxAge&&state[feed.key]&&!task?.failures&&now-(task?.lastStartedAt??-Infinity)<feed.maxAge)return;
+ // Completed samples may still be repaired during a break. Read once per
+ // minute then, retaining the regular cadence on failure or session change.
+ if(feed.key==='boardLiveSummary'&&state.boardLiveSummary&&!task?.failures&&
+    now-(task?.lastStartedAt??-Infinity)<60000&&quietQuoteSession(state.liveQuotes,now))return;
  if(feed.source==='sxdata_relay'&&quietQuoteSession(state.liveQuotes,now)){
   const pending=feed.key==='relayStocks'&&state.liveQuotes.collector?.session==='post_close'&&
     !state.relayStocks?.market_pulse?.settled&&new Date(now+8*3600000).getUTCHours()===15;
