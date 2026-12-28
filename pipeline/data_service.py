@@ -143,6 +143,22 @@ def _healthy_archive_pair(state, api, now, starts):
                if row.get("started_at", 0) > now - 180)
 
 
+# The exchange at 11:30 / 15:00 may still be publishing its last tick.
+# Only protect the existing :33 and :41 sends when this session actually
+# has a live quote worker. An idle installation has no reserved windows.
+def _settlement_wait(state, api, now):
+    if api in REALTIME_BATCHES:
+        return 0
+    local = (now + 8*3600) % 86400
+    if int(local // 60) not in (690, 900) or not 29 <= local % 60 < 47:
+        return 0
+    if any(row.get("api") in REALTIME_BATCHES and row.get("worker") == "relay_quotes"
+           and now-135 < row.get("started_at",0) <= now
+           for row in state.get("usage",{}).get("recent",())):
+        return 47 - local % 60
+    return 0
+
+
 def _gate_state(state, api, min_interval, now, starts, *, bulk=False):
     host_until = state.get("primary_until", 0)
     key = "primary:"+api
@@ -163,7 +179,8 @@ def _gate_state(state, api, min_interval, now, starts, *, bulk=False):
         gap = 3
     if bulk and api == state.get("last_api") == "stk_mins" and state.get("last_route") == "primary":
         gap = 3
-    return max(0, deadline-now), max(0, gap-(now-state.get('last', 0))), reason or 'rate_limited'
+    spacing = max(0, gap-(now-state.get('last', 0)), _settlement_wait(state, api, now))
+    return max(0, deadline-now), spacing, reason or 'rate_limited'
 
 
 def gate_state(api, min_interval=6, *, bulk=False):
@@ -299,13 +316,29 @@ def request_usage():
             "apis": data.get("apis", {}), "recent": data.get("recent", [])}
 
 
-def failed(api, seconds=60, host=False, *, code='rate_limited', primary=True):
-    until = time.time() + max(60, seconds)
+def failed(api, seconds=60, host=False, *, code='rate_limited', primary=True, transport=None):
+    now = time.time()
+    pause = max(60, seconds)
     if not primary:
         raise ValueError("secondary route disabled")
+    transient = (api in REALTIME_BATCHES and not host and code == "transport_error"
+                 and transport in ("open_timeout","read_timeout") and seconds == 60
+                 and _worker() == "relay_quotes")
     api = "primary:"+api
     with _edit_gate() as state:
         deadlines = state.setdefault('apis', {})
+        # One isolated local timeout should not cost two more half-minute
+        # slots. Preserve the full pause on a repeat, a 429, or a host hold.
+        # Store this in the shared gate so process restarts cannot reset it.
+        if transient:
+            key = "quote_timeout:"+api
+            previous = state.get(key)
+            if ((previous is None or type(previous) in (int,float) and previous <= now-300)
+                    and deadlines.get(api,0) <= now and state.get("primary_until",0) <= now
+                    and not any(t > now-600 for t in state.get("recent_rt_429",()))):
+                pause = 18
+            state[key] = now
+        until = now + pause
         if until >= deadlines.get(api, 0):
             deadlines[api] = until
             state.setdefault('api_codes', {})[api] = code
@@ -314,3 +347,4 @@ def failed(api, seconds=60, host=False, *, code='rate_limited', primary=True):
             if until >= state.get(key,0):
                 state[key] = until
                 state["primary_code"] = code
+        return max(pause, deadlines[api]-now, state.get("primary_until",0)-now)

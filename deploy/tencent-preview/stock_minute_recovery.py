@@ -436,6 +436,14 @@ def fetch_batch(codes, day, request, outcomes, deadline, *, end="15:00:59"):
     return False if recoverable else None
 
 
+def archive_pause(now):
+    # A bulk worker otherwise reacquires the shared lock every three seconds.
+    # Leave the existing :x9:22 feature window clear, outside of its lock.
+    seconds = now.second + now.microsecond / 1e6
+    wait = 24 - seconds if now.minute % 10 == 9 and 13 <= seconds < 24 else 0
+    return max(release_window_delay(now), wait)
+
+
 def main():
     parser=ArgumentParser()
     parser.add_argument("mode",choices=("latest","session","midday"))
@@ -457,7 +465,7 @@ def main():
             raise SystemExit("Primary data credential unavailable")
         FIELDS["stk_mins"]="ts_code,trade_time,close"
         def request(params):
-            pause=release_window_delay(shanghai_now())
+            pause=archive_pause(shanghai_now())
             if pause:
                 time.sleep(pause)
             with relay_guard():

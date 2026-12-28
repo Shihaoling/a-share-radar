@@ -188,7 +188,7 @@ def completed_stock_quotes(path, day):
 
 
 def queue_retry(history, batch, now, delay, error):
-    due = now + timedelta(seconds=max(60, delay))
+    due = now + timedelta(seconds=max(18 if error == "transport_error" else 60, delay))
     history.execute("""INSERT INTO retries VALUES (?,?,?,?, 'awaiting_retry')
                        ON CONFLICT(api, minute) DO UPDATE SET due=excluded.due, error=excluded.error,
                        status=excluded.status""", (batch, now.isoformat()[:16], due.isoformat(), error))
@@ -660,6 +660,12 @@ def start(args):
                         delay = failure.retry_seconds or 60
                         host_cooldown = failure.host or failure.code == "rate_limited"
                         queue_retry(history, batch, shanghai_now(), delay, failure.code)
+                        if failure.code == "transport_error" and not host_cooldown and 0 < delay < 60:
+                            # The gate already recorded the one-off connection hold.
+                            # Use that deadline, without rounding it up to a minute.
+                            receipt["transient_timeout_pause_s"] = delay
+                            restore_gate_cooldowns(schedule, shanghai_now())
+                            delay = 0
                     receipt.update(event="request_deferred" if deferred else "source_failure", code=failure.code,
                                    provider_code=failure.provider_code)
                 finally:

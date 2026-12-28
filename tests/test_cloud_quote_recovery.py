@@ -159,6 +159,16 @@ class RelayRecoveryTests(unittest.TestCase):
             self.assertNotIn("recovered", json.loads(light.read_bytes()))
         self.assertFalse(self.db.in_transaction)
 
+    def test_only_a_confirmed_short_transport_pause_changes_the_recorded_deadline(self):
+        for reason,delay,expected in [("transport_error",18,18),("transport_error",60,60),
+                                      ("rate_limited",18,60),("http_error",180,180)]:
+            with self.subTest(reason=reason,delay=delay):
+                at=now("10:43:08")
+                relay.queue_retry(self.db,"rt_idx_k",at,delay,reason)
+                stamp,error,status=self.db.execute("SELECT due,error,status FROM retries").fetchone()
+                self.assertEqual((datetime.fromisoformat(stamp)-at).total_seconds(),expected)
+                self.assertEqual((error,status),(reason,"awaiting_retry"))
+
     def test_stock_retry_records_observation_without_claiming_stock_history(self):
         self.retry("rt_k", "10:01")
         latest = {"600000.SH": quote("10:02:20", 12, "600000.SH")}

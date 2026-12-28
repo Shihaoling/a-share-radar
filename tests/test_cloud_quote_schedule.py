@@ -234,6 +234,26 @@ class CloudQuoteScheduleTests(unittest.TestCase):
         self.assertIsNone(schedule.admit(now+timedelta(seconds=12)))
         self.assertEqual(schedule.admit(now+timedelta(seconds=15)),"rt_k")
 
+    def test_one_transport_hold_keeps_the_next_quote_slot_and_both_rolling_caps(self):
+        # Replay the morning in which a timeout at :03 lasted five seconds
+        # and the stock timeout at :10 lasted nine. No catch-up starts.
+        schedule=QuoteSchedule(ACTIVE)
+        opening=at("10:43:00")
+        first=opening+timedelta(seconds=3)
+        self.assertEqual(schedule.admit(first),"rt_idx_k")
+        with patch("relay_quotes.gate_delay",side_effect=lambda k: (18 if k=="rt_idx_k" else 0,0)):
+            restore_gate_cooldowns(schedule,at("10:43:08"))
+        schedule.finish(at("10:43:08"))
+        self.assertEqual(schedule.admit(at("10:43:10")),"rt_k")
+        with patch("relay_quotes.gate_delay",side_effect=lambda k: (18 if k=="rt_k" else 7,0)):
+            restore_gate_cooldowns(schedule,at("10:43:19"))
+        schedule.finish(at("10:43:19"))
+        events=collect(schedule,at("10:43:19"),60)
+        self.assertEqual([(t.strftime("%H:%M:%S"),k) for t,k in events],
+                         [("10:43:35","rt_idx_k"),("10:43:42","rt_k"),
+                          ("10:44:03","rt_idx_k"),("10:44:10","rt_k")])
+        self.assertEqual(len(schedule.starts),4)
+
     def test_midday_endpoint_pause_does_not_stop_healthy_stocks_after_reopen(self):
         schedule = QuoteSchedule(PROFILE)
         before_lunch = at("11:29:48")

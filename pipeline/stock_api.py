@@ -193,8 +193,10 @@ def _service_errors(api, now, *, event=None, transport_retry=60, redirect_retry=
     status = response.get("http_status")
     outcome = ("http_429" if status == 429 else "provider_429" if limited and failure.provider_code == 429
                else "provider_rate_limited" if limited else failure.code)
-    failed(api, failure.retry_seconds or 60, host=failure.host or limited,
-           code="rate_limited" if limited else failure.code, primary=primary)
+    pause = failed(api, failure.retry_seconds or 60, host=failure.host or limited,
+                   code="rate_limited" if limited else failure.code, primary=primary, transport=transport)
+    if transport and pause and pause < 60:
+        failure.retry_seconds = pause
     finish_request(api, event, outcome, duration_ms, status, transport)
     raise failure from None
 

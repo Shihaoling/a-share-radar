@@ -125,6 +125,71 @@ class SameGateTests(unittest.TestCase):
             self.assertEqual(gate.request_usage()["realtime_min_gap"],5)
         self.assertNotIn("private-", self.path.read_text())
 
+    def test_only_one_local_timeout_returns_to_the_next_existing_quote_turn(self):
+        with patch.object(gate,"_worker",return_value="relay_quotes"), patch.object(gate.time,"time",return_value=2000) as clock:
+            def timeout(api,expected):
+                c=_Client("",{},NOW)
+                c.opener=Mock()
+                c.opener.open.side_effect=TimeoutError()
+                with self.assertRaises(_Failure) as caught:
+                    c.request(api,{})
+                c.opener.open.assert_called_once()
+                self.assertEqual(caught.exception.code,"transport_error")
+                self.assertEqual(caught.exception.retry_seconds,expected)
+                self.assertEqual(gate.gate_delay(api)[0],expected)
+            timeout("rt_idx_k",18)
+            clock.return_value=2007
+            timeout("rt_k",18)
+            clock.return_value=2032
+            timeout("rt_idx_k",60)
+            clock.return_value=2064
+            self.assertEqual(gate.gate_delay("rt_idx_k")[0],28)
+            clock.return_value=2340
+            timeout("rt_idx_k",18)
+            self.assertEqual(gate.request_usage()["starts_last_60s"],1)
+
+    def test_pause_does_not_shorten_provider_holds_or_affect_other_workers(self):
+        with patch.object(gate.time,"time",return_value=2000) as clock:
+            def failure(api="rt_idx_k",kind="read_timeout"):
+                return gate.failed(api,60,code="transport_error",transport=kind)
+            self.assertEqual(failure(),60)
+            with patch.object(gate,"_worker",return_value="relay_quotes"):
+                self.assertEqual(failure("news"),60)
+                self.assertEqual(failure("rt_k","reset_on_open"),60)
+                clock.return_value=2100
+                gate.failed("rt_idx_k",180,code="rate_limited",host=True)
+                self.assertEqual(failure(),180)
+                self.assertEqual(gate.gate_state("rt_idx_k")[::2],(180,"rate_limited"))
+                self.assertEqual(gate.gate_state("rt_k")[0],180)
+                clock.return_value=2500
+                gate.finish_request("rt_k",gate.reserve_request("rt_k",5,10)[3],"http_429",10,429)
+                clock.return_value=2700
+                self.assertEqual(failure(),60)
+                clock.return_value=3500
+                self.assertEqual(failure(),18)
+
+    def test_background_work_yields_to_final_pair_only_with_recent_collector_activity(self):
+        for hour,minute in [(11,30),(15,0)]:
+            start=NOW.replace(hour=hour,minute=minute,second=0).timestamp()
+            with self.subTest(hour=hour),patch.object(gate.time,"time",return_value=start+33) as clock:
+                self.assertEqual(gate.gate_delay("stk_mins"),(0,0))
+                clock.return_value=start-18
+                with patch.object(gate,"_worker",return_value="relay_quotes"):
+                    gate.finish_request("rt_k",gate.reserve_request("rt_k",5,10)[3],"ok",300)
+                clock.return_value=start+28
+                self.assertEqual(gate.gate_delay("news"),(0,0))
+                clock.return_value=start+29.5
+                self.assertEqual(gate.gate_delay("stk_mins"),(0,17.5))
+                self.assertEqual(gate.reserve_request("anns_d",6,5)[2:],
+                                 ("budget_exhausted",None))
+                self.assertEqual(gate.reserve_request("news",6,40)[:3],(0,17.5,None))
+                for second,api in [(33,"rt_idx_k"),(41,"rt_k")]:
+                    clock.return_value=start+second
+                    self.assertIsNotNone(gate.reserve_request(api,5,10)[3])
+                clock.return_value=start+47
+                self.assertIsNotNone(gate.reserve_request("stk_mins",6,15)[3])
+                self.assertEqual(gate.request_usage()["starts_last_60s"],3)
+
     def test_typed_transport_errors_are_recorded_without_any_exception_text(self):
         cases=[("dns",URLError(socket.gaierror(-2,"private-origin")),False),
                ("connect_refused",URLError(ConnectionRefusedError()),False),

@@ -25,6 +25,13 @@ def bar(code, minute="09:31", close=7.1):
 
 
 class MinuteRecoveryTests(unittest.TestCase):
+    def test_bulk_wait_happens_before_feature_slot_and_never_delays_the_next_minute(self):
+        for t,w in [("11:49:12",0),("11:49:13",11),("11:49:21.5",2.5),("11:49:24",0),
+                    ("11:50:15",0),("14:18:13",0),("19:22:00",18)]:
+            with self.subTest(t=t):
+                at=datetime.fromisoformat(DAY+"T"+t+"+08:00")
+                self.assertEqual(recovery.archive_pause(at),w)
+
     def fixture(self, n=4):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
