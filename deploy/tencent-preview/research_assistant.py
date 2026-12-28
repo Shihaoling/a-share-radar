@@ -1367,6 +1367,16 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         return finish("当前列表没有匹配的条目。请在所需快讯或公告旁点“问助手”再试。",[])
     if store is None:
         store=snapshots(now)
+    if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
+            and packet.get("suggested_skill") in (None,"instrument","funds","otc_funds","metrics","valuations")
+            and re.search("分红|派息|派现|现金股息|除息|除净|股权登记日|发放日", packet["question"])):
+        import research_dividends
+        if isinstance(store, Published):
+            store.distributions_enabled = True
+        if cash_reply := research_dividends.answer(store, packet["question"], context):
+            emit("step", label="核对现金分红、日期与分红率",
+                 detail=cash_reply[1][0]["label"] if cash_reply[1] else "区分同名标的与份额")
+            return finish(cash_reply[0],cash_reply[1],view=cash_reply[2])
     if (not (summary or pinned_report or story or pair) and page!="admin"
             and packet.get("suggested_skill") in (None,"instrument","holdings","market","funds")):
         from research_ownership import answer as ownership_answer

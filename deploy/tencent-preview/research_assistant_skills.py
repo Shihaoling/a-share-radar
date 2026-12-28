@@ -734,7 +734,13 @@ class Published:
                 capital.extend(project(r, ("key","label","basis","as_of","period_start","previous_date","unit","inflow","outflow","net","precision_shares","coverage","source"))
                                for r in item.get("series", []) if usable(r.get("as_of"))
                                and any(number(r.get(k)) for k in ("inflow","outflow","net")))
-        return {"liquidity":liquidity,"valuation_comparison":historical,"capital_flows":capital}
+        result = {"liquidity":liquidity,"valuation_comparison":historical,"capital_flows":capital}
+        if (kind in ("stock","fund") and include_flows and not requested
+                and getattr(self, "distributions_enabled", False)):
+            from research_dividends import compact
+            if dividends := compact(self, kind, code):
+                result["cash_distributions"] = dividends
+        return result
 
     def fund_search(self, words, requested, context, *, otc):
         """Resolve an explicit fund/topic using its valuation date, independently of the NAV date."""
