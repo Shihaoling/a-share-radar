@@ -709,7 +709,7 @@ def compact_background(packet, previous_ids, protected):
     return [first,*(item for item in packet[1:] if not repeated(item))]
 
 
-_INTERNAL = re.compile(r"\b(?:new_ids|allow_news|allow_policies|previous_summary|official_policies|article_ids|background|policy_refs|window_start)\b|本轮无新增|未提供新增材料", re.I)
+_INTERNAL = re.compile(r"\b(?:new_ids|allow_news|allow_policies|previous_summary|official_policies|article_ids|background|policy_refs|window_start)\b|本轮无新增|未提供新增材料", re.I | re.ASCII)
 
 
 def readable_digest(value):

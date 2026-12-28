@@ -134,7 +134,7 @@ class MajorNews(unittest.TestCase):
             self.db.execute("INSERT INTO digest_members VALUES (?,?)", (old["date"],fresh["id"]))
             self.db.execute("INSERT INTO digests VALUES (?,?)", (old["date"],json.dumps(old)))
             self.db.execute("INSERT INTO digests VALUES (?,?)", (DAY,json.dumps({"date":DAY,
-                "summary":"本轮无新增 new_ids，依据 background。","window_start":news.digest_window(DAY)[0]})))
+                "summary":"本期new_ids为空，本次没有可供核实的信息。","window_start":news.digest_window(DAY)[0]})))
         self.assertFalse(news.pending_digest_day(self.db, DAY, NOW.isoformat()))
         with patch.object(news, "infer_article") as model:
             news.update_digest(self.db, "", DAY)
@@ -145,6 +145,12 @@ class MajorNews(unittest.TestCase):
         self.assertNotIn("new_ids", json.dumps(feed))
         self.collect([feature(text="央行本次决定下调利率，明日起执行新的标准。")])
         self.assertEqual(news.pending_digest_day(self.db, DAY, NOW.isoformat()), DAY)
+
+    def test_diagnostic_keys_touching_chinese_text_cannot_be_published(self):
+        for keyword in ("new_ids", "allow_news", "allow_policies", "background", "article_ids", "policy_refs"):
+            self.assertFalse(news.readable_digest({"summary":"本期"+keyword+"为空，仅提供背景。"}))
+            self.assertFalse(news.readable_digest({"summary":"政策动态","watch":[{"text":"查询"+keyword+"数据"}]}))
+        self.assertTrue(news.readable_digest({"summary":"本期有新的就业数据发布。"}))
 
     def test_idle_client_cannot_wait_into_the_next_quote_slot(self):
         reserve = lambda: major._IdleClient.start(major.CHANNEL, {"primary":True})
