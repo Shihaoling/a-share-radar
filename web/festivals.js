@@ -1,7 +1,7 @@
 // 岁时 is an optional layer. No market feed, account, navigation or trading
 // calendar is read or written. A blocked storage API only affects persistence.
 import {calendar} from './festival-calendar.js?v=5541748916eb6a83';
-import {DAY,beijingDate,almanac,themeForDay,categories,festivals,byId} from './festival-days.js?v=96c6b19260abe95b';
+import {DAY,beijingDate,almanac,themeForDay,snowySearch,categories,festivals,byId} from './festival-days.js?v=d8aa2446cd701b9f';
 
 const root=document.documentElement, app=document.getElementById('app');
 const optOut='guanlan.seasons.off', preview='guanlan.seasons.preview';
@@ -30,7 +30,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=65e24008b4458849';
+    css.href='/festivals.css?v=be860ea7298a9c30';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -83,6 +83,13 @@ function mark(cls){
 }
 const seal=mark('festival-seal'), small=mark('festival-small'), charm=mark('festival-charm');
 const harbour=picture('shore'), panorama=picture('wide'), mini=picture('compact');
+// This ornament is a sibling of the native input. It never reads the
+// search string or receives pointer, keyboard or composition events.
+const snow=isWorkbench?el('span','search-snow'):null;
+if(snow){
+  snow.setAttribute('aria-hidden','true');
+  for(let i=0;i<5;i++)snow.append(el('i',''));
+}
 const logo=el('img','festival-logo');
 logo.alt='';
 const standalone=document.querySelector('.masthead a[href$="#overview"]:not([data-go-back]),.mast .brand,.reader-brand');
@@ -91,6 +98,7 @@ function quietMode(){
   return reduce.matches||contrast.matches||!!navigator.connection?.saveData;
 }
 function clearAir(){
+  snow?.removeAttribute('data-drift');
   stopAir?.();
   stopAir=null;
 }
@@ -107,9 +115,18 @@ function syncAir(){
     document.querySelectorAll('.festival-effect').forEach(node=>node.remove());
     return;
   }
+  snow?.setAttribute('data-drift','');
   if(!active||!atmosphere)return;
   const scene=isWorkbench?(mobile.matches?mini:desktop.matches?harbour:null):null;
   stopAir=atmosphere(active,{workbench:isWorkbench,day,phone:mobile.matches,scene,preview:showingSample});
+}
+
+function placeSnow(){
+  if(!snow)return;
+  const search=shell?.querySelector('.market-search');
+  if(search&&snowySearch(active,root.dataset.almanac)){
+    if(snow.parentNode!==search)search.append(snow);
+  }else snow.remove();
 }
 
 function mount(){
@@ -121,6 +138,7 @@ function mount(){
   brand?.append(seal);
   small.classList.toggle('fest-long',bar?.querySelector('.mast-session')?.textContent.trim().length>3);
   bar?.querySelector('.mast-wordmark')?.after(small);
+  placeSnow();
   if(!active)return;
   brand?.querySelector('.brand-symbol')?.append(logo);
   shell.querySelector('.shore')?.append(harbour);
@@ -128,7 +146,7 @@ function mount(){
   bar?.querySelector('.market-search')?.append(mini);
 }
 // Daylight, paper, evening, night, navigation ink, reflected light. Use
-// separate, contrast-tested pigments for the frame and the painted panels.
+// the same six pigments for the frame, surfaces and reading controls.
 const papers={
   ruby:   'f9b2aa fff0e3 551023 230d19 7c1f31 ffda9a',
   red:    'ffc3a8 fff1df 561827 2a101d 892231 ffd78f',
@@ -244,7 +262,10 @@ async function refresh(){
   if(!fest&&!isWorkbench&&!active&&disabled){syncFrame(null);return;}
   if(active===fest&&daylight()===day&&showingSample===!!selected){
     syncFrame(active);
-    if(active&&!stopAir)syncAir();
+    // An ordinary winter day has a snow cap but no atmosphere worker.
+    // The same shell can survive a preference change or a season boundary.
+    placeSnow();
+    if(!stopAir)syncAir();
     return;
   }
   try{

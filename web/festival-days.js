@@ -2,6 +2,11 @@
 export const DAY = 86400000;
 export const beijingDate = now => Math.floor((now + DAY / 3) / DAY) * DAY;
 
+// A snow scene can be previewed outside winter. A different preview replaces it.
+export const snowySearch = (fest,season) => fest
+  ? fest.motion==='snow'||fest.id==='countdown'||fest.id==='newyear'
+  : season==='winter';
+
 const groups = ['传统佳节', '生活与纪念', '世界节日', '二十四节气'];
 // id, name, visual, two-character seal, caption, motion. Each seal fits the same slot.
 const traditional = [

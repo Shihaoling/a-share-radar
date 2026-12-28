@@ -202,7 +202,7 @@
   // Optional enhancement. Keep native dates/selects when the controls cannot load.
   const skin = document.createElement('link');
   skin.rel='stylesheet';
-  skin.href='/glass-controls.css?v=6dd531c8fec8085f';
+  skin.href='/glass-controls.css?v=cbf8d5858d039667';
   skin.fetchPriority='low';
   skin.onload=()=>import('/glass-controls.js?v=78c75b526d8afaa7').catch(()=>{});
   document.head.append(skin);

@@ -103,7 +103,7 @@
     try {localStorage.setItem(effortKey,selectedEffort);} catch {}
     paintEffort();
   });
-  if (!window.GuanlanGlass) import('/liquid-glass.js?v=f111da45a5943738').then(paintEffort).catch(()=>{});
+  if (!window.GuanlanGlass) import('/liquid-glass.js?v=54104811ee7de8d4').then(paintEffort).catch(()=>{});
   paintEffort();
   let focusedFund = '';
   function pageContext() {

@@ -1,4 +1,4 @@
-/* 观澜 · 岁时. Do not recolour quote, sector or chart tokens. */
+/* 观澜 · 岁时. Directional colours and multi-series legends stay independent. */
 :root {
   --fest-serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
 }
@@ -67,6 +67,60 @@
 }
 @container (width < 84px) {#app .topbar>.festival-wide>* {display:none}}
 #app .market-search .festival-compact {display:none}
+
+/* A shallow drift straddles just the top rim. Two banks share one small,
+   local silhouette. The loose grains rise once per visit to the input. */
+#app .search-snow {
+  position:absolute;z-index:1;inset:-10px 10px auto;height:14px;
+  pointer-events:none;user-select:none;
+  --snow-bank:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 14' preserveAspectRatio='none'%3E%3Cpath fill='%23b9cfe3' d='M1 10Q3 6 11 6Q19 1 29 4Q41-1 49 4Q54 3 62 6Q66 5 74 7Q91 2 100 6Q108 5 115 8L147 9Q152 11 144 11H100Q95 15 90 12Q81 10 68 11L41 12Q32 12 26 13Q19 13 16 11Q2 13 1 10Z'/%3E%3Cpath fill='%23fafdff' d='M1 10Q3 5 11 5Q16 1 28 3Q40-2 49 3Q56 2 62 5Q68 4 74 6Q90 1 100 5Q108 4 115 7Q123 6 130 8Q145 7 149 10Q119 10 103 9Q94 12 89 10Q65 8 47 10T25 11Q18 9 14 10Z'/%3E%3Cpath fill='%23e3f0fa' d='M15 8Q23 5 36 6Q28 6 25 9L18 8M64 8Q77 8 84 6Q81 8 72 9Z'/%3E%3C/svg%3E")
+}
+#app .search-snow::before,#app .search-snow::after {
+  content:"";position:absolute;bottom:0;left:0;width:min(43%,153px);height:100%;
+  background:var(--snow-bank) center / 100% 100% no-repeat;
+  transform-origin:50% 70%
+}
+#app .search-snow::after {left:auto;right:1%;width:min(26%,90px);height:76%;bottom:1px;scale:-1 1}
+#app .search-snow i {
+  --lift:-9px;--drift:6px;position:absolute;top:7px;width:3px;height:3px;border-radius:50%;
+  background:#fff;box-shadow:2px 1px 0 -1px #edf8ff,0 1px 1px #47566e40
+}
+#app .search-snow i:first-child {left:5%;--lift:-8px;--drift:-5px}
+#app .search-snow i:nth-child(2) {left:19%;--lift:-11px;--delay:90ms}
+#app .search-snow i:nth-child(3) {left:43%;--lift:-6px;--delay:220ms;width:5px;--drift:9px}
+#app .search-snow i:nth-child(4) {right:18%;--delay:150ms;--drift:-7px}
+#app .search-snow i:last-child {right:7%;--delay:40ms;--lift:-6px}
+@media(prefers-reduced-motion:no-preference) {
+  #app .search-snow[data-drift]::before,#app .search-snow[data-drift]::after {
+    animation:snow-settle 2.4s ease-out backwards
+  }
+  #app .search-snow[data-drift]::after {animation-delay:.33s}
+  #app .market-search:focus-within .search-snow[data-drift] i {
+    animation:snow-lift 1.3s var(--delay,0ms) ease-in-out
+  }
+  @media(hover:hover) and (pointer:fine) {
+    #app .market-search:hover .search-snow[data-drift] i {
+      animation:snow-lift 1.3s var(--delay,0ms) ease-in-out
+    }
+  }
+}
+@keyframes snow-settle {
+  from {transform:scale(.74,.08);opacity:.15}
+  48% {transform:scale(.98,.61);opacity:1}
+  to {transform:scale(1)}
+}
+@keyframes snow-lift {
+  35% {transform:translate(calc(var(--drift) * .7),var(--lift)) scale(1.22)}
+  57% {transform:translate(var(--drift),calc(var(--lift) * .87))}
+  88% {transform:translate(1px,0) scale(.88)}
+}
+@media(max-width:760px) {
+  #app .search-snow {top:-8px;height:11px}
+  #app .search-snow i {top:5px}
+  #app .search-snow i:nth-child(n) {--lift:-6px}
+}
+@media(forced-colors:active),(prefers-contrast:more),print {#app .search-snow {display:none}}
+
 @media(min-width:761px){
   #app .topbar:has(.festival-wide) .market-search {flex-grow:10}
   #app .topbar:not(:has(.market-search))>.festival-wide {max-width:300px}
@@ -445,6 +499,146 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
     --frame-soft:color-mix(in srgb,var(--frame-text) 86%,var(--almanac-evening));
     --frame-light:color-mix(in srgb,var(--frame-flare) 54%,var(--almanac-night));
   }
+}
+@media screen and (forced-colors:none) {
+  /* Carry the same pigments through the desk. The canvas shows through
+     cards. Menus, sticky rows and readers keep an opaque surface. */
+  :root[data-market-theme][data-almanac] {
+    --market-surface:color-mix(in srgb,var(--almanac-paper) 78%,white);
+    --market-ink:color-mix(in srgb,var(--almanac-link) 36%,#1d1721);
+    --market-muted:color-mix(in srgb,var(--market-ink) 84%,var(--almanac-paper));
+    --market-link:var(--frame-hue);
+    --market-price:color-mix(in srgb,var(--frame-hue) 90%,var(--almanac-evening));
+    --market-raised:color-mix(in srgb,var(--market-surface) 93%,var(--almanac-link));
+    --market-hover:color-mix(in srgb,var(--market-surface) 86%,var(--frame-hue));
+    --market-recess:var(--market-raised);
+    --market-border:color-mix(in srgb,var(--market-surface) 78%,var(--frame-hue));
+    --market-grid:color-mix(in srgb,var(--frame-hue) 24%,transparent);
+    --ink:var(--market-ink);--muted:var(--market-muted);--line:var(--market-border);
+    --blue:var(--market-link);--blue-pale:var(--market-hover);--card:var(--market-surface);
+    --sea:var(--market-link);
+    --up:#94102b;--down:#00513c;
+    --workspace-accent:var(--market-link);
+    --workspace-edge:color-mix(in srgb,var(--frame-hue) 23%,transparent);
+    --workspace-base:var(--glass-tint);
+    --workspace-tint:color-mix(in srgb,var(--market-hover) 74%,var(--market-surface));
+    --workspace-shadow:0 9px 24px -15px var(--glass-shadow);
+    --coast:linear-gradient(150deg,var(--frame-hue),color-mix(in srgb,var(--frame-hue) 57%,var(--almanac-day)));
+    --ripple:linear-gradient(116deg,color-mix(in srgb,var(--frame-hue) 7%,transparent),transparent 53%,var(--glass-accent));
+    --glass-tint:color-mix(in srgb,var(--market-surface) calc(35% + 28% * var(--midlight,0)),transparent);
+    --glass-frame:var(--workspace-edge);
+    --glass-accent:color-mix(in srgb,var(--almanac-day) 15%,transparent);
+    --glass-edge:var(--frame-edge);
+    --glass-shadow:color-mix(in srgb,var(--almanac-night) 22%,transparent);
+    --gl-line:var(--frame-edge);
+    --gl-edge:var(--workspace-edge);
+    --gl-shade:color-mix(in srgb,var(--almanac-evening) 14%,transparent);
+    --gl-track:color-mix(in srgb,var(--market-surface) 29%,transparent);
+    --gl-refracted:color-mix(in srgb,var(--almanac-day) 38%,transparent);
+    --gl-color:var(--market-ink);
+    --gl-chip:color-mix(in srgb,var(--market-surface) 67%,transparent);
+    --gl-selected:color-mix(in srgb,var(--almanac-day) 62%,var(--market-surface));
+    --gl-pop:var(--market-surface)
+  }
+  :root[data-almanac]:is([data-market-theme=night],[data-market-theme=dusk]) {
+    --market-surface:color-mix(in srgb,var(--almanac-night) 61%,var(--almanac-evening));
+    --market-ink:color-mix(in srgb,white 80%,var(--almanac-day));
+    --market-muted:color-mix(in srgb,var(--market-ink) 82%,var(--almanac-evening));
+    --market-raised:color-mix(in srgb,var(--market-surface) 91%,var(--almanac-day));
+    --market-price:var(--almanac-glow);
+    --up:color-mix(in srgb,#ffa4ad,#ffbfca calc(100% * var(--midlight,0)));
+    --down:color-mix(in srgb,#68dbb2,#90f8ce calc(100% * var(--midlight,0)));
+    --market-grid:color-mix(in srgb,var(--almanac-day) 23%,transparent);
+    --glass-tint:color-mix(in srgb,var(--market-surface) calc(26% + 32% * var(--midlight,0)),transparent);
+    --glass-rim:color-mix(in srgb,var(--almanac-paper) 28%,transparent);
+    --glass-shadow:#0005;
+    --glass-accent:color-mix(in srgb,var(--almanac-day) 6%,transparent);
+    --gl-bright:color-mix(in srgb,var(--almanac-paper) 44%,transparent);
+    --gl-track:color-mix(in srgb,var(--almanac-night) 30%,transparent);
+    --gl-track-light:var(--gl-line);
+    --gl-catch:color-mix(in srgb,var(--almanac-paper) 26%,transparent);
+    --gl-refracted:color-mix(in srgb,var(--almanac-glow) 13%,transparent);
+    --gl-halo:var(--gl-bright);
+    --gl-chip:color-mix(in srgb,var(--market-raised) 76%,transparent);
+    --gl-selected:color-mix(in srgb,var(--almanac-day) 19%,var(--market-surface));
+    --gl-shade:#0005
+  }
+  /* Secondary data labels previously used fixed colours on light backgrounds. */
+  :root[data-almanac] #app :is(.directory-details,.metric-help,.research-retry,.secondary-details summary) {color:var(--market-link)}
+  :root[data-almanac] #app :is(.chart-data-note,.chart-footer,.leader-rank,.inline-note,.brief-references,.footnote,
+    .theme-heading,.quant-label,.quant-date,.quant-card p,.info-strip,.sentiment-method,.sentiment-counts,
+    .empty p,.equity-pagination span,.mini-info p,.kv span,.stock-table td:not(.field-name,.field-price,.up,.down),.neutral:not(.stat-card)) {color:var(--market-muted)}
+  :root[data-almanac] #app :is(.leader-row,.quant-card strong,.sentiment-score,.sentiment-counts strong) {color:var(--market-ink)}
+  :root[data-almanac] #app :is(.trend-level-0,.trend-pending,.banner:not(.demo,.conflict)) {
+    color:var(--market-muted);background:var(--market-raised);border-color:var(--market-border)
+  }
+  :root[data-almanac] #app .switch:not(:checked) {background:color-mix(in srgb,var(--market-muted) 46%,var(--market-surface))}
+  :root[data-almanac] #app .switch:checked {background:var(--almanac-link)}
+  :root[data-almanac] #app .economic-grid td {background:var(--glass-tint)}
+  :root[data-almanac] #app .economic-grid :is(th,.is-past,.economic-outside) {background:var(--market-raised);color:var(--market-muted)}
+  :root[data-almanac] #app .economic-grid .economic-day {color:var(--market-ink)}
+  :root[data-almanac] #app .economic-grid .is-past .economic-day {color:var(--market-muted)}
+  :root[data-almanac] #app .economic-grid .is-today {background:var(--market-hover)}
+  :root[data-almanac] #app .economic-grid .is-today .economic-day {color:var(--market-link)}
+  :root[data-almanac] #app .is-today .economic-day time {background:var(--almanac-link);color:white}
+  :root[data-almanac] #app .economic-grid td:not(.is-past) .economic-event {
+    color:var(--market-link);background:var(--workspace-tint)
+  }
+  :root[data-almanac] #app .economic-grid .economic-event:is(:hover,:focus-visible,[aria-pressed=true]) {
+    background:var(--market-hover);border-color:var(--market-link);color:var(--market-ink)
+  }
+  :root[data-almanac] #app .sw-tile {
+    background-color:color-mix(in srgb,var(--sw-color) var(--sw-fill),var(--glass-tint))
+  }
+  :root[data-almanac]:is([data-market-theme=day],[data-market-theme=dawn]) #app .sw-tile {
+    --up:#880724;--down:#004933
+  }
+  :root[data-almanac] :is(.research-heading .research-status,#asset-common-time,#research-date,.metric-info dt,
+    .metric-context,.ac-time,.ac-context,.ac-legend,.ac-note,.ac-empty,.site-beian a) {color:var(--market-muted)}
+  :root[data-almanac] :is(.metric-info dd,.research-metric .metric-value) {color:var(--market-ink)}
+  :root[data-almanac] :is(.research-heading .research-retry,.metric-info summary) {color:var(--market-link)}
+  :root[data-almanac] #asset-chart .ac-head h2::before {background:var(--coast)}
+  :root[data-almanac] #asset-chart :is(.ac-dot,.ac-focus).ac-price {fill:var(--market-price)}
+  :root[data-almanac] :is(.val-detail,.vd-root) {
+    --v-ink:var(--market-ink);--v-sub:var(--market-muted);--v-accent:var(--market-link);
+    --v-panel:var(--market-surface);--v-line:var(--market-border)
+  }
+  :root[data-almanac] #asset-chart .asset-chart-view {--market-price:inherit}
+  :root[data-almanac][data-market-theme] body:has(.study-nav,.vd-root) {
+    --study-mark:var(--coast);--study-sea:var(--market-link);--study-shine:var(--ripple)
+  }
+  :root[data-almanac] dialog.cycle-dialog {
+    --cy-ink:var(--market-ink);--cy-soft:var(--market-muted);--cy-accent:var(--market-link);
+    --cy-paper:var(--market-surface);--cy-panel:var(--market-raised);--cy-border:var(--market-border);
+    --cy-line:var(--market-price);--cy-wash:var(--glass-accent)
+  }
+  :root[data-almanac][data-market-theme] #research-assistant {
+    --assistant-rim:var(--glass-rim);
+    --action-paint:linear-gradient(128deg,var(--almanac-link),var(--almanac-evening));
+    --assistant-base:var(--market-surface);--assistant-sheet:var(--market-raised);--assistant-edge:var(--market-border);
+    --assistant-ink:var(--market-ink);--assistant-soft:var(--market-muted);--assistant-key:var(--market-link)
+  }
+  :root[data-almanac] #research-assistant .assistant-form-bar :is(button,#assistant-send),
+  :root[data-almanac] #research-assistant .assistant-effort .glass-nav-lens {
+    --glass-lens-rim:var(--glass-rim);
+    color:white;background:var(--action-paint)
+  }
+  :root[data-almanac] #research-assistant .assistant-effort .glass-nav-lens::after {
+    background:var(--gl-glint),linear-gradient(143deg,#fff2,transparent 41%,var(--frame-edge));
+    box-shadow:var(--gl-inset)
+  }
+  :root[data-almanac] #research-assistant :is(.assistant-question,.assistant-history-menu) {
+    color:var(--assistant-ink);background:var(--assistant-sheet);border-color:var(--assistant-edge)
+  }
+  :root[data-almanac] #research-assistant .assistant-toggle {border-color:var(--glass-frame)}
+  @media (prefers-contrast:more),(prefers-reduced-transparency:reduce) {
+    :root[data-market-theme][data-almanac] {
+      --glass-tint:var(--market-surface);--gl-chip:var(--market-raised);
+      --gl-track:var(--market-raised);--gl-selected:var(--market-hover)
+    }
+  }
+}
+@media screen {
   :root[data-almanac] #app :is(.sidebar,.topbar) {
     --nav-ink:var(--frame-text);--nav-secondary:var(--frame-soft);
     --nav-link:var(--frame-hue);--nav-hover:color-mix(in srgb,var(--frame-hue) 9%,transparent);

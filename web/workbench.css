@@ -883,8 +883,11 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
 }
 
 /* Prices sit on a clear surface. Only the selected index has a strong edge. */
-#app #overview-trend .panel {
-  background:var(--workspace-light),radial-gradient(ellipse 65% 38% at 4% 0%,#47b8e515,transparent),var(--workspace-base)
+#app :is(#overview-trend,#overview-sector-trend) .panel {
+  background:var(--workspace-light),var(--workspace-base)
+}
+@media (prefers-contrast:more),(prefers-reduced-transparency:reduce) {
+  #app :is(#overview-trend,#overview-sector-trend) .panel {background:var(--market-surface)}
 }
 #app #overview-trend .panel-title {letter-spacing:.02em}
 #app .chart-meta :is(.up,.down,.neutral) {border-radius:8px;background:color-mix(in srgb,currentColor 9%,transparent);padding:3px 8px;line-height:1.45}
@@ -931,7 +934,7 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
 #app .glance-reading[aria-expanded=true] {background:var(--market-surface);box-shadow:var(--workspace-shadow)}
 #app .weekly-brief>summary>svg {transition:transform .2s}
 #app .weekly-brief[open]>summary>svg {transform:rotate(90deg)}
-#app .current-trend .directory-details {font-weight:550;text-decoration:none;font-size:12px}
+#app .current-trend .directory-details {font-weight:550;text-decoration:none;font-size:12px;color:var(--market-link)}
 #app .current-trend .directory-details:hover {text-decoration:underline}
 /* Motion is triggered by an explicit navigation. Fresh quotes replace data without
    replaying the entrance, and the plot's coordinate system never moves. */
@@ -1220,7 +1223,7 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
   content:"";display:inline-block;width:20px;height:20px;flex:none;background:var(--workspace-accent);
   mask:var(--section-symbol) center/contain no-repeat
 }
-#app .market-overview>[data-overview-section=reading] {background:var(--workspace-light),linear-gradient(120deg,#459dff0d,transparent 49%),var(--workspace-base)}
+#app .market-overview>[data-overview-section=reading] {background:var(--workspace-light),linear-gradient(120deg,color-mix(in srgb,var(--market-price) 5%,transparent),transparent 49%),var(--workspace-base)}
 #app .market-overview>[data-overview-section=reading]>.panel-head>div {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 14px;width:100%}
 #app .market-overview>[data-overview-section=reading] .panel-subtitle {margin:0}
 #app .market-commentary .market-summary {font-size:15px;line-height:1.8;font-weight:500;letter-spacing:.01em}
@@ -1238,7 +1241,7 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
 #app .market-overview .glance-reading {transition:background-color .15s,box-shadow .18s}
 #app .market-overview .glance-reading strong {letter-spacing:-.018em;font-variant-numeric:tabular-nums}
 #app .market-overview .glance-reading:hover {background:var(--market-surface);box-shadow:var(--workspace-shadow)}
-#app .market-overview #market-glance {border-color:color-mix(in srgb,var(--workspace-edge) 72%,#1faebd32)}
+#app .market-overview #market-glance {border-color:color-mix(in srgb,var(--workspace-edge) 72%,var(--glass-accent))}
 #app .market-overview #market-glance .glance-policy a {text-underline-offset:3px}
 #app .market-overview #market-glance .glance-policy a:hover {text-decoration:underline}
 @media(min-width:951px){

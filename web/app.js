@@ -771,7 +771,7 @@ function chartPreviousClose(item,day,sessions){
  return reference??bar?.previous_close??bar?.pre_close??rows.get(prior)?.close;
 }
 let chartCount=0;
-function chart(history,{height=205,compact=false,color='#4c85d5',metric='index',range=state.range,unit='点',today=false,sessions=[],caption=null,emptyLabel=null,intradayAxis=null,live=false,previousClose=null,fundPrice=false}={}) {
+function chart(history,{height=205,compact=false,color='var(--market-price,#4c85d5)',metric='index',range=state.range,unit='点',today=false,sessions=[],caption=null,emptyLabel=null,intradayAxis=null,live=false,previousClose=null,fundPrice=false}={}) {
   let values=points(history,metric);if(range)values=values.slice(-range);
   // Keep the exchange clock for labels, sample identity and data quality.
   // The two sides of a recess share a single position on the trading-time axis.
@@ -882,11 +882,11 @@ function chart(history,{height=205,compact=false,color='#4c85d5',metric='index',
    if(dailyDays.length===sampledDays.size)el.append(s('path',{d:`${line} L${X(values.length-1)} ${hh-bottom} L${left} ${hh-bottom} Z`,fill:color,opacity:.065}));
    el.append(s('path',{d:line,stroke:color,'stroke-width':2,fill:'none','stroke-linecap':'round','stroke-linejoin':'round'}));
   }
-  if(!today&&!legacy&&!compact){let last=values.at(-1);el.append(s('circle',{cx:X(values.length-1),cy:Y(last.value),r:3.5,fill:color,stroke:'#fff','stroke-width':2}));const title=s('title');title.textContent=`${last.date}: ${num(last.value)}`;el.append(title);}if(!compact){
+  if(!today&&!legacy&&!compact){let last=values.at(-1);el.append(s('circle',{cx:X(values.length-1),cy:Y(last.value),r:3.5,fill:color,stroke:'var(--market-surface,#fff)','stroke-width':2}));const title=s('title');title.textContent=`${last.date}: ${num(last.value)}`;el.append(title);}if(!compact){
    el.setAttribute('tabindex','0');el.setAttribute('role','group');
    const overlay=s('g',{class:'chart-crosshair',visibility:'hidden','pointer-events':'none'});
    const vertical=s('line',{y1:top,y2:hh-bottom,stroke:'#334155','stroke-width':1,'stroke-dasharray':'4 3'});
-   const intersection=s('circle',{r:5,fill:color,stroke:'#fff','stroke-width':2});
+   const intersection=s('circle',{r:5,fill:color,stroke:'var(--market-surface,#fff)','stroke-width':2});
    const stamp=h('span'),value=h('strong'),change=h('span',{class:'chart-change'}),source=h('span');
    const readout=h('div',{class:'chart-readout','aria-hidden':'true'},stamp,value,change,source);
    overlay.append(vertical,intersection);el.append(overlay);let active=values.length-1;

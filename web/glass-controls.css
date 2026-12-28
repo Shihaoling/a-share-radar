@@ -45,12 +45,13 @@
   --gl-refracted:color-mix(in srgb,#edb69150 var(--market-warm-weight),#4fc5f144);
 }
 @media (forced-colors:none) {
-  /* A fine clear rim anchors the cards. Keep the middle quiet, even in twilight. */
+  /* Use a percentage radius here. A mixed min(px, %) radius invalidates the
+     whole shorthand in Chromium, including its glass underlay. */
   :root[data-market-theme] :is(#app .panel,.asset-chart-view,.card,.research,.members,.profile,
     .reader-summary,.reader-document,.trend-detail,.metric-dialog,.val-chart,.cycle-dialog,
     .fund-detail,.vd-card,.economic-detail,.news-ai-summary,.research-metric,section.coverage,.cy-picker) {
     background:
-      radial-gradient(ellipse min(640px,78%) 112px at var(--glass-light-x,25%) -38px,
+      radial-gradient(ellipse 78% 112px at var(--glass-light-x,25%) -38px,
         color-mix(in srgb,var(--glass-light-color) 83%,transparent),transparent 93%) top / 100% 72px no-repeat,
       radial-gradient(ellipse 103% 107% at 107% 108%,color-mix(in srgb,var(--glass-accent) 77%,var(--gl-refracted)),
         transparent 96%) right bottom / min(78%,420px) min(100%,300px) no-repeat,

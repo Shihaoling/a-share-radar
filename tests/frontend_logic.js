@@ -560,6 +560,7 @@ function runFrontendChecks(source) {
     eq(graph.children.filter(n=>n.attrs.class==='lunch-break').length,0);
     ok(text(graph).includes('11:30 / 13:00'));
     const lines=graph.children.filter(n=>n.attrs.class==='session-line');
+    eq(lines[0].attrs.stroke,'var(--market-price,#4c85d5)');
     ok(lines[0].attrs.d.includes('L286.00 '));
     ok(lines[0].attrs.d.includes('L286.04 '));
     hoverChart(graph,7);
@@ -570,6 +571,9 @@ function runFrontendChecks(source) {
     const rows=[{date:'2026-11-13',close:100},{date:'2026-11-16',close:101},{date:'2026-11-18',close:103}];
     const ordinary=api.chart(rows,{metric:'index',range:null}).children.at(-1);
     eq(ordinary.children.filter(n=>n.attrs.class==='session-interpolation').length,0);
+    const trace=ordinary.children.find(n=>n.tag==='path'&&n.attrs.fill==='none');
+    eq(trace.attrs.stroke,'var(--market-price,#4c85d5)');
+    eq(ordinary.children.find(n=>n.tag==='circle').attrs.fill,trace.attrs.stroke);
     const [header,graph]=api.chart(rows,{metric:'index',range:null,sessions:['2026-11-12','2026-11-17','2026-11-19']}).children;
     const line=graph.children.find(n=>n.tag==='path'&&n.attrs.fill==='none');
     eq((line.attrs.d.match(/M/g)||[]).length,1);

@@ -21,7 +21,7 @@ def js(program):
 import fs from 'node:fs';
 const load=file=>import('data:text/javascript;base64,'+fs.readFileSync(file).toString('base64'));
 const {calendar}=await load('festival-calendar.js');
-const {festivals,byId,beijingDate,DAY,almanac,themeForDay}=await load('festival-days.js');
+const {festivals,byId,beijingDate,DAY,almanac,themeForDay,snowySearch}=await load('festival-days.js');
 const {badge,illustration,skyArt,motionName,atmosphere,tone,palette}=await load('festival-scenes.js');
 """
     result = subprocess.run([node, '--input-type=module', '-'], input=prefix + program,
@@ -44,6 +44,20 @@ class FestivalCalendar(unittest.TestCase):
         self.assertEqual('ice', values['term21'][0])
         for color in {v[0] for v in values.values()} | {'spring', 'summer', 'autumn', 'winter'}:
             self.assertRegex(papers[color], r'^[0-9a-f]{6}(?: [0-9a-f]{6}){5}$')
+
+    def test_snow_follows_the_selected_scene_and_respects_opt_out(self):
+        shown = js("""
+const preview = id => snowySearch(byId.get(id), 'winter');
+console.log(JSON.stringify({
+  events: festivals.filter(f=>snowySearch(f,'summer')).map(f=>f.id).sort(),
+  ordinary: ['winter','spring','summer','autumn',undefined].map(key=>snowySearch(null,key)),
+  preview: ['boat','spring','yearend','christmas','newyear'].map(preview)
+}));
+""")
+        self.assertEqual(sorted(['yearend','silent','christmas','newyear','countdown',
+                                 'term0','term21','term22']), shown['events'])
+        self.assertEqual([True,False,False,False,False], shown['ordinary'])
+        self.assertEqual([False,False,True,True,True], shown['preview'])
 
     def test_incomplete_date_file_rejected(self):
         with self.assertRaises(ValueError):
