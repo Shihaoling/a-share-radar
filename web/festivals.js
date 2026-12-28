@@ -18,20 +18,19 @@ const daylight=()=>['day','dawn'].includes(root.dataset.marketTheme);
 let today,year,book,todays,active,day,showingSample,shell,rollover,album;
 let disabled=read('localStorage',optOut)==='1', sample=read('sessionStorage',preview);
 let still=read('localStorage',stillKey)==='1',stopAir;
-let artRequest,styleRequest,revision=0,palette,badge,illustration,animation,atmosphere,motionName;
+let artRequest,styleRequest,revision=0,tone,palette,badge,illustration,animation,atmosphere,motionName;
 
-// Skip the illustrations on ordinary days and after opting out. A detail
-// page without an active festival doesn't need the stylesheet either.
+// On ordinary days the pavilion uses the season's colours without loading artwork.
 function graphics(){
-  return artRequest??=import('./festival-scenes.js?v=9de9562ebf975c0c').then(module=>{
-    ({palette,badge,illustration,animation,atmosphere,motionName}=module);
+  return artRequest??=import('./festival-scenes.js?v=b38c6f000e5ff6f7').then(module=>{
+    ({tone,palette,badge,illustration,animation,atmosphere,motionName}=module);
   });
 }
 function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=6e0d04b648d2ed3c';
+    css.href='/festivals.css?v=65e24008b4458849';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -56,7 +55,7 @@ function button(cls,label,fn){
   return b;
 }
 function color(node,fest){
-  for(const [key,value] of Object.entries(palette(fest.art)))node.style.setProperty('--fest-'+key,value);
+  for(const [key,value] of Object.entries(palette(fest.art,fest.id)))node.style.setProperty('--fest-'+key,value);
 }
 function picture(frame){
   const wrap=el('span','festival-view festival-'+frame), img=el('img','');
@@ -128,13 +127,58 @@ function mount(){
   bar?.querySelector('.top-actions')?.before(panorama);
   bar?.querySelector('.market-search')?.append(mini);
 }
+// Daylight, paper, evening, night, navigation ink, reflected light. Use
+// separate, contrast-tested pigments for the frame and the painted panels.
+const papers={
+  ruby:   'f9b2aa fff0e3 551023 230d19 7c1f31 ffda9a',
+  red:    'ffc3a8 fff1df 561827 2a101d 892231 ffd78f',
+  dusk:   'edc2d9 fff0eb 502143 21102e 743356 ffd8ae',
+  ice:    'c2dff4 f1f8ff 193559 09172a 224f7c c5ebff',
+  fir:    'a9d9ce eff9f3 103c3e 081f28 12564e ffd89c',
+  orchid: 'efc8da fff1f3 46223e 211527 73324f ffd0d7',
+  jade:   'b0e1cb f1f9e9 143e39 0a1c20 135b49 b1f2d3',
+  rain:   'c4d9dd f1f8f5 223944 111e2b 2d5360 c8eaef',
+  sea:    'aadcf1 f0faff 0e3856 081b34 125281 a7eaff',
+  indigo: 'cec7f4 f5f2ff 302559 13132d 4f3986 e0caff',
+  amber:  'f4c8a7 fff5e6 49283a 241723 803721 ffd4ad',
+  gold:   'f6d898 fff9e5 423052 18162c 704723 ffe6a0',
+  squash: 'ffc9a4 fdf0e9 3c2050 1c102d 703359 ffcc89',
+  // Outside the almanac, follow the civil seasons with a lighter wash.
+  spring: 'd2ecdf f6faf1 16373b 0b202a 19584e b3e5da',
+  summer: 'ccebf7 f5fafd 153457 0b1d35 1b537d afeeff',
+  autumn: 'f5debe fbf6ee 383048 151b30 705031 fbd793',
+  winter: 'dbeafa f4f8fc 172a47 0c192c 204e7e bbe4ff'
+};
+const seasons=['winter','spring','summer','autumn'];
+const frameKeys=['day','paper','evening','night','link','glow'];
+const browserTint=document.querySelector('meta[name="theme-color"]');
+let originalTint,paintedTint;
+function syncFrame(fest){
+  const month=new Date(today).getUTCMonth();
+  const key=fest?tone(fest.art,fest.id):disabled?'':seasons[Math.floor((month+1)/3)%4];
+  const paints=papers[key]?.split(' ');
+  if((root.dataset.almanac||'')!==key){
+    if(key)root.dataset.almanac=key;else delete root.dataset.almanac;
+    frameKeys.forEach((part,i)=>{
+      const prop='--almanac-'+part;
+      if(paints)root.style.setProperty(prop,'#'+paints[i]);else root.style.removeProperty(prop);
+    });
+  }
+  if(!browserTint)return;
+  // The base clock restores the system colour each time it changes mode.
+  if(browserTint.content!==paintedTint)originalTint=browserTint.content;
+  const value=paints?'#'+paints[daylight()?0:2]:originalTint;
+  if(value&&value!==browserTint.content)browserTint.content=value;
+  paintedTint=value;
+}
 function show(fest){
   const was=active;
   active=fest;day=daylight();showingSample=!!sample;
+  syncFrame(fest);
   if(fest){
     color(root,fest);
     root.dataset.festival=fest.id;
-    const src=badge(fest.art);
+    const src=badge(fest.art,fest.id);
     tabIcon.rel='icon';tabIcon.href=src;
     if(!icon)document.head.append(tabIcon);
     logo.src=src;
@@ -151,7 +195,7 @@ function show(fest){
     }
   }else{
     delete root.dataset.festival;
-    if(was)for(const k of Object.keys(palette(was.art)))root.style.removeProperty('--fest-'+k);
+    if(was)for(const k of Object.keys(palette(was.art,was.id)))root.style.removeProperty('--fest-'+k);
     if(icon)icon.setAttribute('href',originalIcon);else tabIcon.remove();
     standalone?.classList.remove('festival-wordmark');
     for(const node of [logo,harbour,panorama,mini,charm])node.remove();
@@ -197,8 +241,9 @@ async function refresh(){
   const fest=selected||(!disabled&&byId.get(themeForDay(book,date)))||null;
   clearTimeout(rollover);
   rollover=setTimeout(refresh,Math.max(50,date+DAY-(now+DAY/3)+40));
-  if(!fest&&!isWorkbench&&!active)return;
+  if(!fest&&!isWorkbench&&!active&&disabled){syncFrame(null);return;}
   if(active===fest&&daylight()===day&&showingSample===!!selected){
+    syncFrame(active);
     if(active&&!stopAir)syncAir();
     return;
   }
@@ -325,7 +370,7 @@ function install(){
       }
     });
   }
-  new MutationObserver(()=>{if(day!==daylight())refresh();}).observe(root,{attributes:true,attributeFilter:['data-market-theme']});
+  new MutationObserver(()=>{if(day!==daylight())refresh();else if(active!==undefined)syncFrame(active);}).observe(root,{attributes:true,attributeFilter:['data-market-theme']});
   for(const media of [reduce,contrast,mobile,desktop]){
     media.addEventListener?.('change',syncAir);
   }

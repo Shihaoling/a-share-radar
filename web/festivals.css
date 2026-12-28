@@ -415,3 +415,84 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
 @keyframes fest-bloom {0% {transform:scale(.05)}26% {opacity:1}65% {opacity:.82}100% {transform:scale(1.37);opacity:0}}
 @keyframes fest-rise {0% {transform:translateY(114px) scale(.75)}25%,68% {opacity:1}100% {transform:translate(12px,-47px)}}
 @keyframes fest-twinkle {0%,100% {transform:scale(.25)}50% {opacity:1;transform:scale(1.25)}}
+
+/* The rail is transparent on desktop. The sticky strips and the fixed sky
+   share a single viewport-aligned paint. No overlay over the data area. */
+@media screen {
+  :root[data-market-theme][data-almanac] {
+    --paper-weight:var(--sky-day,clamp(0%,calc((var(--market-daylight) - .515) * 800%),100%));
+    --frame-weight:calc(100% * var(--market-twilight));
+    --frame-noon:color-mix(in srgb,var(--almanac-day) calc(100% - 31% * var(--market-twilight)),#ffdcac);
+    --frame-evening:color-mix(in srgb,var(--almanac-evening) calc(100% - 19% * var(--market-twilight)),#bb6160);
+    --market-sky-top:color-mix(in srgb,var(--frame-noon) var(--paper-weight),var(--frame-evening));
+    --market-sky-bottom:color-mix(in srgb,var(--almanac-paper) var(--paper-weight),var(--almanac-night));
+    --frame-flare:color-mix(in srgb,var(--almanac-glow) var(--frame-weight),var(--almanac-day));
+    --frame-light:color-mix(in srgb,#fffdf7 var(--paper-weight),var(--frame-flare));
+    --frame-edge:color-mix(in srgb,var(--frame-hue) 17%,transparent);
+    --frame-hue:var(--almanac-link);
+    --frame-text:color-mix(in srgb,var(--almanac-link) 53%,#152335);
+    --frame-soft:color-mix(in srgb,var(--frame-text) 89%,var(--market-sky-bottom));
+    --market-backdrop:
+      radial-gradient(ellipse 54% 62% at var(--glass-light-x,50%) -23%,color-mix(in srgb,var(--frame-light) 35%,transparent),transparent 94%),
+      radial-gradient(ellipse 93% 100% at 96% 84%,var(--market-sky-bottom) 16%,transparent 99%),
+      linear-gradient(123deg,var(--market-sky-top) 5%,color-mix(in srgb,var(--market-sky-top) 48%,var(--market-sky-bottom)) 61%,var(--market-sky-bottom));
+    --market-bar:linear-gradient(104deg,var(--market-sky-top),color-mix(in srgb,var(--market-sky-top) 47%,var(--market-sky-bottom)));
+    --glass-light-color:color-mix(in srgb,var(--frame-light) calc(30% + 48% * var(--market-daylight)),transparent)
+  }
+  :root[data-almanac]:is([data-market-theme=night],[data-market-theme=dusk]) {
+    --frame-hue:var(--almanac-glow);
+    --frame-text:color-mix(in srgb,var(--almanac-glow) 28%,#fff);
+    --frame-soft:color-mix(in srgb,var(--frame-text) 86%,var(--almanac-evening));
+    --frame-light:color-mix(in srgb,var(--frame-flare) 54%,var(--almanac-night));
+  }
+  :root[data-almanac] #app :is(.sidebar,.topbar) {
+    --nav-ink:var(--frame-text);--nav-secondary:var(--frame-soft);
+    --nav-link:var(--frame-hue);--nav-hover:color-mix(in srgb,var(--frame-hue) 9%,transparent);
+    --workspace-edge:var(--frame-edge);
+    --gl-line:var(--frame-edge);
+    --gl-edge:color-mix(in srgb,var(--frame-hue) 18%,transparent);
+    --gl-chip:color-mix(in srgb,var(--market-sky-bottom) 68%,transparent);
+    --gl-refracted:color-mix(in srgb,var(--frame-flare) 28%,transparent);
+    --gl-caustic:radial-gradient(ellipse 76% 62% at 88% 117%,var(--gl-refracted),transparent 95%);
+    --gl-clear:var(--gl-beam),var(--gl-caustic),var(--gl-chip)
+  }
+  :root[data-almanac] #app :is(.brand h1,.breadcrumb,.mast-wordmark,.top-actions .outline-button,#overview-jump) {color:var(--frame-text)}
+  :root[data-almanac] #app :is(.sidebar .nav.glass-nav-ready>button.active,.training-progress-link) {color:var(--frame-hue)}
+  :root[data-almanac] #app .topbar :is(.market-search,.outline-button) {
+    border-color:var(--frame-edge);background-color:color-mix(in srgb,var(--market-surface) 74%,var(--market-sky-top));
+    box-shadow:inset 0 1px 1px var(--gl-bright),0 2px 5px -4px var(--frame-hue)
+  }
+  :root[data-almanac] #app .overview-index-heading {--muted:var(--frame-soft)}
+  :root[data-almanac] #app .overview-index-heading h3 {color:var(--frame-text)}
+  :root[data-almanac] #app .overview-index-heading h3::before {
+    background:linear-gradient(155deg,var(--frame-hue),color-mix(in srgb,var(--frame-hue) 63%,var(--frame-light)))
+  }
+  :root[data-almanac] #app .sidebar .nav .glass-nav-lens::after {
+    background:linear-gradient(148deg,#fffffa26,transparent 30% 74%,#fffcdf22),
+      radial-gradient(ellipse 85% 55% at 72% 124%,color-mix(in srgb,var(--almanac-glow) 61%,transparent),transparent);
+    box-shadow:inset 0 1px var(--glass-lens-shine),inset 1px 0 2px #fff6,inset -1px -2px 3px #fff3
+  }
+  :root[data-almanac] #research-assistant .assistant-toggle::after {
+    background:linear-gradient(140deg,#fffffc47,color-mix(in srgb,var(--almanac-day) 38%,transparent) 78%,#fff2);
+    box-shadow:inset 1px 1px 1px #fffc,inset -1px -1px 2px var(--frame-edge),inset 0 -3px 8px var(--frame-edge)
+  }
+  :root[data-almanac] #research-assistant .assistant-orb {
+    background:radial-gradient(ellipse at 33% 3%,#fff9,transparent 36%),
+      linear-gradient(145deg,color-mix(in srgb,var(--almanac-glow) 44%,var(--almanac-link)),var(--almanac-link) 62%,var(--almanac-evening));
+    box-shadow:inset 1px 1px 2px #fff7,inset -1px -2px 3px var(--frame-edge),0 3px 8px var(--frame-edge)
+  }
+  :root[data-almanac] #app .topbar .market-search:focus-within {border-color:var(--frame-hue);background:var(--market-surface)}
+  :root[data-almanac] #app .topbar .outline-button:hover {border-color:var(--frame-hue)}
+  :root[data-almanac] :is(.masthead,.mast,.reader-topbar) {
+    background:var(--market-backdrop);background-size:100vw 100vh;
+    border-color:var(--frame-edge);color:var(--frame-text)
+  }
+  :root[data-almanac] :is(.masthead,.mast,.reader-topbar) :is(a,.reader-brand,.reader-meta) {color:var(--frame-text)}
+  :root[data-almanac]:not([data-festival]) #app .nav .glass-nav-lens {
+    background:radial-gradient(ellipse at var(--glass-light-x,50%) -58%,#ffffff75,transparent 62%),
+      linear-gradient(131deg,var(--almanac-link),var(--almanac-evening) 86%,var(--almanac-link))
+  }
+  :root[data-almanac]:not([data-festival]) #app .brand-symbol {
+    background:linear-gradient(145deg,color-mix(in srgb,var(--almanac-link) 68%,var(--almanac-glow)),var(--almanac-link) 55%,var(--almanac-evening))
+  }
+}

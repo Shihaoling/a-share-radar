@@ -22,7 +22,7 @@ import fs from 'node:fs';
 const load=file=>import('data:text/javascript;base64,'+fs.readFileSync(file).toString('base64'));
 const {calendar}=await load('festival-calendar.js');
 const {festivals,byId,beijingDate,DAY,almanac,themeForDay}=await load('festival-days.js');
-const {badge,illustration,skyArt,motionName,atmosphere}=await load('festival-scenes.js');
+const {badge,illustration,skyArt,motionName,atmosphere,tone,palette}=await load('festival-scenes.js');
 """
     result = subprocess.run([node, '--input-type=module', '-'], input=prefix + program,
                             cwd=WEB, text=True, timeout=20, capture_output=True)
@@ -32,6 +32,19 @@ const {badge,illustration,skyArt,motionName,atmosphere}=await load('festival-sce
 
 
 class FestivalCalendar(unittest.TestCase):
+    def test_themed_frame_covers_holidays_terms_and_ordinary_days(self):
+        values = js("""
+        console.log(JSON.stringify(Object.fromEntries(festivals.map(({art,id})=>
+          [id,[tone(art,id),palette(art,id).ink]]))))""")
+        js_text = (WEB / 'festivals.js').read_text()
+        papers = dict(re.findall(r"^\s+(\w+):\s*'([a-f\d ]+)'", js_text, re.M))
+        self.assertEqual(24, sum(key.startswith('term') for key in values))
+        for key in ('yearend', 'countdown', 'newyear'):
+            self.assertEqual('ruby', values[key][0])
+        self.assertEqual('ice', values['term21'][0])
+        for color in {v[0] for v in values.values()} | {'spring', 'summer', 'autumn', 'winter'}:
+            self.assertRegex(papers[color], r'^[0-9a-f]{6}(?: [0-9a-f]{6}){5}$')
+
     def test_incomplete_date_file_rejected(self):
         with self.assertRaises(ValueError):
             parse('2027年1月1日  廿四  星期五\n', 2027)

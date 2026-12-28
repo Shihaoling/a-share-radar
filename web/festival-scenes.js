@@ -7,6 +7,7 @@ const palettes = {
   ice:    '102344 254d7e 8cd7da 345e83 206480 ffdfa0 f66554 7dacca',
   fir:    '082944 135065 8bd3b9 256072 1c6970 ffd477 f15648 6598ad',
   red:    '391830 762642 f4ac74 822f3c a43842 ffd889 f83d37 c35d50',
+  ruby:   '461022 93283a ffc384 b15250 903144 ffde99 ef5237 d36153',
   dusk:   '16244c 513b72 ffa480 664975 514673 ffd48d ff6774 6788b3',
   orchid: '301c43 75415d f7bcb1 965865 835276 ffe1a3 ee5775 b87991',
   jade:   '082d37 1c5f63 add5a3 337270 147477 f4e39d f27953 62a49d',
@@ -19,14 +20,18 @@ const palettes = {
 };
 const family = {
   snow:'ice',pine:'fir',tree:'fir',lantern:'red',crimson:'red',lights:'dusk',
-  fireworks:'dusk',city:'red',rose:'orchid',heart:'orchid',plum:'ice',
+  fireworks:'ruby',city:'red',rose:'orchid',heart:'orchid',plum:'ice',
   willow:'jade',lotus:'jade',dragon:'jade',meadow:'jade',river:'rain',mist:'rain',
   kite:'sea',harbour:'sea',balloon:'sea',bridge:'indigo',rabbit:'gold',
   maple:'amber',wheat:'gold',sunrise:'red',pumpkin:'squash'
 };
 
-export function palette(art){
-  const [ink,sky,mist,hill,bay,gilt,accent,day]=palettes[family[art]].split(' ').map(h=>'#'+h);
+// The same snow scene also appears at the winter terms, in its ice colours.
+export function tone(art,id){
+  return id==='yearend'?'ruby':family[art];
+}
+export function palette(art,id){
+  const [ink,sky,mist,hill,bay,gilt,accent,day]=palettes[tone(art,id)].split(' ').map(h=>'#'+h);
   return {ink,sky,mist,hill,bay,gilt,accent,day};
 }
 
@@ -42,8 +47,8 @@ const flower=(x,y,k,c,core)=>g(x,y,k,repeat(5,i=>p(c,'M0 0C-9-2-4-14 0-9C4-14 9-
 const svg=(box,body)=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" aria-hidden="true" focusable="false">${body}</svg>`;
 export const imageURL=src=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(src);
 
-export function badge(art){
-  const {sky,gilt,accent,ink}=palette(art);
+export function badge(art,id){
+  const {sky,gilt,accent,ink}=palette(art,id);
   let detail=glint(19,8,.76,gilt)+dot(10,10,1,gilt);
   if(['snow','pine','plum'].includes(art))detail=flake(16,8.4,.57,'#ffefc3');
   if(['lantern','lights','crimson','city','sunrise'].includes(art))
@@ -392,7 +397,7 @@ function burst(day){
 export function skyArt(fest,day){
   if(fest.motion==='fire')return burst(day);
   const [flow,,draw]=motifs[fest.motion];
-  const c=palette(fest.art), ink=day?'#3983ac':'#e1f9ff';
+  const c=palette(fest.art,fest.id), ink=day?'#3983ac':'#e1f9ff';
   const motif=imageURL(svg('-12 -12 24 24',halo+draw(c,day)));
   const mote=imageURL(svg('-12 -12 24 24',dot(0,0,8,ink)+dot(-2,-2,3,'#fff')));
   return {flow,sprites:fest.motion==='snow'?[motif,mote]:[motif]};
@@ -516,7 +521,7 @@ export function atmosphere(fest,{workbench,day,phone,scene,preview}){
 // Keep the landscape static. A visitor can play a short animation on demand.
 const frames={card:'0 0 680 260',shore:'287 -28 363 330',wide:'67 0 613 248',compact:'245 0 435 234'};
 export function illustration(fest,day){
-  const c=palette(fest.art),cache=new Map();
+  const c=palette(fest.art,fest.id),cache=new Map();
   let landscape;
   return frame=>{
     if(!cache.has(frame)){
@@ -529,7 +534,7 @@ export function illustration(fest,day){
 }
 
 export function animation(fest,frame){
-  const fire=fest.motion==='fire',c=palette(fest.art);
+  const fire=fest.motion==='fire',c=palette(fest.art,fest.id);
   const [flow,,draw]=fire?['fire']:motifs[fest.motion];
   const ripple=flow==='ripple'||flow==='rain';
   const scene=repeat(fire?4:11,i=>{
