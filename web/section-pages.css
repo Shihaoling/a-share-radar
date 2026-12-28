@@ -424,6 +424,10 @@ html:has(.read-pair[open]) {overflow:hidden}
   background:var(--workspace-tint);color:var(--workspace-accent);border:0;border-radius:5px;
   font-size:12px;line-height:1.65;padding:1px 7px;font-weight:600
 }
+#app .news-workspace .news-kind[data-kind="要闻"] {
+  color:color-mix(in srgb,var(--ink) 48%,#dc8624);
+  background:color-mix(in srgb,#e59a30 14%,transparent)
+}
 #app .news-item[data-disclosure] .news-kind {background:color-mix(in srgb,var(--sea) 10%,transparent);color:var(--sea)}
 #app .news-workspace .news-ai-summary {background:none;border:none;padding:0;box-shadow:none}
 #app .news-workspace .news-ai-lead {padding:10px 14px;margin:8px 0;color:var(--ink);background:color-mix(in srgb,var(--market-raised) 84%,transparent);font-size:14px;line-height:1.8;border-radius:10px}
@@ -652,6 +656,10 @@ html:has(.read-pair[open]) {overflow:hidden}
 #app .news-workspace .news-item .news-text-card[open] {padding:12px 15px;background:var(--market-raised);border-radius:12px}
 #app .news-workspace .news-article-body {line-height:1.82;letter-spacing:.01em}
 #app .news-workspace .quick-news-toolbar {row-gap:10px;column-gap:12px}
+@media (max-width:600px){
+ #app .news-workspace .quick-news-toolbar .filter-group {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%}
+ #app .news-workspace .quick-news-toolbar .filter-group button {justify-content:center;padding:6px 2px}
+}
 #app .news-workspace .quick-news-toolbar :is(select,input) {min-height:38px;font-size:13px}
 #app .news-workspace .quick-news-toolbar .search {border-radius:12px;max-width:355px}
 #app .news-workspace .policy-row {padding-block:11px;gap:12px}

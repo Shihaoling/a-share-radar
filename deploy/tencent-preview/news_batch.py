@@ -41,7 +41,7 @@ def eligible(article):
     text = article.get("full_text")
     return (isinstance(text, str) and 8 <= len(text.strip()) and len(text) <= MAX_BODY
             and article.get("provider") == "stock_api" and article.get("source_id") in
-            ("stock_api:cls", "stock_api:sina", "stock_api:wallstreetcn", "stock_api:10jqka"))
+            ("stock_api:cls", "stock_api:sina", "stock_api:wallstreetcn", "stock_api:10jqka", "stock_api:major_news"))
 
 
 def choose(db, first, stamp, remaining):

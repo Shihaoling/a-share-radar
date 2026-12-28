@@ -2,10 +2,12 @@
 Description=Rotate secondary primary-service news channels away from quotes and CLS
 
 [Timer]
-# CLS occupies even minutes at :22. Leave minutes ending in 3/9 for
-# index gap repair and keep the :35/:42 quote pair clear.
+# CLS occupies even minutes at :22. Keep the three flash channels intact.
+# At :09 repair has first refusal. The optional feature client below must
+# reserve a free start before :24 or skip without using any later slot.
 OnCalendar=*-*-* *:01/10,05/10,07/10:22 Asia/Shanghai
-AccuracySec=250ms
+OnCalendar=*-*-* *:09/10:22.350 Asia/Shanghai
+AccuracySec=150ms
 Persistent=false
 
 [Install]

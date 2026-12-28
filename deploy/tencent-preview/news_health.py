@@ -17,7 +17,8 @@ from pipeline.calendar import SHANGHAI, is_trading_day
 from public_snapshot_db import file_version, snapshot_query
 
 SOURCES = {"stock_api:cls": "财联社", "stock_api:10jqka": "同花顺",
-           "stock_api:wallstreetcn": "华尔街见闻", "stock_api:sina": "新浪"}
+           "stock_api:wallstreetcn": "华尔街见闻", "stock_api:sina": "新浪",
+           "stock_api:major_news": "要闻"}
 SESSIONS = ("trading", "weekend", "off_hours")
 OBSERVATION_DAYS = 4
 

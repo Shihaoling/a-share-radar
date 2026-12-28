@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 import re
 
+import major_news
 from news_signals import CORRECTION, urgent
 
 
@@ -73,7 +74,7 @@ def late_overnight(db, day, start, previous, now, usable):
         item=json.loads(raw)
         if admitted==last and not after and seen.get(ident)==fingerprint(item):
             continue
-        if urgent(item) and usable(item):
+        if (urgent(item) or major_news.is_major(item)) and usable(item):
             if len(result)>=12:
                 return result,cursor
             result.append(item)

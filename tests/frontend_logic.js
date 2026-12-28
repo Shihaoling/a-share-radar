@@ -432,6 +432,12 @@ function runFrontendChecks(source) {
     api.state.newsSearch='tie-';eq(ids(list()).join(),'tie-a,tie-b');api.state.newsSearch='';
     api.state.newsFilter='官方信息';eq(ids(list()).join(),'invalid');api.state.newsFilter='全部';
     api.newsPageView.quickPage=1;
+    ordered.news[0].source_id='stock_api:cls';
+    Object.assign(ordered.news[1],{source_id:'stock_api:major_news',source:'中证网',credibility:'media'});
+    api.state.newsFilter='要闻';
+    eq(ids(list()).join(),'tie-a');ok(text(list()).includes('要闻')&&text(list()).includes('中证网'));
+    api.state.newsFilter='快讯';ok(!ids(list()).includes('tie-a'));eq(ids(list())[0],'latest');
+    api.state.newsFilter='全部';eq(ids(list()).slice(0,3).join(),'latest,tie-a,tie-b');
   });
   check('news loading and initial failure do not pretend a search was empty',()=>{
     const {cloud}=overviewFixture();

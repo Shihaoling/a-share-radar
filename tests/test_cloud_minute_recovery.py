@@ -131,6 +131,27 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.db.execute("SELECT price FROM samples WHERE minute LIKE '%09:33'").fetchone(), (15.0,))
 
+    def test_only_an_unused_intraday_turn_yields_after_independent_empty_replies(self):
+        self.db.executescript(recovery.SCHEMA)
+        current = self.at("10:39").replace(second=22)
+        def submit(ident, ts, rows):
+            self.db.execute("INSERT OR REPLACE INTO minute_recovery_last_response VALUES(?,?,?,?,0,0)",
+                            (self.day, ident, ts.isoformat(), rows))
+        for i in range(2):
+            submit(str(i), current-timedelta(minutes=5+i*10), 0)
+        check = lambda at=current: recovery.empty_intraday_slot(self.db, at)
+        self.assertFalse(check())
+        submit("2",current-timedelta(minutes=23),0)
+        self.assertTrue(check())
+        for clock in ("10:43","11:39","13:09","15:09","20:09"):
+            self.assertFalse(check(self.at(clock)))
+        submit("3",current-timedelta(minutes=2),20)
+        self.assertFalse(check())
+        submit("3",current-timedelta(minutes=2),0)
+        self.db.execute("INSERT INTO minute_recovery_tasks(day,id,code) VALUES(?,?,?)",
+                        ("2026-11-18",self.symbol,self.code))
+        self.assertFalse(check())
+
     def test_last_success_counts_empty_invalid_known_and_new_minutes_on_existing_database(self):
         self.observe("09:31:45")
         self.cycle()

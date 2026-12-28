@@ -7,6 +7,7 @@ import sqlite3
 from statistics import median
 
 from public_snapshot_db import file_version, snapshot_query
+from news_health import SOURCES as _CHANNELS
 
 
 def _day(value):
@@ -20,8 +21,6 @@ def _number(value, maximum):
 
 
 _SHANGHAI = timezone(timedelta(hours=8))
-_CHANNELS = {"stock_api:cls": "财联社", "stock_api:10jqka": "同花顺",
-             "stock_api:wallstreetcn": "华尔街见闻", "stock_api:sina": "新浪"}
 
 
 @lru_cache(maxsize=4)
@@ -77,7 +76,7 @@ def _news_delays(state, day):
 def _news_polls(state, day):
     """Last actual provider check, separate from the latest admitted story."""
     rows = dict(snapshot_query(state/"news/news.sqlite3",
-        "SELECT key,value FROM checkpoints WHERE key IN (?,?,?,?)",
+        "SELECT key,value FROM checkpoints WHERE key IN ("+",".join("?" for _ in _CHANNELS)+")",
         tuple("poll_receipt:"+source.split(":")[1] for source in _CHANNELS),many=True))
     result = []
     for channel, name in _CHANNELS.items():

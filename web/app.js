@@ -8,7 +8,7 @@ const state = { page: 'overview', demo: false, data: null, loading: true, group:
 const pages = [['overview','市场总览','grid'],['indices','指数','indices'],['stocks','股票','stock'],['funds','基金','fund'],['sectors','板块雷达','layers'],['news','A股关联资讯','globe'],['reports','研报','file'],['trend','趋势观察室','activity'],['settings','数据设置','settings']];
 let mainNavigation;
 const newsOverview={sector:null,sort:'volume',scope:'all'};
-const newsSections=[['news','快讯'],['news-policy','政策观察'],['news-announcements','公司公告'],['news-holdings','国家队持仓'],['news-sectors','板块情绪'],['news-summary','市场信息摘要']];
+const newsSections=[['news','快讯与要闻'],['news-policy','政策观察'],['news-announcements','公司公告'],['news-holdings','国家队持仓'],['news-sectors','板块情绪'],['news-summary','市场信息摘要']];
 const newsPageSize=12;
 const newsPageView={section:'news',quickPage:1,announcementDate:null,announcementQuery:'',announcementPage:1,announcementTopic:'',announcementWholeWeek:false,
  documents:new Map(),loading:null,error:null,analysisDays:[],analyses:new Map()};
@@ -390,6 +390,26 @@ function normalizeDashboard(raw){
  if(['sectors','overview'].includes(state.page)&&state.taxonomy==='eastmoney')d.sectors=(d.eastmoney_sectors||[]).map(e=>({...e,page_quote:e}));
  return d;
 }
+function newsKind(row){
+ if(row?.source_id==='stock_api:major_news')return '要闻';
+ return String(row?.source_id||'').startsWith('stock_api:')||row?.category==='财经快讯'?'快讯':'资讯';
+}
+function newsInGroup(n){
+ if(state.newsFilter==='官方信息')return n.credibility==='official';
+ if(state.newsFilter==='可靠媒体')return ['reliable','trusted','media'].includes(n.credibility);
+ if(state.newsFilter==='未核实传言')return n.credibility==='rumor';
+ return (state.newsFilter==='全部'||newsKind(n)===state.newsFilter)&&
+  (state.preferences.showRumors||n.credibility!=='rumor');
+}
+function publishedNewsClock(rows,short=false){
+ const now=Date.now();
+ for(const n of rows||[]){
+  const t=newsPublishedTime(n.published_at);
+  if(t!==null&&t<=now&&newsInGroup(n)&&(!newsPageView.channel||newsPageView.channel===n.source))
+   return '最新发布 '+dateText(t)+(short?'':' · 北京时间');
+ }
+ return '';
+}
 function retainDayDigest(incoming,previous,day){
  const date=incoming.date||day;
  if(incoming.summary||!previous?.summary||previous.date!==date)return {...incoming,date};
@@ -593,9 +613,10 @@ function quoteLoading(compact=false,keys=[],detail='等候首批行情数据'){
 }
 function overviewQuoteClock(d){
  if(state.demo||state.page!=='overview'){
+  if(relayOnly&&!state.demo&&state.page==='news'&&newsPageView.section==='news')return publishedNewsClock(d.news);
   const stamp=state.page==='reports'?state.reportIndex?.generated_at:state.page==='trend'?state.trends?.generated_at:
    relayOnly&&state.page==='news'?(newsPageView.section==='news-announcements'?state.companyAnnouncements?.generated_at:
-    newsPageView.section==='news-policy'?state.policyWatch?.generated_at:state.cloudNews?.collector?.coverage_end):
+    newsPageView.section==='news-policy'?state.policyWatch?.generated_at:null):
    relayOnly&&state.page==='sectors'?d.sectors.map(row=>row.live_quote?.quote_timestamp||row.quote_timestamp||row.daily_quote?.quote_timestamp).filter(Boolean).sort().at(-1):
    relayOnly&&state.page==='settings'?state.connectedSources?.as_of:relayOnly&&!state.demo?null:d.generated_at;
   return stamp?`${dateText(stamp)} · 北京时间`:'';
@@ -1165,7 +1186,7 @@ function ensureSectionViews(warm=false){
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=d7a84eff39c97bdd',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=a51a20b982261567',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;

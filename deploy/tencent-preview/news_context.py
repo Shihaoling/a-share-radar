@@ -19,6 +19,7 @@ from relay_common import relay_client
 from recovery_priority import ledger
 import cloud_news as news
 import news_health
+import major_news
 from news_signals import CORRECTION, urgent
 
 
@@ -79,6 +80,8 @@ def classify(item):
     if (TECH.search(text) and INDUSTRY.search(text)
             and not re.search(r"省委书记|代省长|会见|调研座谈|学习贯彻|观点分享|IPO路演|上市风险|受邀出席|到场参观|主旨演讲",text)):
         return 6, "产业动态"
+    if item.get("source") == major_news.CHANNEL and major_news.matches(item):
+        return 5, "市场动态"
     return None
 
 
@@ -113,17 +116,23 @@ def candidates(channel, rows, start, now, secret, *, observed=None):
     rejected=0
     for raw in rows:
         try:
+            if channel == major_news.CHANNEL:
+                raw, publisher = major_news.dispatch(raw, secret)
+            else:
+                publisher = CHANNELS[channel]
             parsed = _news_records([raw],now,now.isoformat(),secret)
             if not parsed or datetime.fromisoformat(parsed[0]["published_at"]) < start:
                 rejected+=1
                 continue
-        except (KeyError,TypeError,ValueError,_Failure):
+        except (KeyError,TypeError,ValueError,AssertionError,_Failure):
             rejected+=1
             continue
         item=parsed[0]
         if observed is not None:
             observed.append(item["published_at"])
-        item.update(source=channel,source_name=CHANNELS[channel],credibility="media",verification="unverified")
+        item.update(source=channel,source_name=publisher,credibility="media",verification="unverified")
+        if channel == major_news.CHANNEL:
+            item.update(full_text_method="provider_major_news_text",full_text_scope="要闻来源正文，已去除页面标签")
         if len(item["full_text"].strip())<14 or len(item["full_text"])>12000:
             continue
         scored=classify(item)
@@ -281,40 +290,54 @@ def next_channel(db,now):
     return min(eligible,key=lambda k:news.checkpoint(db,"channel_at:"+k))
 
 
-def collect(db, now, fetch, secret, book=None):
+def collect(db, now, fetch, secret, book=None, *, features=False):
     now=now.replace(microsecond=0)
     day=now.date().isoformat()
-    channel=next_channel(db,now)
+    channel=major_news.CHANNEL if features else next_channel(db,now)
+    if features and news.checkpoint(db,"channel_retry:"+channel)>now.isoformat():
+        return {"deferred":True}
     if not channel or (book is not None and book.should_defer("other",now.timestamp())):
         return {"deferred":True}
     previous=news.checkpoint(db,"channel_ok:"+channel)
     start=now.replace(hour=0,minute=0,second=0)
-    if previous:
+    if features:
+        # The magazine feed may arrive well after its publication time.
+        # Include the end of yesterday on the first poll after midnight.
+        start=now-timedelta(hours=5)
+        if latest:=news.checkpoint(db,"major_latest"):
+            # Allow late and corrected titles without downloading a whole session at each poll.
+            start=max(start,min(now-timedelta(minutes=90),datetime.fromisoformat(latest)-timedelta(minutes=55)))
+    if previous and not features:
         # A late 23:xx dispatch may arrive after midnight. Bound recovery
         # after long downtime and keep the article under its original date.
         start=max(now-timedelta(hours=4),datetime.fromisoformat(previous)-timedelta(hours=3))
-    if news.checkpoint(db,"channel_cut:"+channel)=="1":
+    if not features and news.checkpoint(db,"channel_cut:"+channel)=="1":
         start=max(start,now-timedelta(hours=1))
+    row_limit=major_news.LIMIT if features else news.NEWS_LIMIT
+    params={"start_date":start.strftime("%F %T"),"end_date":now.strftime("%F %T"),"limit":row_limit}
+    if not features:
+        params["src"]=channel
     try:
-        rows=fetch("news",{"src":channel,"start_date":start.strftime("%F %T"),
-                           "end_date":now.strftime("%F %T"),"limit":news.NEWS_LIMIT})
+        rows=fetch(major_news.CHANNEL if features else "news",params)
         returned=shanghai_now().timestamp()
         observed=[]
         pairs,rejected=candidates(channel,rows,start,now,secret,observed=observed)
     except _Failure as exc:
+        if features and exc.deferred:
+            return {"channel":channel,"deferred":True}
         with db:
             news.poll_receipt(db,channel,now,None,0,0,failed=True)
             news.set_checkpoint(db,"channel_at:"+channel,now.isoformat())
             news.set_checkpoint(db,"channel_retry:"+channel,
                                 (now+timedelta(seconds=max(60,exc.retry_seconds))).isoformat())
         return {"channel":channel,"error":exc.code}
-    capped=len(rows)>=news.NEWS_LIMIT
+    capped=len(rows)>=row_limit
     result={"channel":channel,"checked_at":now.isoformat(),"received":len(rows),"matched":len(pairs),
             "rejected":rejected,"capped":capped}
     # Gram comparison and source I/O must not take a write lock away from CLS.
     last=db.execute("SELECT COALESCE(max(rowid),0) FROM articles").fetchone()[0]
     bucket=now.replace(minute=(now.minute//10)*10,second=0).isoformat()
-    waiting=waiting_candidates(db,bucket)
+    waiting=[] if features else waiting_candidates(db,bucket)
     earliest=min([start.date().isoformat(),*(item["published_at"][:10] for _,item in waiting)])
     known=current(db,day) if pairs or waiting else []
     if (pairs or waiting) and earliest<day:
@@ -345,6 +368,9 @@ def collect(db, now, fetch, secret, book=None):
                 choices=[item for item in choices if item["id"] not in duplicate]
                 qualified=[item for item in qualified if item["id"] not in duplicate]
         available=capacity(limit,used,now.minute,choices)
+        if features:
+            # Long features cost more than wire dispatches. Reuse unspent places only.
+            available=min(available, 6 if limit>=8 else 4)
         news.observe_candidates(db,(item for _,item in pairs),returned)
         admitted=[]
         while choices and len(admitted)<available:
@@ -355,9 +381,13 @@ def collect(db, now, fetch, secret, book=None):
         current_ids={item["id"] for _,item in pairs}
         added_here=sum(item["id"] in current_ids for item in admitted)
         result["from_waiting"]=len(admitted)-added_here
-        carry=carry_candidates(db,choices,now,bucket)
-        news.set_checkpoint(db,"context_waiting",carry)
+        carry=""
+        if not features:
+            carry=carry_candidates(db,choices,now,bucket)
+            news.set_checkpoint(db,"context_waiting",carry)
         news.set_checkpoint(db,"context_spent",bucket+"|"+str(used+result["added"]))
+        if features and observed:
+            news.set_checkpoint(db,"major_latest",max(max(observed),news.checkpoint(db,"major_latest")))
         news.poll_receipt(db,channel,now,max(observed,default=None),len(observed),added_here,
                           incomplete=bool(capped or rejected))
         if not capped and not rejected:
@@ -382,7 +412,9 @@ def primary(api,params):
 
 if __name__=="__main__":
     with closing(news.db_open()) as db:
-        outcome=collect(db,shanghai_now(),primary,primary_token(),ledger())
+        now=shanghai_now()
+        features=now.minute%10==9
+        outcome=collect(db,now,major_news.primary if features else primary,primary_token(),ledger(),features=features)
         print(json.dumps(outcome,ensure_ascii=False),flush=True)
         if outcome.get("added"):
             news.publish_news(db)

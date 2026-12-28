@@ -319,6 +319,30 @@ def evening_delay(day, received, delay):
     return delay
 
 
+def empty_intraday_slot(db, now):
+    """Give up only the optional :09 turn after three different indices returned no rows.
+
+    The :03 probe, overdue historical tasks and all midday/close checks stay due.
+    One non-empty reply restores normal cadence, even if the returned bars overlap.
+    A timeout, denial or missing observation is never proof of an empty session.
+    """
+    if now.minute % 10 != 9 or not ((9,30) <= (now.hour,now.minute) < (11,30)
+                                   or (13,0) <= (now.hour,now.minute) < (15,0)):
+        return False
+    day = now.date().isoformat()
+    if is_trading_day(day) is not True:
+        return False
+    if db.execute("""SELECT 1 FROM minute_recovery_tasks WHERE day<? AND complete=0
+                     AND retry_at<=? LIMIT 1""", (day, now.timestamp())).fetchone():
+        return False
+    start = max(now-timedelta(minutes=35), now.replace(hour=13 if now.hour>=13 else 9,
+                minute=0 if now.hour>=13 else 30, second=0, microsecond=0))
+    last = db.execute("""SELECT response_rows FROM minute_recovery_last_response
+        WHERE day=? AND received_at BETWEEN ? AND ? ORDER BY received_at DESC LIMIT 3""",
+        (day, start.isoformat(), now.isoformat())).fetchall()
+    return len(last) == 3 and all(result[0] == 0 for result in last)
+
+
 def attempt(db, now, client_factory, clock, ledger=None, *, opening_checks=False):
     task = next_task(db, now, ledger,opening_checks=opening_checks)
     if task is None:
@@ -509,7 +533,7 @@ def run(db, output, symbols, client_factory, clock=shanghai_now, ledger=None, *,
     register_gaps(db, ledger, now)
     if float(meta(db, "pause_until", "0")) > now.timestamp():
         state = "cooldown"
-    elif float(meta(db, "next_request", "0")) > now.timestamp():
+    elif float(meta(db, "next_request", "0")) > now.timestamp() or empty_intraday_slot(db, now):
         state = "waiting"
     else:
         state = attempt(db, now, client_factory, clock, ledger,opening_checks=bool(supplement))

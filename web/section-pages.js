@@ -231,7 +231,7 @@ function trendRoom(){
 }
 function newsTone(n){const raw=n.sentiment,st=raw&&typeof raw==='object'?raw:{label:raw},method=String(n.sentiment_method||st.method||'');const model=/model|minimax|finbert|transformer|neural/i.test(method),rules=/rule|lexicon|keyword/i.test(method),methodLabel=model&&rules?'模型与规则综合':model?'金融文本模型':rules?'规则分析':'分析方式待确认';return h('div',{class:'news-tone-row'},h('span',{class:'tone-prefix'},'文本语气'),pill(sentimentLabel({...st,article_count:1}),sentimentClass(st)),h('span',{},methodLabel));}
 function newsEntryTitle(kind,title){
- return h('div',{class:'news-entry-title'},h('span',{class:'news-kind'},kind),title);
+ return h('div',{class:'news-entry-title'},h('span',{class:'news-kind','data-kind':kind},kind),title);
 }
 function newsEntryHeader(kind,title,url,...meta){
  return h('header',{class:'news-item-header'},newsEntryTitle(kind,h('h4',{class:'news-title'},link(title,url))),
@@ -329,7 +329,7 @@ function announcementFilter(matched,counts){
 
 function askMedia(row,announcement=false){
  if(!relayOnly||state.demo||!row?.id||!row.title||row.credibility==='rumor'||row.llm_analysis?.fact_status==='rumor')return null;
- const kind=announcement?'公告':'快讯';
+ const kind=announcement?'公告':newsKind(row);
  const lead=Array.from(row.title.trim()).slice(0,36).join('');
  const prompt='请解读这条'+kind+'「'+lead+'」，区分已知事实、可能影响和不确定性。';
  return h('button',{type:'button',class:'news-read-with','aria-label':'请助手解读'+kind+' · '+lead,onClick:()=>{
@@ -344,7 +344,7 @@ function channelFilter(rows){
  for(const row of rows)if(typeof row.source==='string'&&row.source)counts.set(row.source,(counts.get(row.source)||0)+1);
  if(newsPageView.channel&&!counts.has(newsPageView.channel))counts.set(newsPageView.channel,0);
  if(counts.size<2&&!newsPageView.channel)return null;
- const selector=h('select',{id:'news-source-filter','aria-label':'按快讯来源筛选',onChange:event=>{
+ const selector=h('select',{id:'news-source-filter','aria-label':'按资讯来源筛选',onChange:event=>{
    newsPageView.channel=event.currentTarget.value;newsPageView.quickPage=1;
    renderKeepFocus('news-source-filter');
   }},h('option',{value:''},'全部来源'),
@@ -540,11 +540,11 @@ function newsDigestCard(d){
  const count=a.article_count||0,received=a.current_article_count;
  const newCount=ready&&a.date===chinaDay(new Date())&&received>count?received-count:0;
  const prior=Number.isSafeInteger(a.prior_reference_count)?a.prior_reference_count:0;
- const scope=[count?'当日已汇总 '+count+' 条':'',prior?'参考此前快讯 '+prior+' 条':'',
+ const scope=[count?'当日已汇总 '+count+' 条':'',a.major_news_count?'含要闻 '+a.major_news_count+' 条':'',prior?'参考此前资讯 '+prior+' 条':'',
   newCount?newCount+' 条待更新':''].filter(Boolean).join(' · ');
  const coverage=ready?scope||'摘要范围':'已收录 '+(received||0)+' 条';
  return h('section',{class:'panel news-digest'},digestHeading(ready?a:null),
- ready?h('p',{class:'digest-lead'},a.summary):h('p',{class:'digest-lead'},a.status==='temporarily_unavailable'?'摘要暂缓更新，可先浏览下方快讯。':received?'正在汇总最新资讯':'等候当日资讯'),
+ ready?h('p',{class:'digest-lead'},a.summary):h('p',{class:'digest-lead'},a.status==='temporarily_unavailable'?'摘要暂缓更新，可先浏览下方资讯。':received?'正在汇总最新资讯':'等候当日资讯'),
  ready&&a.global_events?.length?h('details',{class:'digest-global','data-reader-key':'digest-global-'+a.date},
   h('summary',{},h('strong',{},'全球要闻 · '+a.global_events.length+' 件'),
    a.window_start?h('span',{},'自 '+dateText(a.window_start)+' 起'):null),
@@ -554,7 +554,7 @@ function newsDigestCard(d){
  h('details',{class:'digest-coverage','data-reader-key':'digest-count-'+a.date},
   h('summary',{},coverage),
   ready&&count?h('p',{},'当日材料中，'+(a.fulltext_analysis_count||0)+' 条有单篇全文分析，'+(a.fulltext_source_count||0)+' 条使用来源全文，其余依据标题或摘要。'):null,
-  ready&&prior&&a.window_start?h('p',{},'本次还参考了 '+dateText(a.window_start)+' 至当日零时前的快讯。'):null,
+  ready&&prior&&a.window_start?h('p',{},'本次还参考了 '+dateText(a.window_start)+' 至当日零时前的资讯。'):null,
   a.status==='temporarily_unavailable'?h('p',{},'分析服务暂缓，恢复后将更新。'):
    a.status==='updating'?h('p',{},'新资讯正在汇总。'):null,
   a.retry_after&&new Date(a.retry_after)>new Date()?h('p',{},'下次可重试时间 '+dateText(a.retry_after)):null),
@@ -578,7 +578,7 @@ function newsItem(n,d,compact=false){
  const impact={positive:['潜在利好','up'],negative:['潜在利空','down'],neutral:['中性',''],uncertain:['影响待判断','']}[n.impact]||['影响待判断',''];
  const transmission=Array.isArray(n.transmission)?n.transmission:[];
  const method=!ready&&n.analysis_method==='keyword_rules'?'关键词线索':null;
- const header=newsEntryHeader('资讯',n.title||'无标题',n.url,pill(...credibility),h('span',{},n.source||'未知来源'),h('span',{},'·'),
+ const header=newsEntryHeader(newsKind(n),n.title||'无标题',n.url,pill(...credibility),h('span',{},n.source||'未知来源'),h('span',{},'·'),
   h('time',{datetime:published===null?'':n.published_at},published===null?'发布时间未确认':dateText(/^\d{4}-\d{2}-\d{2}$/.test(n.published_at)?n.published_at:published)),
   !compact&&n.in_digest===true?pill('已纳入摘要'):null,queueNote?pill(queueNote):null,!compact?askMedia(n):null);
  const intro=(n.title||'').replace(/…$/,'').trim();
@@ -1038,7 +1038,7 @@ function storyReader(d,target){
  const n=current||stored?.row,stamp=newsPublishedTime(n?.published_at);
  const valid=n&&stamp!==null&&stamp<=Date.now()&&chinaDay(stamp)===day&&
    n.credibility!=='rumor'&&n.llm_analysis?.fact_status!=='rumor';
- const back=button('全部快讯',()=>{
+ const back=button('全部资讯',()=>{
   history.replaceState(null,'',directoryRoute('news'));
   newsPageView.selectedStory=null;storyLookup=null;
   renderAfterRefresh();
@@ -1054,11 +1054,11 @@ function storyReader(d,target){
   }
   content=h('div',{class:'news-list'},row);
  }else if(!current&&(!loaded||stored?.pending)){
-  content=h('p',{class:'inline-note',role:'status'},'正在读取这条快讯…');
+  content=h('p',{class:'inline-note',role:'status'},'正在读取这条资讯…');
  }else if(!current&&stored?.failed){
   content=h('div',{},empty('快讯暂未载入'),button('重新读取',()=>{storyLookup=null;renderAfterRefresh();},'text-button'));
- }else content=empty('未找到对应日期的快讯','可返回快讯列表按标题或来源检索。');
- return panel('快讯详情',day,content,back);
+ }else content=empty('未找到对应日期的资讯','可返回资讯列表按标题或来源检索。');
+ return panel(valid?newsKind(n)+'详情':'资讯详情',day,content,back);
 }
 // The refresh path pins the item being read. Offer a way back to new stories
 // above that anchor without moving the reader or resetting a page or filter.
@@ -1073,7 +1073,7 @@ function liveTimeline(items,current,timeline){
  const prior=document.getElementById('quick-news-results')?.dispatches;
  const scope=JSON.stringify([state.newsSearch,state.newsFilter,newsPageView.channel,newsOverview.sector,state.preferences.showRumors]);
  const jump=h('div',{class:'dispatch-jump','aria-live':'polite'});
- const root=h('div',{id:'quick-news-results',tabindex:-1},jump,panel('事件时间线',`${items.length} 条 · 最新在前`,
+ const root=h('div',{id:'quick-news-results',tabindex:-1},jump,panel('事件时间线',`${items.length} 条 · ${publishedNewsClock(items,true)||'最新在前'}`,
   items.length?timeline:empty('暂无匹配资讯','试试更换来源或缩短关键词。','globe')));
  if(!items.length||!relayOnly||state.demo)return root;
  const info=root.dispatches={ids:items.map(row=>row.id),scope,pending:[]};
@@ -1084,7 +1084,7 @@ function liveTimeline(items,current,timeline){
  const target='news-'+info.pending[0];
  const clear=()=>{info.pending=[];jump.replaceChildren();stop();};
  const go=()=>{clear();changeListPage('quickPage',page,index?target:'quick-news-results');};
- const link=button('↑ '+info.pending.length+' 条新快讯',go,'dispatch-link');
+ const link=button('↑ '+info.pending.length+' 条新资讯',go,'dispatch-link');
  function stop(){
   window.removeEventListener('scroll',check);
   if(stopNewsJump===stop)stopNewsJump=null;
@@ -1112,14 +1112,11 @@ function quickNewsPage(d){
  const waiting=relayOnly&&!state.demo&&!state.cloudNews&&!d.news.length;
  const failed=waiting&&publications.get('cloudNews')?.failures;
  const now=new Date(),day=chinaDay(now);
- const groups=['全部','官方信息','可靠媒体','未核实传言'];
+ const groups=['全部','快讯','要闻','官方信息','可靠媒体','未核实传言'];
  const search=state.newsSearch.toLowerCase();
  const candidates=d.news.filter(n=>{
   if(newsOverview.sector&&(!datedNews(n,day,now)||!relatedNewsSectors(n).has(newsOverview.sector)))return false;
-  if(state.newsFilter==='官方信息'&&n.credibility!=='official')return false;
-  if(state.newsFilter==='可靠媒体'&&!['reliable','trusted','media'].includes(n.credibility))return false;
-  if(state.newsFilter==='未核实传言'&&n.credibility!=='rumor')return false;
-  if(state.newsFilter==='全部'&&!state.preferences.showRumors&&n.credibility==='rumor')return false;
+  if(!newsInGroup(n))return false;
   if(!search)return true;
   return [n.title,n.source,n.category,n.llm_analysis?.summary,n.summary,
     ...(n.sector_ids||[]).map(id=>sectorName(id,d))].filter(Boolean).join(' ').toLowerCase().includes(search);
