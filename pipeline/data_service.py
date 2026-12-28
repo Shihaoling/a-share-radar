@@ -99,7 +99,7 @@ METERED_APIS = REGULAR_APIS | REALTIME_BATCHES | {
     "sw_mins", "stk_mins", "index_weight", "index_dailybasic", "daily_info", "sz_daily_info", "margin",
     "ths_hot", "ths_daily", "ths_member", "stock_basic", "index_global",
     "research_report", "fund_basic", "fund_daily", "fund_share", "fund_portfolio", "fund_nav",
-    "etf_basic", "etf_share_size", "hk_basic",
+    "etf_basic", "etf_share_size", "hk_basic", "dividend", "fund_div",
 }
 
 
@@ -214,7 +214,7 @@ def _worker():
                             "minute_recovery", "cloud_research", "cloud_models", "service_rollout",
                             "probe_stock_api", "sector_directory", "asset_research", "stock_minute_recovery",
                             "market_gap_recovery", "market_fundamentals_history", "company_announcements",
-                            "fund_valuation_sources", "research_report_library", "etf_share_moves",
+                            "fund_valuation_sources", "valuation_history", "research_report_library", "etf_share_moves",
                             "fund_history", "otc_funds", "cycle_collect", "equity_board", "etf_liquidity", "run"} else "other"
 
 

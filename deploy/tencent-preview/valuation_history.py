@@ -503,6 +503,14 @@ def main():
         collect_sections(args.cache, args.quotes, now)
         index_members.collect(args.cache, target.isoformat(), primary_request)
     render(args.cache, args.output, args.quotes, args.database, target.isoformat(), now.isoformat(timespec="seconds"), only=args.only)
+    if not args.from_cache and not args.only and args.cache == CACHE and args.output == OUTPUT:
+        # The main valuation tables are already public. An unavailable disclosure
+        # service must leave both them and the last good cash ledger intact.
+        try:
+            import distribution_maintenance
+            distribution_maintenance.refresh(STATE, shanghai_now())
+        except Exception as exc:
+            print("cash distributions deferred", type(exc).__name__, flush=True)
 
 
 if __name__ == "__main__":

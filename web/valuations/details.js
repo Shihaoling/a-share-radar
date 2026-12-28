@@ -331,6 +331,15 @@ window.GuanlanValuations = (() => {
       const capital=el('section',null,'val-capital');
       capital.append(el('h3','资金流向'),el('p','正在读取资金流…','val-muted'));
       body.append(chart,flow,capital);host.replaceChildren(head,body);host.classList.add('val-detail');host.dataset.capitalHost='';
+      if((kind==='stock'||kind==='fund')&&host.ownerDocument) {
+        const box=el('section','正在读取现金分红…','val-muted');
+        body.prepend(box);
+        const open=()=>import('/distributions.js?v=3836445d5d65a5ef').then(m=>m.mount(box,kind,code,read)).catch(()=>{
+          const retry=el('button','重试');retry.type='button';retry.onclick=open;
+          box.replaceChildren('现金分红暂不可用 ',retry);
+        });
+        open();
+      }
       chart.append(el('p','正在读取估值…','val-muted'));
       s={id,kind,code,chart,flow,head,capital,capitalNext:0,capitalData:[],lastName:name,live,loaded:0,historyView:{range:'12'}};mounted.set(host,s);
     } else if(name&&name!==s.lastName) {
