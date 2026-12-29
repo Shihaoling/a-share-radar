@@ -96,7 +96,16 @@ def rows(path):
             return
     # Keep complete refreshed partitions bounded by the provider's terminal offset.
     manifest = path / "complete.json"
-    end = read(manifest).get("rows") if manifest.exists() else None
+    receipt = read(manifest) if manifest.exists() else {}
+    end = receipt.get("rows")
+    # New listed-market receipts put the whole day and its length in one
+    # atomic file. Never append pages left by a previous release.
+    if "quotes" in receipt:
+        values = receipt["quotes"]
+        if (isinstance(values, list) and type(end) is int and end == len(values)
+                and all(isinstance(r, dict) and r.get("trade_date")==receipt.get("trade_date") for r in values)):
+            yield from values
+        return
     for part in sorted(path.glob("[0-9]*.json")):
         offset = int(part.stem)
         if end is not None and offset >= end:

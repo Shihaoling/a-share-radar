@@ -289,6 +289,31 @@ class HoldingTests(unittest.TestCase):
             self.assertEqual(wait.call_count,2)
             self.assertFalse((Path(t)/"absent").exists())
 
+    def test_large_portfolio_batch_records_pages_before_finishing_group(self):
+        with TemporaryDirectory() as t:
+            root=Path(t)
+            period="20231231"
+            path=root/"reports"/("coverage-"+period+".json")
+            elapsed=[0]
+            def fetch(api,params,batch,*args):
+                if not elapsed[0]:
+                    batch.mkdir(parents=True)
+                    (batch/"0000000.json").write_text('{"rows":[{}]}')
+                    elapsed[0]=121
+                else:
+                    current=json.loads(path.read_bytes())
+                    self.assertEqual((current["group"],current["pages"],current["complete"]),(0,1,0))
+                    (batch/"complete.json").write_text('{"rows":1}')
+            with patch.object(archive,"portfolio_plan",return_value=[["000001.OF"]]), \
+                    patch.object(archive,"pages",side_effect=fetch) as calls, \
+                    patch.object(archive,"MIN_FREE",0), \
+                    patch.object(archive.time,"monotonic",side_effect=lambda:elapsed[0]), \
+                    patch.object(archive.time,"sleep"), \
+                    patch.object(archive,"build",return_value={"period":"2023-12-31","rows":14}):
+                self.assertTrue(archive.ingest(period,root,root,300))
+                self.assertEqual(calls.call_count,2)
+                self.assertEqual(json.loads(path.read_bytes())["phase"],"published")
+
     def test_archive_resumes_after_all_partitions_without_refetching(self):
         with TemporaryDirectory() as t:
             root=Path(t)

@@ -46,6 +46,7 @@ def ingest(period,root,state,until):
         print("archive",period,result["complete"],"/",len(plan),flush=True)
     waiting=pending()
     progress()
+    last_update = time.monotonic()
     try:
         for pos,i in enumerate(waiting):
             # Checkpoint the pagination itself, even for large annual filings.
@@ -55,8 +56,14 @@ def ingest(period,root,state,until):
                 pages("fund_portfolio",{"period":period,"ts_code":",".join(plan[i])},
                       path/f"{i:05d}",4,1800)
                 time.sleep(2)
+                # Annual filings can span many pages per group. Report real
+                # progress during that group without changing the fetch rate.
+                if time.monotonic()-last_update >= 120:
+                    progress(group=i, pages=len(list((path/f"{i:05d}").glob("[0-9]*.json"))))
+                    last_update = time.monotonic()
             if pos%20==19:
                 progress()
+                last_update = time.monotonic()
     finally:
         progress()
     if pending() or time.monotonic()>=until:

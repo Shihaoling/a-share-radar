@@ -80,7 +80,66 @@ def pages(api, params, path, max_pages, size=3000, refresh=False):
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        if api in ("fund_daily","etf_share_size") and set(params)=={"trade_date"}:
+            return listed_day(api,params["trade_date"],path,max_pages,size,refresh)
         _pages(api,params,path,max_pages,size,refresh)
+
+
+def listed_day(api, date_key, path, max_pages, size, refresh):
+    """Publish a complete trading day or leave the last confirmed day intact.
+
+    The existing lock covers one partition. A single reply normally suffices,
+    but a second venue or a provider cap can force pagination. Keep readers
+    on the previous manifest until a terminal reply confirms the new set.
+    """
+    from fund_valuation import number, rows
+    if not isinstance(date_key,str) or not re.fullmatch(r"[0-9]{8}",date_key) or not dated(date_key):
+        raise ValueError("无效基金交易日")
+    path = Path(path)
+    manifest = path/"complete.json"
+    before = read(manifest)
+    count = before.get("rows")
+    if not refresh and type(count) is int and count > 0:
+        return True
+
+    def deferred(reason):
+        print("listed day deferred",api,date_key,reason,flush=True)
+        return False
+
+    collected = {}
+    for _ in range(max_pages):
+        packet = fetch(api,dict(trade_date=date_key,limit=size,offset=len(collected)))
+        if not isinstance(packet,list) or len(packet)>size:
+            return deferred("invalid_page")
+        if not packet:
+            if not collected:
+                return deferred("empty")
+            previous = set()
+            if isinstance(count,int) and count>0:
+                if len(collected)<count:
+                    return deferred("shorter")
+                try:
+                    previous = {r["ts_code"] for r in rows(path)}
+                except (KeyError,TypeError,ValueError):
+                    # No page reads beyond the validated count are required
+                    # to repair a corrupted legacy cache.
+                    pass
+            if previous-collected.keys():
+                return deferred("missing_codes")
+            publish(manifest,dict(trade_date=date_key,rows=len(collected),quotes=list(collected.values())))
+            return True
+        for row in packet:
+            code = row.get("ts_code") if isinstance(row,dict) else None
+            if (not isinstance(code,str) or not re.fullmatch(r"[0-9]{6}\.(SH|SZ)",code)
+                    or row.get("trade_date")!=date_key):
+                return deferred("invalid_row")
+            if code in collected:
+                return deferred("repeated_code")
+            required = "total_share" if api=="etf_share_size" else "close"
+            if number(row.get(required), allow_zero=required=="total_share") is None:
+                return deferred("invalid_value")
+            collected[code]=row
+    return deferred("page_limit")
 
 
 def _pages(api,params,path,max_pages,size,refresh):
@@ -90,12 +149,18 @@ def _pages(api,params,path,max_pages,size,refresh):
     fetched = 0
     while fetched < max_pages:
         part = path / f"{offset:07d}.json"
-        if part.exists() and not refresh:
-            records = read(part)["rows"]
+        cached = read(part).get("rows") if part.exists() and not refresh else None
+        if isinstance(cached,list) and cached:
+            records = cached
         else:
+            # Empty or damaged checkpoints cannot advance an offset. Recover
+            # that exact page through the same gate and request budget.
             records = fetch(api, {**params, "limit": size, "offset": offset})
             fetched += 1
             if not records:
+                # A corrupt checkpoint is not evidence of an empty partition.
+                if not refresh and part.exists():
+                    raise ValueError("缺损分页尚未恢复")
                 # A temporarily empty refresh must not erase a dated prior receipt.
                 if offset or not (path / "0000000.json").exists():
                     publish(path / "complete.json", {"rows": offset})
@@ -277,18 +342,25 @@ def collect(mode, cache=CACHE):
                     return
         return
     picks = sorted(set(days[::5] + days[-3:]), reverse=True)
+    paused = set()
     for day in picks:
-        api = "etf_share_size"
         params = {"trade_date":day.replace("-","")}
-        try:
-            # Recent NAV/ETF figures can be released in batches.
-            pages(api, params, cache / f"{api}-{day}", 15, refresh=day in days[-2:])
-            if mode=="etf" and day in days[-3:]:
-                pages("fund_daily", {"trade_date":day.replace("-","")}, cache / f"fund_daily-{day}", 5, refresh=day==latest)
-        except _Failure as exc:
-            print(api,day,exc.code, flush=True)
-            if exc.code in {"rate_limited", "upstream_cooldown"}:
-                return
+        # These endpoints have independent permissions and publication clocks.
+        # A missing share packet should not skip a confirmed market close.
+        jobs = [("etf_share_size", 15, day in days[-2:])]
+        if mode=="etf" and day in days[-3:]:
+            jobs.append(("fund_daily", 5, day==latest))
+        for api, limit, refresh in jobs:
+            if api in paused:
+                continue
+            try:
+                pages(api, params, cache / f"{api}-{day}", limit, refresh=refresh)
+            except _Failure as exc:
+                print(api, day, exc.code, flush=True)
+                if exc.code in {"rate_limited","upstream_cooldown","gate_unavailable","budget_exhausted"}:
+                    return
+                # fetch() already retried transient failures through the shared gate.
+                paused.add(api)
 
 
 if __name__ == "__main__":

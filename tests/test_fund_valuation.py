@@ -182,6 +182,96 @@ class FundValuationTests(unittest.TestCase):
             self.assertEqual(size["net_assets"]["value"],24000)
             self.assertNotIn("volume",size)
 
+    def test_listed_day_commits_only_after_terminal_page_and_ignores_legacy_tail(self):
+        from etf_share_moves import balances
+        with tempfile.TemporaryDirectory() as name:
+            cache = Path(name)
+            path = cache/"etf_share_size-2026-12-29"
+            old = [dict(ts_code=c,trade_date="20261229",total_share=3) for c in ("510300.SH","159919.SZ")]
+            for i,r in enumerate(old):
+                publish(path/f"{i:07d}.json",dict(rows=[r]))
+            publish(path/"complete.json",dict(rows=len(old)))
+            fresh = [dict(old[0],total_share=4,nav=None),old[1],dict(old[0],ts_code="501001.SH")]
+            def serve(api,params):
+                self.assertEqual(api,"etf_share_size")
+                self.assertEqual(list(val.rows(path)),old)
+                self.assertEqual(params["trade_date"],"20261229")
+                return fresh[params["offset"]:params["offset"]+1]
+            with patch.object(sources,"fetch",side_effect=serve) as fetch:
+                self.assertTrue(sources.pages("etf_share_size",dict(trade_date="20261229"),path,5,size=2,refresh=True))
+                self.assertEqual(fetch.call_count,4)
+                self.assertEqual(list(val.rows(path)),fresh)
+                self.assertEqual(balances(cache,"2026-12-29",cache/"own")["510300.SH"][0],40000)
+                sources.pages("etf_share_size",dict(trade_date="20261229"),path,5,size=2)
+                self.assertEqual(fetch.call_count,4)
+
+    def test_old_empty_receipt_reopens_until_market_data_is_available(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)/"fund_daily-2026-12-29"
+            publish(path/"complete.json",dict(rows=0))
+            row = dict(ts_code="510300.SH",trade_date="20261229",close=1)
+            with patch.object(sources,"fetch",side_effect=[[],[row],[]]) as fetch:
+                def update():
+                    return sources.pages("fund_daily",dict(trade_date="20261229"),path,5)
+                self.assertFalse(update())
+                self.assertTrue(update())
+                self.assertTrue(update())
+                self.assertEqual(fetch.call_count,3)
+                self.assertEqual(list(val.rows(path)),[row])
+
+    def test_listed_sources_isolate_endpoint_failures_and_respect_shared_cooldown(self):
+        days = ["2026-12-25","2026-12-28","2026-12-29"]
+        with tempfile.TemporaryDirectory() as name, patch.object(sources,"target_days",return_value=days):
+            for reason in ("api_denied","rate_limited","upstream_cooldown","budget_exhausted"):
+                calls=[]
+                def invoke(api,params,path,limit,refresh):
+                    calls.append((api,params["trade_date"],refresh))
+                    if api=="etf_share_size":
+                        raise sources._Failure(reason)
+                with patch.object(sources,"pages",side_effect=invoke):
+                    sources.collect("etf",Path(name))
+                self.assertEqual(calls[0],("etf_share_size","20261229",True))
+                trades=[("fund_daily",d,d=="20261229") for d in ("20261229","20261228","20261225")]
+                self.assertEqual(calls[1:],trades if reason=="api_denied" else [])
+
+    def test_listed_market_keeps_prior_day_on_outage_repetition_and_partial_refresh(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)/"fund_daily-2026-12-29"
+            a = dict(ts_code="510300.SH",trade_date="20261229",close=1)
+            b = dict(a,ts_code="159919.SZ")
+            def run(pages,limit=5):
+                with patch.object(sources,"fetch",side_effect=pages):
+                    return sources.pages("fund_daily",dict(trade_date="20261229"),path,limit,size=2,refresh=True)
+            self.assertFalse(run([[a]],limit=1))
+            self.assertFalse((path/"complete.json").is_file())
+            self.assertTrue(run([[a,b],[]]))
+            raw=(path/"complete.json").read_bytes()
+            for trial in ([[]],[[a],[]],[[a],[a]],[[a,b,a]],[[a,dict(b,trade_date="20261228")]],
+                          [[a,dict(b,ts_code="000001.OF")]],[[a,dict(b,close=None)]],
+                          [[a,dict(b,ts_code="159915.SZ")],[]],[[a,None]]):
+                self.assertFalse(run(trial))
+                self.assertEqual((path/"complete.json").read_bytes(),raw)
+            with self.assertRaises(sources._Failure):
+                run([[dict(a,close=2)],sources._Failure("transport_error")])
+            self.assertEqual(list(val.rows(path)),[a,b])
+            self.assertTrue(run([[dict(a,close=2),b],[]]))
+            self.assertEqual(list(val.rows(path)),[dict(a,close=2),b])
+
+    def test_empty_checkpoint_cannot_stall_a_portfolio_or_confirm_a_false_empty(self):
+        with tempfile.TemporaryDirectory() as name:
+            path=Path(name)
+            p=dict(period="20260930",ts_code="000001.OF")
+            row=dict(ts_code=p["ts_code"],end_date=p["period"],symbol="600000.SH")
+            publish(path/"0000000.json",{"rows":[]})
+            with patch.object(sources,"fetch",side_effect=[[],[row],[]]) as fetch:
+                with self.assertRaises(ValueError):
+                    sources.pages("fund_portfolio",p,path,2)
+                self.assertFalse((path/"complete.json").is_file())
+                sources.pages("fund_portfolio",p,path,2)
+                self.assertEqual([call.args[1]["offset"] for call in fetch.call_args_list],[0,0,1])
+                self.assertEqual(list(val.rows(path)),[row])
+                self.assertEqual(read(path/"complete.json")["rows"],1)
+
     def test_missing_fund_groups_resume_before_bulk_and_keep_original_partition(self):
         with tempfile.TemporaryDirectory() as name:
             state=Path(name)
