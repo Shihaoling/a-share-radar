@@ -7,7 +7,7 @@ const here=()=>location.pathname+location.search+location.hash;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const style=document.createElement('link');
 style.rel='stylesheet';
-style.href='/assistant-guide.css?v=7d13e413e311ed11';
+style.href='/assistant-guide.css?v=de24cc7fe35823d3';
 const styled=new Promise(resolve=>{style.onload=style.onerror=resolve;});
 document.head.append(style);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -24,6 +24,7 @@ function permitted(href,spot,sourceHref){
   if(typeof href!=='string'||href.length>125||!href.startsWith('/')||sourceHref(href)!==href||
       /^\/(?:account|admin|training|settings)/.test(href))return false;
   if(spot==='page'||spot==='chart')return true;
+  if(spot==='latestReports')return href==='/#reports';
   if(overview.includes(spot))return href==='/#overview';
   return details.includes(spot)&&/^\/(?:asset\/\?|sector\/\?|\?(?:index|code)=)/.test(href);
 }
@@ -66,8 +67,8 @@ function chartOf(target,event,sourceHref){
 
 // Reuse the site's history reader with the actual validated answer series.
 // A second fetch could silently change the dates, basis or peak of a chart.
-async function viewChart(charts,display,valid,compare=false){
-  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=3280b44d5e3c30d2');
+async function viewChart(charts,trip,valid,compare=false){
+  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=c6df7876fce18aa5');
   if(!valid()||document.querySelector('.cycle-dialog[open]'))return;
   const start=charts.map(c=>c.values[0][0]).sort()[0];
   const end=charts.map(c=>c.values.at(-1)[0]).sort().at(-1);
@@ -77,7 +78,6 @@ async function viewChart(charts,display,valid,compare=false){
     basis:(sampled?'抽样预览，完整区间统计见原回答。':'')+String(row.basis||'').slice(0,280),
     points:values.map(([date,value,flag])=>({date,value,estimated:!!flag,missing:value===null}))
   }));
-  const origin=location.href;
   function onPlot(reader){
     const {title,box,points}=reader;
     const {target,pin,sampled,second}=charts[metrics.findIndex(m=>m.key===reader.field.key)];
@@ -124,15 +124,15 @@ async function viewChart(charts,display,valid,compare=false){
         card.classList.add('ag-selected');
     }
   }
-  display(false);
-  try{
-    await window.GuanlanCycles.open({
-      kind:'market',code:'CN',name:charts.length===1?charts[0].target.label:'本次查询',local:true,
-      metric:metrics[0].key,metrics,evidenceRange:[start,end],onPlot,compare,
-      onDismiss:()=>{if(location.href===origin)display(true);}
-    });
-    if(!document.querySelector('.cycle-dialog[open]'))throw Error('reader');
-  }catch(e){if(location.href===origin)display(true);throw e;}
+  await window.GuanlanCycles.open({
+    kind:'market',code:'CN',name:charts.length===1?charts[0].target.label:'本次查询',local:true,
+    metric:metrics[0].key,metrics,evidenceRange:[start,end],onPlot,compare
+  });
+  const modal=document.querySelector('.cycle-dialog[open]');
+  if(!modal)throw Error('reader');
+  if(trip.signal.aborted)return modal.close();
+  trip.arrived=true;
+  mountDialog(modal,trip);
 }
 
 // Re-evaluate from the first switch after every render. Selecting a group
@@ -146,12 +146,16 @@ function switches(spot){
   if(spot.startsWith('bond_'))return ['bond-tenor-'+years.indexOf(spot.slice(5))];
   return [];
 }
-function focusNode(t){
+function focusNode(t,change=false){
   const {spot,href}=t;
+  if(spot==='latestReports')return window.GuanlanLatestReports?.(change);
   if(spot==='page'){
     if(href==='/#overview')return byId('overview-indices-title');
     if(href==='/#trend')return document.querySelector('.trend-controls');
-    if(href.startsWith('/reports/'))return byId('report-title');
+    if(href.startsWith('/reports/')){
+      const title=byId('report-title');
+      return title?.textContent.trim()!=='研报阅读'?title:null;
+    }
     if(href.startsWith('/#news')||href.startsWith('/#funds'))return byId('section-'+href.slice(2));
     if(href.startsWith('/?story=')||href.startsWith('/?announcement=')){
       const query=new URL(href,location.origin).searchParams;
@@ -211,7 +215,64 @@ function focusNode(t){
   return byId('asset-title')||byId('sector-title');
 }
 
+const root=document.documentElement;
+const widget=byId('research-assistant'),dock=byId('assistant-dock');
 let current;
+
+// A modal makes siblings inert, including fixed elements above its backdrop.
+// Keep a single live conversation and return it before its reader disappears.
+function place(parent){
+  if(widget.parentNode===parent)return;
+  if(parent.moveBefore&&widget.isConnected)parent.moveBefore(widget,null);
+  else parent.append(widget);
+}
+function mountDialog(modal,trip){
+  if(trip.modal===modal)return;
+  trip.modal=modal;
+  // Cancelling the highlight must not move the input behind a still-open
+  // modal. Release it on the reader's own close, even after the trip expires.
+  if(widget.parentNode!==modal){
+    const parent=widget.parentNode;
+    modal.classList.add('ag-host');
+    place(modal);
+    modal.addEventListener('close',()=>{
+      modal.classList.remove('ag-host');
+      if(widget.parentNode!==modal)return;
+      if(parent.isConnected&&parent.matches('dialog[open]'))place(parent);
+      else{
+        place(document.body);
+        root.classList.remove('ag-guiding');
+      }
+    },{once:true,capture:true});
+  }
+  trip.on(modal,'close',trip.stop);
+}
+function dockAlongside(trip){
+  if(trip.guiding)return;
+  trip.guiding=true;
+  // Release the software keyboard before measuring the available page.
+  if(matchMedia('(pointer:coarse)').matches&&document.activeElement===byId('assistant-input'))
+    document.activeElement.blur();
+  root.classList.add('ag-guiding');
+  if(window.visualViewport&&matchMedia('(pointer:coarse)').matches){
+    const fit=()=>{
+      const offset=Math.max(0,innerHeight-visualViewport.height-visualViewport.offsetTop);
+      root.style.setProperty('--ag-keyboard',offset+'px');
+    };
+    trip.on(visualViewport,'resize',fit);
+    trip.on(visualViewport,'scroll',fit);
+    fit();
+  }
+  const thread=byId('assistant-thread');
+  if(!trip.go?.isConnected)thread.scrollTop=thread.scrollHeight;
+}
+export function readPage(){
+  if(dock.hidden)return;
+  const trip=begin();
+  trip.arrived=true;
+  dockAlongside(trip);
+  trip.on(window,'popstate',trip.stop);
+}
 function begin(){
   current?.abort();
   const controller=new AbortController();
@@ -222,11 +283,16 @@ function begin(){
   const trip={signal,on,stop};
   const interrupt=e=>{
     if(trip.bar?.contains(e.target))return;
+    if(trip.arrived&&widget.contains(e.target))return;
     trip.interacted=true;
     if(!trip.arrived)stop();
   };
   for(const name of ['pointerdown','touchstart','wheel','input'])on(document,name,interrupt);
   on(window,'keydown',e=>e.key==='Escape'?stop():interrupt(e));
+  on(byId('assistant-close'),'click',stop);
+  on(byId('assistant-new'),'click',stop);
+  on(byId('assistant-history'),'change',stop);
+  on(byId('assistant-form'),'submit',()=>{if(!trip.arrived)stop();});
   on(window,'pagehide',stop);
   on(document,'visibilitychange',()=>{if(document.hidden&&!trip.arrived)stop();});
   signal.addEventListener('abort',()=>{
@@ -234,11 +300,24 @@ function begin(){
     trip.bar?.remove();
     trip.mark?.classList.remove('ag-mark');
     trip.preview?.classList.remove('ag-preview');
+    if(trip.guiding){
+      if(!widget.closest('dialog[open]')||!root.classList.contains('has-research-dock'))
+        root.classList.remove('ag-guiding');
+      root.style.removeProperty('--ag-keyboard');
+      root.removeAttribute('data-ag-fund');
+    }
+    if(!widget.isConnected)place(document.body);
   },{once:true});
   return trip;
 }
 function visible(node){
   return node?.isConnected&&node.getBoundingClientRect().height>2;
+}
+
+function pageBottom(){
+  if(!root.classList.contains('ag-guiding'))return innerHeight;
+  const dockTop=dock.getBoundingClientRect().top;
+  return dockTop>60?dockTop-10:innerHeight;
 }
 
 // Compute all offsets once. The inner list and page travel together, with
@@ -276,7 +355,7 @@ function reveal(node,trip){
     if((dx>1||dy>1)&&box!==document.body){
       const b=box.getBoundingClientRect(),css=getComputedStyle(box);
       const a=root?0:b.top+box.clientTop,l=root?0:b.left+box.clientLeft;
-      const h=box.clientHeight,w=box.clientWidth;
+      const h=root?Math.min(box.clientHeight,pageBottom()):box.clientHeight,w=box.clientWidth;
       const margin=Math.min(h*.24,root?115:box.matches('dialog')?78:12);
       const offsetX=left-l,offsetY=top-a;
       let x=0,y=0;
@@ -331,7 +410,7 @@ function track(t,trip){
       await wait(ms);
       if(trip.signal.aborted||trip.interacted||!trip.mark.isConnected)return;
       const r=trip.mark.getBoundingClientRect();
-      if(r.bottom<100||r.top>innerHeight-105)await reveal(trip.mark,trip);
+      if(r.top<88||r.bottom>pageBottom()-16)await reveal(trip.mark,trip);
     }
   }
   settle().catch(trip.stop);
@@ -349,7 +428,8 @@ async function locate(t,back,trip){
   exit.setAttribute('aria-label','取消标注');
   bar.append(label,button('返回',()=>{stop();back();},'ag-return'),exit);
   for(const event of ['hashchange','popstate','radar:navigate'])on(window,event,stop);
-  document.body.append(bar);
+  dock.querySelector('.assistant-header').after(bar);
+  if(trip.go?.isConnected)await reveal(trip.go,trip);
   const path=switches(t.spot);
   const pending=()=>path.find(id=>byId(id)?.getAttribute('aria-pressed')!=='true');
   const until=performance.now()+10500;
@@ -357,7 +437,11 @@ async function locate(t,back,trip){
   let waitingFor;
   while(!signal.aborted&&performance.now()<until){
     const id=pending();
-    const target=id?byId(id):focusNode(t);
+    if(t.href.startsWith('/?code=')){
+      const dialog=byId(t.href.endsWith('-otc')?'otc-detail':'fund-detail');
+      if(dialog?.open)mountDialog(dialog,trip);
+    }
+    const target=id?byId(id):focusNode(t,true);
     if(id&&!target&&path[0]!==id&&waitingFor!==id){
       // Some live panels start their first read only after entering the viewport.
       const parent=byId(path[path.indexOf(id)-1]);
@@ -374,10 +458,7 @@ async function locate(t,back,trip){
       continue;
     }
     const modal=node.closest('dialog[open]');
-    if(modal&&bar.parentNode!==modal){
-      modal.append(bar);
-      on(modal,'close',stop);
-    }
+    if(modal)mountDialog(modal,trip);
     if(fold||id){
       if(!await preview(node,trip))continue;
       if(fold){fold.open=true;continue;}
@@ -433,7 +514,22 @@ function entrance(url){
     .find(a=>a.href===url.href&&visible(a));
 }
 
-async function visit(t,display,trip){
+// Only a confirmed guest may hand off a bounded text transcript. An account
+// reopens the stored conversation through its authenticated history endpoint.
+function handoff(data,session){
+  const time=Date.now();
+  try{
+    const rows=session.read()?.slice(-6).map(({question,answer})=>({question,answer}));
+    const guest=rows&&JSON.stringify(rows).length<=64000?rows:undefined;
+    const raw=JSON.stringify({...data,time,guest});
+    sessionStorage.setItem(key,raw);
+    // A navigation cancelled by the browser must not retain a transcript.
+    setTimeout(()=>{
+      try{if(sessionStorage.getItem(key)===raw)sessionStorage.removeItem(key);}catch{}
+    },30000);
+  }catch{}
+}
+async function visit(t,session,trip){
   // A fragment would give both the browser and the ownership reader control
   // of scroll position. The guide itself will locate the same published card.
   if(t.spot==='ownership')t={...t,href:t.href.replace(/#ownership$/,'')};
@@ -445,8 +541,8 @@ async function visit(t,display,trip){
     t.spot==='ownership'&&initial===t.href+'#ownership';
   const entry=!same&&entrance(url);
   if(main||same||visible(entry)){
-    display(false);
-    if(!reduced.matches)await wait(140);
+    dockAlongside(trip);
+    if(!reduced.matches)await wait(110);
     if(trip.signal.aborted||here()!==initial)return trip.stop();
     if(visible(entry))await preview(entry,trip);
   }
@@ -457,8 +553,7 @@ async function visit(t,display,trip){
     beforeNavigation();
     await wait(0);
     if(trip.signal.aborted||here()!==initial)return trip.stop();
-    try{sessionStorage.setItem(key,JSON.stringify({href:t.href,spot:t.spot,time:Date.now()}));}catch{}
-    trip.stop();
+    handoff({href:t.href,spot:t.spot,from:initial.length<=300?initial:undefined},session);
     document.body.append(a);a.click();a.remove();
     return;
   }
@@ -478,22 +573,28 @@ async function visit(t,display,trip){
     if(!returning.signal.aborted&&here()===initial){
       const box=document.scrollingElement;
       await glide([{box,left:scrollX,top:scrollY,x:x-scrollX,y:y-scrollY}],returning);
-      if(!returning.signal.aborted&&here()===initial)display(true);
     }
     returning.stop();
   },trip);
 }
 
-export function resume(sourceHref){
-  const raw=sessionStorage.getItem(key);
-  sessionStorage.removeItem(key);
-  if(!raw||raw.length>330)return;
+export function resume(sourceHref,session,raw){
+  if(!raw||raw.length>65000)return;
   const t=JSON.parse(raw);
   if(!t||!Number.isSafeInteger(t.time)||Math.abs(Date.now()-t.time)>30000||t.spot==='chart'||
-     t.href!==here()||!permitted(t.href,t.spot,sourceHref))return;
+     t.href!==here()||!(t.back===true&&t.href==='/'||permitted(t.href,t.back===true?'page':t.spot,sourceHref)))return;
+  const rows=t.guest;
+  const guest=Array.isArray(rows)&&rows.length<=6&&rows.every(r=>typeof r?.question==='string'&&
+    r.question.length<=1000&&typeof r.answer==='string')?rows.map(({question,answer})=>({question,answer})):null;
+  session.open(guest);
+  if(t.back===true)return;
   const trip=begin();
+  if(t.href.startsWith('/?code='))root.setAttribute('data-ag-fund','');
+  dockAlongside(trip);
   Promise.race([styled,wait(450)]).then(()=>locate({href:t.href,spot:t.spot},()=>{
     const prev=document.querySelector('dialog[open] [data-dialog-back]')||document.querySelector('[data-go-back]');
+    if(typeof t.from==='string'&&t.from.length<=300&&/^\/(?!\/)/.test(t.from))
+      handoff({href:t.from,back:true},session);
     if(prev){
       beforeNavigation();
       prev.click();
@@ -504,14 +605,22 @@ export function resume(sourceHref){
   },trip)).catch(trip.stop);
 }
 
-export function attach(turn,event,sourceHref,display,fresh,cancelFollow){
+export function attach(turn,event,sourceHref,session,fresh,cancelFollow){
   const guide=event.progress?.guide;
   if(!Array.isArray(guide?.targets)||guide.targets.length>6||turn.response.querySelector('.ag-actions'))return;
   const actions=el('div','ag-actions');
   const launches=[],charts=[];
   async function start(go,auto,chartList,target){
     if(go.disabled||auto&&!fresh()||document.hidden)return;
+    const previous=widget.closest('dialog[open]');
+    const compact=root.classList.contains('ag-guiding');
     const trip=begin();
+    trip.go=go;
+    if(compact)dockAlongside(trip);
+    if(previous?.classList.contains('cycle-dialog')){
+      place(document.body);
+      previous.close();
+    }else if(previous)mountDialog(previous,trip);
     const valid=()=>!trip.signal.aborted&&turn.response.isConnected&&!document.hidden&&
       (!auto||fresh())&&!document.querySelector('.cycle-dialog[open]');
     go.disabled=true;
@@ -521,9 +630,9 @@ export function attach(turn,event,sourceHref,display,fresh,cancelFollow){
       cancelFollow?.();
       if(!await preview(go,trip)||!valid())return trip.stop();
       if(chartList){
-        await viewChart(chartList,display,valid,chartList.length>1);
-        trip.stop();
-      }else await visit(target,display,trip);
+        dockAlongside(trip);
+        await viewChart(chartList,trip,valid,chartList.length>1);
+      }else await visit(target,session,trip);
     }catch{
       if(!trip.signal.aborted)go.textContent=target?'重试 · '+target.label:'重试双图';
       trip.stop();

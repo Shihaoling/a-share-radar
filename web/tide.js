@@ -70,7 +70,7 @@
 })();
 
 // The illustrated almanac is independent of chart and feed availability.
-import('/festivals.js?v=e46089072cc6bdcc').catch(()=>{});
+import('/festivals.js?v=1e7c809744c94ee1').catch(()=>{});
 
 // Upgrade both an already-rendered overview and subsequent chart swaps.
 // The cash reader and its styles are only needed on the six mainland plots.
@@ -82,7 +82,7 @@ if(window.customElements&&!customElements.get('index-orders')){
       const show=()=>{if(this.isConnected)window.GuanlanIndexOrders.mount(this);};
       if(window.GuanlanIndexOrders){show();return;}
       if(!navigator.connection?.saveData)readIndexOrders(chart.dataset.asset,true);
-      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=47fb05e188524855')])
+      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=6cf489f5de47ed2a')])
         .then(show).catch(()=>{this.textContent='资金数据暂不可用';});
     }
     disconnectedCallback(){window.GuanlanIndexOrders?.detach(this);}
@@ -99,7 +99,7 @@ if(window.customElements&&!customElements.get('index-orders')){
     packet=next;
     if(window.GuanlanFlowPlot)window.GuanlanFlowPlot(root,next);
     else if(!loading){
-      loading=fundAsset('/daily-flows.js?v=840892c99a6d26b0').then(()=>window.GuanlanFlowPlot(root,packet)).catch(()=>{
+      loading=fundAsset('/daily-flows.js?v=a12e981eadfa0a51').then(()=>window.GuanlanFlowPlot(root,packet)).catch(()=>{
         loading=null;
         root.replaceChildren(h('p',{class:'inline-note'},'每日资金动向暂不可用'));
       });

@@ -66,6 +66,18 @@
       load(); repaint();
       if(jump)goToList();
     }
+    const clearFilters=()=>criteria({date:'',span:0,broker:'',topic:'',query:''});
+    // The highlighted row belongs to the full timeline, not a featured
+    // sector. A subsequent manual filter must end the guide, not reset it.
+    window.GuanlanLatestReports=change=>{
+      if(!active())return;
+      if(filtered()||state.page!==1){
+        if(!change)return;
+        clearFilters();
+      }
+      const row=state.pages.get(1)?.[0], link=document.querySelector('.report-timeline .report-link');
+      if(row&&row.date===indexOf()?.latest&&link?.getAttribute('href')==='./reports/?id='+row.id)return link;
+    };
     function retry(){
       if(filtered())state.search=null;
       else state.pages.delete(state.page);
@@ -227,7 +239,7 @@
           clearField('broker',state.broker),
           canRead?h('button',{type:'button',class:'library-filter-link',id:'report-ask-body',
             onClick:()=>window.dispatchEvent(new CustomEvent('guanlan:ask',{detail:{question:'哪些研报正文提到“'+phrase+'”？'}}))},'让助手查正文 ↗'):null,
-          h('button',{type:'button',class:'library-filter-link',onClick:()=>criteria({date:'',span:0,broker:'',topic:'',query:''})},'清除筛选')):null,
+          h('button',{type:'button',class:'library-filter-link',onClick:clearFilters},'清除筛选')):null,
         failed||items===false?h('div',{class:'report-retry'},h('span',{},'研报暂未加载'),
           h('button',{type:'button',class:'outline-button',onClick:failed?retryIndex:retry},'重试')):
         count===0?empty(index?.count?'没有匹配的研报':'暂无研报',index?.count?'试试公司简称、股票代码或减少筛选条件。':''):

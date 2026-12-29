@@ -440,7 +440,7 @@
 .report-retry { padding:0 22px 18px; }
 #report-results { scroll-margin-top:70px; }
 
-.chart-live-halo{transform-box:fill-box;transform-origin:center;animation:chart-live-breathe 1.8s ease-out infinite}
+.chart-live-halo{transform-box:fill-box;transform-origin:center;opacity:0;animation:chart-live-breathe 1.45s ease-out}
 @keyframes chart-live-breathe{from{opacity:.42;transform:scale(.65)}to{opacity:0;transform:scale(1.55)}}
 @media(prefers-reduced-motion:reduce){.chart-live-halo{animation:none;opacity:.2}}
 .nav-external{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:#6b839f;font-size:12px;font-weight:500;text-decoration:none;cursor:pointer;transition:background .18s,color .18s}
@@ -477,7 +477,7 @@
   pointer-events:none;
   background:linear-gradient(104deg,transparent 23%,var(--quote-loading-light) 47%,
     var(--quote-loading-rim) 50%,transparent 73%);
-  animation:quote-loading-reflection 3.8s ease-in-out infinite;
+  opacity:0;animation:quote-loading-reflection .9s ease-out;
 }
 .quote-loading-mark {
   position:relative;
@@ -522,7 +522,7 @@
   border:0;
   background:var(--market-price,var(--blue));
   box-shadow:none;
-  animation:quote-loading-pulse 1.8s ease-in-out infinite;
+  opacity:.8;
 }
 .quote-loading.compact .quote-loading-mark::after { content:none; }
 .quote-loading.compact .quote-loading-title {
@@ -533,10 +533,6 @@
   0%,12% {opacity:0;transform:translateX(-125%);}
   30%,63% {opacity:.5;}
   82%,100% {opacity:0;transform:translateX(245%);}
-}
-@keyframes quote-loading-pulse {
-  0%,100% {opacity:.55;}
-  50% {opacity:1;}
 }
 @media(max-width:520px) {
   .quote-loading:not(.compact) {gap:12px;padding-inline:12px;}

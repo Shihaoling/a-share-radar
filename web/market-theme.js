@@ -3,7 +3,7 @@
   const root=document.documentElement;
   const sunrise=6*60, sunset=18*60;
   const dawn=sunrise-30, dusk=sunset-30;
-  let lastLight, idleAt=0;
+  let lastLight, idleAt=0, timer;
 
   const clamp=n=>Math.min(1,Math.max(0,n));
   function ease(value) {
@@ -26,9 +26,9 @@
 
   function repaint() {
     const scene=localScene(new Date());
-    // A step of .05% moves the highlight by under one pixel on a laptop.
+    // The reflection crosses the screen over twelve hours. Sample once per minute.
     // Leave the inherited styles alone while WebKit is scrolling the page.
-    const x=Math.round(scene.reflection*20)/20+'%';
+    const x=Math.round(scene.reflection*10)/10+'%';
     if(lastLight===x+scene.light)return;
     lastLight=x+scene.light;
     root.style.setProperty('--market-daylight',scene.light.toFixed(5));
@@ -40,9 +40,13 @@
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',chromeColors[scene.mode]);
   }
 
-  repaint();
-  document.addEventListener('DOMContentLoaded',repaint,{once:true});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)repaint();});
+  function sync(){
+    if(timer)clearInterval(timer);
+    if(document.hidden)return;
+    repaint();
+    timer=setInterval(()=>{if(performance.now()>idleAt)repaint();},60000);
+  }
+  sync();
+  document.addEventListener('visibilitychange',sync);
   addEventListener('scroll',()=>{idleAt=performance.now()+180;},{passive:true,capture:true});
-  setInterval(()=>{if(!document.hidden&&performance.now()>idleAt)repaint();},1000);
 })();

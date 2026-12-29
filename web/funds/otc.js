@@ -558,7 +558,16 @@
       if (checking===stop) checking=null;
     }
   }
-  document.addEventListener?.('visibilitychange',reviewLatest);
+  function watch() {
+    if (!active || document.hidden) {
+      clearInterval(timer);
+      timer=undefined;
+    } else if (timer === undefined) timer=setInterval(reviewLatest,60000);
+  }
+  document.addEventListener?.('visibilitychange',()=>{
+    watch();
+    if(active && !document.hidden)void reviewLatest();
+  });
 
   function mount(root) {
     if (!root?.querySelector('#otc-status')) return;
@@ -582,15 +591,14 @@
     if (snapshot && presented !== snapshot) showSnapshot();
     openRequested();
     if (pendingCode) void openCard(pendingCode, root);
-    if (timer === undefined) timer=setInterval(reviewLatest,60000);
+    watch();
     if (entering || requestedAt === null) void load();
     else void reviewLatest();
   }
 
   function deactivate() {
     active = false;
-    clearInterval(timer);
-    timer=undefined;
+    watch();
     checking?.abort();
     checking=null;
     routeCode = pendingCode = undefined;

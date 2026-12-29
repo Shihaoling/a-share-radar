@@ -105,7 +105,7 @@
 .ord-status {font-variant-numeric:tabular-nums}
 .ord-status.on::before {content:"";display:inline-block;width:7px;height:7px;background:var(--workspace-accent);border-radius:50%;margin-right:6px}
 @media(prefers-reduced-motion:no-preference){
-  .ord-pulse,.ord-status.on::before {animation:ord-breathe 2.3s ease-in-out infinite}
+  .ord-pulse,.ord-status.on::before {animation:ord-breathe 1.6s ease-in-out}
   @keyframes ord-breathe {50% {opacity:.48}}
 }
 @media(max-width:920px){.ord-body{grid-template-columns:minmax(0,1fr);gap:14px}.ord-plot svg{height:130px}}

@@ -391,7 +391,7 @@
     if(attempt===1) {
       const progress=node('link');
       progress.rel='stylesheet';
-      progress.href='/assistant-progress.css?v=6fbff66eb1da6cf1';
+      progress.href='/assistant-progress.css?v=ed229e68d5d4ac6d';
       document.head.append(progress);
     }
     const style=node('link');
@@ -415,7 +415,7 @@
     // A failed module URL can stay failed for the whole lifetime of a tab.
     return viewLoad??=loadViews().catch(loadViews).catch(()=>{});
   }
-  function display(open) {
+  function display(open,quiet=false) {
     if (expanded === open) return;
     expanded = open;
     toggle.setAttribute('aria-expanded', String(open));
@@ -430,7 +430,7 @@
       syncPage();
       if (request) close.focus({preventScroll:true});
       else refreshAccount(true).then(() => {
-        if (expanded && !request && !dock.contains(document.activeElement)) {
+        if (!quiet && expanded && !request && !dock.contains(document.activeElement)) {
           const focus=matchMedia('(pointer:coarse)').matches?close:input;
           focus.focus({preventScroll:true});
         }
@@ -443,7 +443,7 @@
       toggle.focus({preventScroll:true});
     }
     dock.inert = !open;
-    if(open&&!request&&!matchMedia('(pointer:coarse)').matches)input.focus({preventScroll:true});
+    if(!quiet&&open&&!request&&!matchMedia('(pointer:coarse)').matches)input.focus({preventScroll:true});
     if(animate&&innerWidth<=620)shade.animate({opacity:open?[0,1]:[1,0]},{duration:open?210:185,easing:'ease-out'});
     if (reveal && animate) {
       reveal.reverse();
@@ -522,7 +522,7 @@
           jump.setAttribute('aria-label','在当前研报打开第 '+page+' 页');
           jump.addEventListener('click',()=>{
             if(pageContext()?.report_id!==report)return;
-            if(innerWidth<=820)display(false);
+            if(innerWidth<=820)guides().then(g=>g.readPage()).catch(()=>{});
             window.dispatchEvent(new CustomEvent('guanlan:report-page',{detail:{id:report,page}}));
           });
           p.append(jump);
@@ -698,12 +698,31 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=9ccb9fbbaa4326fb');
+  const guides=()=>import('/assistant-guide.js?v=1525c723d5380a71');
+  let incoming;
+  const guideSession={
+    read:()=>mode==='guest'&&!privatePage?guestTurns:null,
+    open(rows){
+      incoming=rows;
+      if(expanded)refreshAccount();
+      else display(true,true);
+    }
+  };
   function openRequestedPages(turn,event,fresh=false){
-    if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,display,()=>fresh&&expanded&&
+    if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,guideSession,()=>fresh&&expanded&&
       turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim(),cancelFollow)).catch(()=>{});
   }
-  try{if(sessionStorage.getItem('guanlan.guide'))guides().then(g=>g.resume(sourceHref)).catch(()=>{});}catch{}
+  function resumeGuide(){
+    try{
+      const raw=sessionStorage.getItem('guanlan.guide');
+      if(raw){
+        sessionStorage.removeItem('guanlan.guide');
+        guides().then(g=>g.resume(sourceHref,guideSession,raw)).catch(()=>{});
+      }
+    }catch{}
+  }
+  resumeGuide();
+  window.addEventListener('pageshow',event=>{if(event.persisted)resumeGuide();});
   function addStep(turn,event,working=true) {
     turn.steps.lastElementChild?.classList.remove('working');
     const row = node('li',working?'working':'',event.label);
@@ -941,7 +960,11 @@
       mode = result.mode;
       viewer = result.viewer;
       if (mode === 'guest') {
-        if (oldMode !== 'guest') {
+        if (oldMode !== 'guest'||incoming) {
+          if(incoming){
+            guestTurns.splice(0,guestTurns.length,...incoming);
+            guestThrough=0;guestSummary='';
+          }
           clearView();
           count = guestTurns.length;
           summarized = guestThrough;
@@ -963,9 +986,12 @@
     } finally {
       loading = false;
       turns.hidden = false;
+      if(incoming!==undefined)scroll();
       sync();
     }
-    compressHistory();
+    const resumed=incoming;
+    incoming=undefined;
+    if(!resumed)compressHistory();
   }
   function post(path, body, signal) {
     return fetch(api + path, {
@@ -1028,14 +1054,20 @@
     turn.started=started;
     turn.stage.textContent='正在连接研究助手';
     turn.progress.classList.add('is-working');
-    const timer = setInterval(() => {
+    let timer;
+    function elapsed(){
+      clearTimeout(timer);
+      if(document.hidden)return;
       const seconds=Math.floor((performance.now()-started)/1000);
-      if (!dock.hidden) turn.elapsed.textContent = seconds+' 秒';
+      if(!dock.hidden)turn.elapsed.textContent=seconds+' 秒';
       if(seconds>=3&&!turn.steps.children.length){
         const stage=turn.preview?'等待服务器核对并保存':'等待服务器响应';
         if(turn.stage.textContent!==stage)turn.stage.textContent=stage;
       }
-    }, 1000);
+      timer=setTimeout(elapsed,seconds<10&&!dock.hidden?1000:5000);
+    }
+    document.addEventListener('visibilitychange',elapsed);
+    elapsed();
     scroll(true);
     if(!keepDraft)input.value = '';
     sync();
@@ -1087,7 +1119,8 @@
       update(turn, {type: 'error', message});
       if(!input.value.trim())input.value=question;
     } finally {
-      clearInterval(timer);
+      document.removeEventListener('visibilitychange',elapsed);
+      clearTimeout(timer);
       request = undefined;
       sync();
       if (!dock.hidden && (document.activeElement === stop || document.activeElement === document.body)) input.focus({preventScroll:true});
@@ -1230,7 +1263,7 @@
   window.addEventListener('guanlan:fund-arrived', event => {
     const code=event.detail?.code;
     const view=pageContext().page;
-    if (!expanded || !['funds','otc-funds'].includes(view) ||
+    if (!expanded || document.documentElement.hasAttribute('data-ag-fund') || !['funds','otc-funds'].includes(view) ||
         !/^[0-9]{6}\.(SH|SZ|OF)$/.test(code) || code.endsWith('.OF')!==(view==='otc-funds')) return;
     event.preventDefault();
     focusedFund=code;

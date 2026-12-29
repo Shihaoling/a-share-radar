@@ -101,7 +101,7 @@
 .assistant-progress.is-working summary::-webkit-details-marker {display:none}
 .assistant-progress.is-working summary::before {
   content:"";width:7px;height:7px;border-radius:50%;background:var(--assistant-key);
-  animation:assistant-activity 1.6s ease-in-out infinite;
+  animation:assistant-activity 1s ease-in-out;
 }
 .assistant-elapsed {color:var(--assistant-soft);font-variant-numeric:tabular-nums;font-size:11px}
 @keyframes assistant-activity {50% {transform:scale(.7);opacity:.45}}
@@ -109,7 +109,7 @@
 .assistant-steps {list-style:none;margin:7px 0 0;padding:0;font-size:12px;line-height:1.5}
 .assistant-steps li {position:relative;padding:4px 0 4px 15px}
 .assistant-steps li::before {content:"";position:absolute;top:10px;left:2px;width:5px;height:5px;border-radius:50%;background:#61949b}
-.assistant-steps li.working::before {background:#05677a;animation:assistant-pulse 1s ease-in-out infinite alternate}
+.assistant-steps li.working::before {background:#05677a;animation:assistant-activity 1s ease-in-out}
 .assistant-steps small {display:block;margin-top:2px;color:var(--assistant-soft);overflow-wrap:anywhere}
 .assistant-response:not(:empty) {
   border:1px solid rgba(115,158,179,.23);background:rgba(255,255,255,.76);border-radius:13px;padding:11px 12px;
@@ -187,7 +187,6 @@
 .assistant-form-bar button:disabled {opacity:.5;cursor:default}
 .assistant-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #research-assistant button:focus-visible, #research-assistant summary:focus-visible {outline:2px solid #127486;outline-offset:2px}
-@keyframes assistant-pulse {to {box-shadow:0 0 0 4px rgba(23,133,146,.22)}}
 @media (max-width:620px) {
   .assistant-dock {left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));width:auto}
 }

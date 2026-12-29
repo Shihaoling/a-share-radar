@@ -414,7 +414,7 @@ html:has(.read-pair[open]) {overflow:hidden}
     repeating-linear-gradient(to bottom,transparent 0 64px,var(--stroke) 64px 72px,transparent 72px 90px) left top/53% 100% no-repeat
 }
 @media(prefers-reduced-motion:no-preference) {
-  #app .dispatch-wait::after {animation:dispatch-read 1.15s ease-in-out infinite alternate}
+  #app .dispatch-wait::after {animation:dispatch-read 1.15s ease-in-out 2 alternate}
   @keyframes dispatch-read {to{opacity:.43}}
 }
 #app .news-workspace .news-digest .digest-global>summary {

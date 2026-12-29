@@ -8,22 +8,22 @@
   <title>观澜 · A股研究工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132235'/%3E%3Cpath d='M5 14Q11 3 17 10T27 14M5 20Q11 9 17 16T27 20M5 26Q11 15 17 22T27 26' fill='none' stroke='%2375b5ff' stroke-width='3'/%3E%3C/svg%3E">
   <script async fetchpriority="high" src="./early-market.js?v=13f6b7983fd74645"></script>
-  <link rel="stylesheet" href="./styles.css?v=eeb349502e7af988">
-  <script defer src="./market-theme.js?v=b03bb7359e263e35"></script>
-  <script defer src="/cycle-entry.js?v=3280b44d5e3c30d2"></script>
+  <link rel="stylesheet" href="./styles.css?v=e97dd3563ac928f3">
+  <script defer src="./market-theme.js?v=92bb8a77f9935a88"></script>
+  <script defer src="/cycle-entry.js?v=c6df7876fce18aa5"></script>
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
   <script defer src="/funds/names.js?v=0ceff2ae11765592"></script>
   <script defer src="/navigation.js?v=aad570091504aa05"></script>
   <script defer src="/list-scroll.js?v=433c252152453456"></script>
   <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
-  <script defer src="/valuations/details.js?v=28b80574de826b09"></script>
+  <script defer src="/valuations/details.js?v=274094ea3b009e45"></script>
   <script defer src="./liquid-glass.js?v=54104811ee7de8d4"></script>
-  <script defer src="./report-library.js?v=d27daaec840b7d26"></script>
+  <script defer src="./report-library.js?v=d9ab76dc6e109b03"></script>
   <script defer src="./market-compass.js?v=75e2ec59c958b8f7"></script>
   <script defer src="./section-pages.js?v=b7cf793d56719ae5"></script>
   <script defer src="./market-pulse.js?v=3c6052b5da5dde06"></script>
   <script defer src="/industry.js?v=be2d18656e51fff2"></script>
-  <script defer fetchpriority="high" src="./app.js?v=f86aad03bab62881"></script>
+  <script defer fetchpriority="high" src="./app.js?v=c001a574126a9709"></script>
   <script defer fetchpriority="low" src="./benchmark-comparison.js?v=2d00d2147e08cdfa"></script>
   <script defer src="./market-fundamentals.js?v=588a1831a7c4b3a9"></script>
   <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
@@ -32,11 +32,11 @@
   <link rel="stylesheet" href="./news-desk.css?v=89b5cd2346006548">
   <link rel="stylesheet" href="./holdings.css?v=valuation-20261201g">
   <link rel="stylesheet" href="./market-fundamentals.css?v=12552c85490283c1">
-  <link rel="stylesheet" href="./research-assistant.css?v=d90c1f8418c9a3bb">
+  <link rel="stylesheet" href="./research-assistant.css?v=9cd10cd7965bec42">
   <link rel="stylesheet" href="./market-theme.css?v=a27b5e3c9614e01d">
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
-  <link rel="stylesheet" href="./daily-flows.css?v=c04be0bcc394372a">
-  <link rel="stylesheet" href="./workbench.css?v=1cf3f5ee02867188">
+  <link rel="stylesheet" href="./daily-flows.css?v=216ce63978b241ca">
+  <link rel="stylesheet" href="./workbench.css?v=7d6a21eb4db84245">
   <style id="opening-style">
     /* Only the shell before the first render. No remote fonts, images or scripts required. */
     body{margin:0}
@@ -98,9 +98,9 @@
     @media(max-height:740px){#app>.opening-view{gap:15px;padding-block:18px}#opening-key-data{padding-top:8px}}
     @media(max-width:360px){#opening-key-data{gap:2px;font-size:11px}}
     .opening-track{width:min(80%,280px);height:3px;border-radius:8px;background:var(--op-line,#90a9ca32);overflow:hidden}
-    .opening-track::after{content:'';display:block;width:63%;height:100%;background:linear-gradient(90deg,transparent,var(--op-accent,#4284dc),transparent);animation:opening-wave 1.45s ease-in-out infinite}
+    .opening-track::after{content:'';display:block;width:63%;height:100%;background:linear-gradient(90deg,transparent,var(--op-accent,#4284dc),transparent);animation:opening-wave 1.45s ease-in-out 2;transform:translateX(30%)}
     @keyframes opening-wave{from{transform:translateX(-100%)}to{transform:translateX(170%)}}
-    @media(prefers-reduced-motion:reduce){.opening-track::after{animation:none;margin:auto}}
+    @media(prefers-reduced-motion:reduce){.opening-track::after{animation:none}}
     #asset-retry{position:fixed;z-index:10000;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 18px;
       border-radius:20px;box-shadow:0 6px 19px #46102240;background:#7c1f31;color:white;white-space:nowrap;font:14px system-ui}
     .opening-load{font-size:13px}
@@ -297,8 +297,8 @@
     </section>
   </template>
   <script async fetchpriority="low" src="./holdings.js?v=scroll-20261201a"></script>
-  <script defer fetchpriority="low" src="./tide.js?v=6a4fc672ff8bb4e1"></script>
-  <script defer fetchpriority="low" src="./research-assistant.js?v=2befeac8c02abe75"></script>
+  <script defer fetchpriority="low" src="./tide.js?v=a8770fb090c66c05"></script>
+  <script defer fetchpriority="low" src="./research-assistant.js?v=274416fbd8188077"></script>
   <script defer fetchpriority="low" src="./analytics.js"></script>
   <noscript>请启用 JavaScript 以使用研究工作台。</noscript>
 </body>

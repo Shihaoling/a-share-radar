@@ -189,7 +189,7 @@
 #app #index-rail .val-index-pending {color:transparent;position:relative;min-width:76px}
 #app #index-rail .val-index-pending::after {content:"";position:absolute;inset:4px 0;border-radius:5px;background:var(--market-muted);opacity:.18}
 @media(prefers-reduced-motion:no-preference) {
-  #app #index-rail .val-index-pending::after {animation:val-index-pending .9s ease-in-out infinite alternate}
+  #app #index-rail .val-index-pending::after {animation:val-index-pending .9s ease-in-out 2 alternate}
   @keyframes val-index-pending {to {opacity:.36}}
 }
 .index-skeleton {display:grid;gap:10px;padding:10px;flex:1}

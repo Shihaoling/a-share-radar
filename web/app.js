@@ -18,8 +18,8 @@ let pendingTrendReaders;
 const economicView={month:null,selected:null};
 let reportLibrary;
 const fundSections={
- listed:{hash:'funds',label:'场内基金',page:'funds',script:'/funds/funds.js?v=0725bc2a798d3b50'},
- otc:{hash:'funds-otc',label:'场外公募',page:'otc-funds',script:'/funds/otc.js?v=133a86763a6bee0a'},
+ listed:{hash:'funds',label:'场内基金',page:'funds',script:'/funds/funds.js?v=8d5c25fcba31f721'},
+ otc:{hash:'funds-otc',label:'场外公募',page:'otc-funds',script:'/funds/otc.js?v=1081e5c8918a36ac'},
 };
 const fundView={kind:'listed',active:null,panes:new Map(),assets:new Map()};
 const indexView={region:'china',selected:{},modes:{},range:63,fundamentals:'market'};
@@ -160,7 +160,8 @@ const pct = (v,d=2) => finite(v)?`${Number(v)>0?'+':''}${num(v,d)}%`:'—';
 const accuracy = v => finite(v)?`${num(Number(v)*100,1)}%`:'—';
 const sign = v => !finite(v)?'neutral':Number(v)>0?'up':Number(v)<0?'down':'neutral';
 function amount(v) { if(!finite(v))return'—'; const n=Number(v);return Math.abs(n)>=1e12?`${num(n/1e12,2)} 万亿`:`${num(n/1e8,2)} 亿`; }
-function dateText(value,short=false) {if(!value)return'尚未更新';if(/^\d{4}-\d{2}-\d{2}$/.test(String(value)))return String(value);const d=new Date(value);if(Number.isNaN(d.getTime()))return String(value);return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',...(short?{}:{month:'2-digit',day:'2-digit'}),hour:'2-digit',minute:'2-digit',hour12:false}).format(d);}
+const dateFormats=[];
+function dateText(value,short=false) {if(!value)return'尚未更新';if(/^\d{4}-\d{2}-\d{2}$/.test(String(value)))return String(value);const d=new Date(value);if(Number.isNaN(d.getTime()))return String(value);return (dateFormats[short?1:0]??=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',...(short?{}:{month:'2-digit',day:'2-digit'}),hour:'2-digit',minute:'2-digit',hour12:false})).format(d);}
 function safeURL(url){try{const u=new URL(url);return ['http:','https:'].includes(u.protocol)?u.href:null;}catch{return null;}}
 function link(text,url,className=''){const safe=safeURL(url);return safe?h('a',{href:safe,target:'_blank',rel:'noopener noreferrer',class:className},text):h('span',{class:className},text);}
 function movePage(url){
@@ -357,29 +358,35 @@ function normalizeDashboard(raw){
   for(const item of feed?.market||[])if(!marketById.has(item.id))marketById.set(item.id,item);
   const order=[...new Set([...mainlandIndexOrder,...marketById.keys()])];
   d.market=order.filter(id=>marketById.has(id)).map(id=>update(marketById.get(id),feed?.market));
-  const stockFeed=state.relayStocks?.trade_date===chinaDay(new Date())?state.relayStocks.stocks:[];
-  const stocks=new Map(stockFeed.map(q=>[q.id,q]));
-  const estimates=new Map((state.relayStocks?.board_estimates||[]).map(q=>[q.id,q]));
-  const withStockReference=st=>{
-   const record=state.cloudDaily?.stocks?.[st.ts_code];
-   const stock=record&&record.quote_date>=(st.quote_date||'')?{...st,...record}:st;
-   const flow=research?.moneyflow?.stocks?.[st.ts_code];
-   return flow?{...stock,moneyflow:{...flow,date:research.moneyflow.trade_date}}:stock;
-  };
-  const referenceStocks=new Map(d.sectors.flatMap(entity=>(entity.stocks||[]).map(st=>[st.ts_code,withStockReference(st)])));
-  d.sectors=d.sectors.map(entity=>({
-   ...trustedDaily(entity),
-   proxy:undefined,
-   intraday_estimate:estimates.get(entity.id),
-   stocks:entity.stocks?.filter(st=>st.provider==='stock_api')
-    .map(st=>({...trustedDaily(withStockReference(st)),live_quote:stocks.get(st.ts_code)||trustedQuote(st.live_quote)})),
-  }));
-  if(['sectors','overview'].includes(state.page)&&state.taxonomy==='sse')d.sectors=(feed?.sectors||[]).map(item=>({
-   ...item,stocks:(item.reference?.stocks||[]).map(row=>{
-    const quote=stocks.get(row.ts_code),ref=referenceStocks.get(row.ts_code);
-    return {...ref,...row,name:quote?.name||ref?.name||row.ts_code,live_quote:quote};
-   }),
-  }));
+  const exchange=state.taxonomy==='sse'&&['sectors','overview'].includes(state.page);
+  if(exchange||d.sectors.length){
+   const stockFeed=state.relayStocks?.trade_date===chinaDay(new Date())?state.relayStocks.stocks:[];
+   const stocks=new Map(stockFeed.map(q=>[q.id,q]));
+   const withStockReference=st=>{
+    const record=state.cloudDaily?.stocks?.[st.ts_code];
+    const stock=record&&record.quote_date>=(st.quote_date||'')?{...st,...record}:st;
+    const flow=research?.moneyflow?.stocks?.[st.ts_code];
+    return flow?{...stock,moneyflow:{...flow,date:research.moneyflow.trade_date}}:stock;
+   };
+   if(exchange){
+    const referenceStocks=new Map(d.sectors.flatMap(entity=>(entity.stocks||[]).map(st=>[st.ts_code,withStockReference(st)])));
+    d.sectors=(feed?.sectors||[]).map(item=>({
+     ...item,stocks:(item.reference?.stocks||[]).map(row=>{
+      const quote=stocks.get(row.ts_code),ref=referenceStocks.get(row.ts_code);
+      return {...ref,...row,name:quote?.name||ref?.name||row.ts_code,live_quote:quote};
+     }),
+    }));
+   }else{
+    const estimates=new Map((state.relayStocks?.board_estimates||[]).map(q=>[q.id,q]));
+    d.sectors=d.sectors.map(entity=>({
+     ...trustedDaily(entity),
+     proxy:undefined,
+     intraday_estimate:estimates.get(entity.id),
+     stocks:entity.stocks?.filter(st=>st.provider==='stock_api')
+      .map(st=>({...trustedDaily(withStockReference(st)),live_quote:stocks.get(st.ts_code)||trustedQuote(st.live_quote)})),
+    }));
+   }
+  }
   const sessions={morning:'上午交易中',afternoon:'下午交易中',midday_break:'午间休市',closing_auction:'收盘集合竞价',post_close:'已收盘',closed:'休市'};
   if(feed?.trade_date===chinaDay(new Date())&&sessions[feed.collector?.session]){
    d.market_session={...d.market_session,label:sessions[feed.collector.session]};
@@ -1212,7 +1219,7 @@ function ensureSectionViews(warm=false){
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=9660c8f8be872623',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=50448cad7880f554',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;
@@ -2655,7 +2662,7 @@ function mountFundsPage(refresh=false){
  if(requested)void window.GuanlanValuations?.fundCard?.(requested,kind==='otc');
  const section=fundSections[kind],script=window.GuanlanFunds?.[kind]?null:fundAsset(section.script);
  const cache=window.GuanlanFundCache?null:fundAsset('/funds/fund-cache.js?v=7954cd3af4a9ac3f');
- const style=fundAsset('/funds/funds.css?v=60049a708708fed3',true);
+ const style=fundAsset('/funds/funds.css?v=9bcc1bdc18d73cef',true);
  if(pane.hidden)style.then(()=>pane.hidden=false,()=>pane.hidden=false);
  return Promise.all([script,cache,style]).then(()=>{
   if(state.page!=='funds'||fundView.kind!==kind||!pane.isConnected)return;
@@ -3301,16 +3308,14 @@ async function restoreOverviewCache(){
     transaction.onerror=transaction.onabort=()=>reject(transaction.error);
    });
    if(state.demo||state.page!=='overview'){overviewCacheRead=false;return false;}
-   let updated=false;
    specs.forEach((spec,index)=>{
     const packet=packets[index];
     if(state[spec.key]||packet?.schema_version!==1)return;
     if(spec.key==='economicCalendar'&&packet.month&&packet.month!==(economicView.month||chinaDay(new Date()).slice(0,7)))return;
     try{if(spec.source&&packet.source!==spec.source||!spec.valid(packet))return;}catch{return;}
     state[spec.key]=packet;
-    updated=true;
+    renderPublicationChange(spec.key);
    });
-   if(updated)renderPublicationChange();
    return true;
   }
   const available=feeds.filter(spec=>overviewCacheKeys.has(spec.key));
@@ -3319,9 +3324,12 @@ async function restoreOverviewCache(){
   // An empty, blocked or unavailable cache never delays initial fetches.
  }
 }
-let overviewRefreshTimer=null;
+let overviewRefreshTimer=null,needsPaint=false;
 const changedPanels=new Set();
 function renderPublicationChange(key){
+ if(document.hidden){needsPaint=true;return;}
+ if(key==='connectedSources'&&['reports','trend'].includes(state.page)&&
+    updateSourceBadges({sources:connectedSources(state.connectedSources,state.liveQuotes)}))return;
  if(state.page==='indices'&&indexPanel?.isConnected){
   const d=data();
   if(key!=='connectedSources'||updateSourceBadges(d)||indexPanel.contains(document.activeElement)){indicesPage(d);return;}
@@ -3335,6 +3343,7 @@ function renderPublicationChange(key){
  const deadline=performance.now()+3000;
  overviewRefreshTimer=setTimeout(function paint(){
   overviewRefreshTimer=null;
+  if(document.hidden){needsPaint=true;changedPanels.clear();return;}
   if(state.page!=='overview'){changedPanels.clear();return;}
   if(document.getElementById('index-rail')?.deferUntil>Date.now()){
    overviewRefreshTimer=setTimeout(paint,80);
@@ -3520,6 +3529,10 @@ async function loadOverviewFeeds(specs,read=refreshFeed){
  overviewCoreReady=Promise.race([first,new Promise(resolve=>{timeout=setTimeout(resolve,4200);})]);
  async function readNext(){
   while(later.length&&state.page==='overview'&&!state.demo&&!state.away){
+   if(document.hidden){
+    await new Promise(resolve=>document.addEventListener('visibilitychange',resolve,{once:true}));
+    continue;
+   }
    if(marketSearch?.reading){await marketSearch.reading;continue;}
    const spec=later.shift();
    if(visiblePublication(spec)&&!(publications.get(spec.key)?.lastStartedAt>startedAt))await read(spec);
@@ -3653,8 +3666,20 @@ window.addEventListener('pageshow',e=>{
  state.away=false;
  if(e.persisted&&state.page==='overview')refresh();
 });
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshWatch();});
-setInterval(refreshWatch,30000);
+// Share each publication cadence. Leaving the tab cancels the timers,
+// not just their requests. Resume through the existing freshness checks.
+const clocks=new Map();
+function every(ms,run){
+ if(!clocks.has(ms))clocks.set(ms,[]);
+ clocks.get(ms).push(run);
+}
+function syncClocks(){
+ for(const [ms,tasks] of clocks){
+  if(tasks.timer)clearInterval(tasks.timer);
+  tasks.timer=document.hidden?0:setInterval(()=>tasks.forEach(run=>run()),ms);
+ }
+}
+every(30000,refreshWatch);
 window.addEventListener('guanlan:favorites',()=>{
  if(state.page==='sectors'&&state.group==='我的收藏')render();
 });
@@ -3702,13 +3727,12 @@ function pollFeed(feed,now=Date.now(),regular){
  return refreshFeed(feed,regular);
 }
 function poll(action){if(state.preferences.autoRefresh&&!state.demo&&!document.hidden)action();}
-setInterval(()=>poll(()=>refresh(false)),relayOnly?300000:60000);
+every(relayOnly?300000:60000,()=>poll(()=>refresh(false)));
 function checkOverviewSession(){
  if(state.page==='overview'&&!state.demo&&!document.hidden&&overviewSessionKey()!==overviewIndexSessions)renderPublicationChange();
 }
-if(relayOnly)setInterval(checkOverviewSession,10000);
-setInterval(()=>poll(()=>{if(visiblePublication(trendFeed))pollFeed(trendFeed);}),trendFeed.interval);
-if(relayOnly)setInterval(()=>poll(()=>{if(visiblePublication(briefFeed))pollFeed(briefFeed);}),briefFeed.interval);
+if(relayOnly)every(10000,checkOverviewSession);
+for(const feed of relayOnly?[trendFeed,briefFeed]:[trendFeed])every(feed.interval,()=>poll(()=>pollFeed(feed)));
 // Overseas minutes are collected at :30. Check the clock locally, fetch once
 // after publication and let each tab keep its own offset within five seconds.
 function scheduledFeed(feed,now=Date.now()){
@@ -3719,7 +3743,7 @@ function scheduledFeed(feed,now=Date.now()){
  }
  return pollFeed(feed,now,true);
 }
-if(relayOnly)for(const feed of feeds)setInterval(()=>poll(()=>scheduledFeed(feed)),feed.offset?5000:feed.interval);
+if(relayOnly)for(const feed of feeds)every(feed.offset?5000:feed.interval,()=>poll(()=>scheduledFeed(feed)));
 if(relayOnly)document.addEventListener?.('visibilitychange',()=>{
  checkOverviewSession();
  poll(()=>{
@@ -3728,8 +3752,15 @@ if(relayOnly)document.addEventListener?.('visibilitychange',()=>{
   for(const feed of feeds)if(['liveQuotes','relayStocks','overviewIndexIntraday','relayIntraday','cloudDaily','indexDaily','indexRecovery','marketFundamentals'].includes(feed.key)&&visiblePublication(feed))pollFeed(feed);
  });
 });
-if(relayOnly)setInterval(()=>poll(()=>{if(announcementTabVisible())loadVisibleAnnouncementAnalyses();}),45000);
-if(relayOnly)setInterval(()=>poll(()=>requestSectorSeries(directoryView.chartCode)),60000);
+if(relayOnly)every(45000,()=>poll(()=>{if(announcementTabVisible())loadVisibleAnnouncementAnalyses();}));
+if(relayOnly)every(60000,()=>poll(()=>requestSectorSeries(directoryView.chartCode)));
+syncClocks();
+document.addEventListener('visibilitychange',()=>{
+ syncClocks();
+ if(document.hidden)return;
+ if(needsPaint){needsPaint=false;renderPublicationChange();}
+ refreshWatch();
+});
 // Delivery samples start with scheduled refreshes, never with first paint.
 if(window.top===window&&window.navigator&&!navigator.webdriver&&navigator.doNotTrack!=='1'&&
  !navigator.globalPrivacyControl&&!document.hidden&&['https://mystockmarket.online','https://www.mystockmarket.online'].includes(location.origin)){

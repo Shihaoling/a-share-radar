@@ -466,20 +466,32 @@
       plot.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')axis.hide();});
       plot.addEventListener('pointercancel',axis.hide);
     }
-    if(!watch){
-      watch=setInterval(refresh,15000);
-      document.addEventListener('visibilitychange',refresh);
-      window.addEventListener('pageshow',refresh);
-    }
-    refresh();paint(view);
+    document.addEventListener('visibilitychange',schedule);
+    window.addEventListener('pageshow',refresh);
+    if(window.IntersectionObserver){
+      view.viewport=new IntersectionObserver(([entry])=>{
+        if(active!==view)return;
+        view.nearby=entry.isIntersecting;
+        schedule();
+      },{rootMargin:'480px 0px'});
+      view.viewport.observe(host);
+    }else schedule();
+    paint(view);
+  }
+  function schedule(){
+    clearInterval(watch);
+    if(document.hidden||!active||active.nearby===false)return;
+    watch=setInterval(refresh,15000);
+    refresh();
   }
   function detach(host){
     if(active?.host!==host)return;
     active.observer?.disconnect();
+    active.viewport?.disconnect();
     if(active.alignFrame)cancelAnimationFrame(active.alignFrame);
     if(active.price)active.price.sync=null;
     clearInterval(watch);watch=null;
-    document.removeEventListener('visibilitychange',refresh);
+    document.removeEventListener('visibilitychange',schedule);
     window.removeEventListener('pageshow',refresh);
     active=null;
   }
@@ -501,7 +513,7 @@
     return {...packet,samples,source_time};
   }
   async function refresh(){
-    if(document.hidden||!active?.host.isConnected)return;
+    if(document.hidden||!active?.host.isConnected||active.nearby===false)return;
     const {code}=active,at=clock(),today=at.slice(0,10);
     const book=cache.get(code)||{};
     const busy=expectedIndexSession('CN')===today&&
@@ -523,7 +535,7 @@
       book.loading=false;
       book.next=Date.now()+(busy?14000:book.failed?58000:240000);
     }
-    if(active?.code===code){
+    if(active?.code===code&&!document.hidden){
       paint(active);
       if(busy&&needs(today,Date.now()))window.GuanlanFlowPlot?.requestQuote?.();
     }

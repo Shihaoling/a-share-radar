@@ -944,6 +944,16 @@
     if (age < 0 || age >= snapshotInterval ||
         (entering && (partial || localSnapshot || !state.data || age >= 30000))) void load();
     if (entering) void refreshQuotes();
+    watch();
+  }
+
+  function watch() {
+    if (!active || document.hidden) {
+      clearInterval(quoteTimer);
+      clearInterval(snapshotTimer);
+      quoteTimer = snapshotTimer = undefined;
+      return;
+    }
     if (quoteTimer === undefined) quoteTimer = setInterval(() => {
       if (!document.hidden && window.GuanlanValuations?.inCnMarketHours()) void refreshQuotes();
     }, 30000);
@@ -954,10 +964,7 @@
     active = false;
     routeKey = pendingCode = undefined;
     closeDetail();
-    clearInterval(quoteTimer);
-    quoteTimer = undefined;
-    clearInterval(snapshotTimer);
-    snapshotTimer = undefined;
+    watch();
   }
 
   function getContext() {
@@ -971,7 +978,12 @@
   window.addEventListener?.('popstate', () => {
     if (active && board.isConnected && location.hash === '#funds') mount(board);
   });
-  document.addEventListener?.('visibilitychange', () => { if (active && !document.hidden) void refreshQuotes(); });
+  document.addEventListener?.('visibilitychange', () => {
+    watch();
+    if (!active || document.hidden) return;
+    void refreshQuotes();
+    if (requestedAt === null || Date.now() - requestedAt >= snapshotInterval) void load();
+  });
   function hydrate() {
     void refreshQuotes();
     for (const row of get('fund-rows').children) row.hydrate?.();

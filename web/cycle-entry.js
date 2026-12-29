@@ -1,5 +1,4 @@
-/* The historical reader is optional. Keep its code and all cross-sections
-   out of the initial quote, sector, and fund requests. */
+// Load the historical reader and its cross sections only when requested.
 (() => {
   'use strict';
   if (window.GuanlanCycles) return;
@@ -16,7 +15,7 @@
     });
   }
   function load() {
-    return ready ||= Promise.all([asset('/cycle-charts.css?v=618be02a16effe2f',true),
+    return ready ||= Promise.all([asset('/cycle-charts.css?v=828c4509b0d1c440',true),
       asset('/cycle-charts.js?v=0933d4a791a1416d')]).catch(e=>{ready=null;throw e;});
   }
   async function open(config,entry) {

@@ -106,17 +106,25 @@ panel.hidden=true;assert.equal(prevented(),false);
 // through a gesture even if the local clock crosses dusk mid-scroll.
 let now=0,clock=13,tick,scroll,count=0;
 const html={style:{setProperty(){count++;}},dataset:{}};
+let visibility;
+const sky={documentElement:html,addEventListener(type,listener){
+  if(type==='visibilitychange')visibility=listener;
+},querySelector(){}};
 vm.runInNewContext(fs.readFileSync('web/market-theme.js','utf8'),{
-  document:{documentElement:html,addEventListener(){},querySelector(){}},
+  document:sky,
   performance:{now:()=>now},Date:class{constructor(){return new Date(2026,11,24,clock,0,0,now);}},
   addEventListener(type,fn,options){if(type==='scroll'){assert.ok(options.passive);scroll=fn;}},
-  setInterval(fn){tick=fn;}
+  setInterval(fn,ms){assert.ok(ms>=60000);tick=fn;return 1;},
+  clearInterval(){tick=null;}
 });
 assert.equal(html.dataset.marketTheme,'day');
 now=10;tick();assert.equal(count,3);
 clock=18;scroll();now=100;tick();assert.equal(count,3);
 now=420;tick();assert.equal(html.dataset.marketTheme,'dusk');
 clock=20;tick();assert.equal(html.dataset.marketTheme,'night');
+sky.hidden=true;visibility();assert.equal(tick,null);
+sky.hidden=false;clock=10;visibility();
+assert.equal(html.dataset.marketTheme,'day');assert.equal(typeof tick,'function');
 const theme=fs.readFileSync('web/market-theme.css','utf8');
 assert.doesNotMatch(theme,/background[^;{}]*:\s*[^;{}]*\bfixed\b/);
 assert.match(theme,/body::before\s*{[^}]*pointer-events:none[^}]*var\(--market-backdrop\)/);

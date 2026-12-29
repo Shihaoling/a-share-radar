@@ -294,13 +294,16 @@
   if(reader.getBoundingClientRect().top>innerHeight*.32||reader.getBoundingClientRect().top<0)
     reader.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  });
+ let timer;
  function refresh(){
-  if(document.hidden)return;
+  clearTimeout(timer);
+  if(document.hidden||finished&&guideReady)return;
   load();
   loadGuide();
+  timer=setTimeout(refresh,30000);
  }
  document.addEventListener('visibilitychange',refresh);
- setInterval(refresh,30000);
+ if(!document.hidden)timer=setTimeout(refresh,30000);
  if(!accept(embedded('reader-item')))load();
  else if(!finished)setTimeout(()=>{if(!document.hidden)load();},1600);
  requestReader();

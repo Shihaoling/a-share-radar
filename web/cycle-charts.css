@@ -90,8 +90,8 @@ dialog.cycle-dialog[open]{display:block}
 .cycle-dialog .cy-note{margin:0;color:var(--cy-soft);font-size:12px;line-height:1.65}
 .cy-empty,.cy-loading{min-height:295px;display:grid;align-content:center;justify-items:center;color:var(--cy-soft);text-align:center}
 .cy-empty h3{margin:0;color:var(--cy-ink)}
-.cy-loading::before{content:"";width:120px;height:3px;border-radius:10px;background:linear-gradient(90deg,var(--cy-border),var(--cy-accent),var(--cy-border)) 50% 50%/200% 100%;animation:cy-load 1s infinite linear;margin-bottom:15px}
-@keyframes cy-load {to{background-position:250% 50%}}
+.cy-loading::before{content:"";width:120px;height:3px;border-radius:10px;background:linear-gradient(90deg,var(--cy-border),var(--cy-accent),var(--cy-border)) 50% 50%/200% 100%;animation:cy-load 1s ease-in-out 2;margin-bottom:15px}
+@keyframes cy-load {50%{opacity:.35}}
 @media(prefers-reduced-motion:no-preference) {
   dialog.cycle-dialog[open]{animation:cy-arrive .2s cubic-bezier(.17,.8,.34,1)}
   @keyframes cy-arrive {from{opacity:0;transform:translateY(7px) scale(.99)}}

@@ -79,6 +79,54 @@ class ResearchGuide(unittest.TestCase):
             with self.subTest(q=q):
                 self.assertEqual(self.ask(q)["progress"]["guide"]["targets"][0]["href"],href)
 
+    def test_latest_collection_is_not_a_single_report(self):
+        for q in ("带我看看最新研报","带我去查看最近发布的研究报告","请带我看一下最新的研报",
+                  "打开最新研报列表","我想看看最新研报，帮我打开一下","帮我定位研报库里的最新研报",
+                  "带我看一看最新研报","带我打开研报库里面最新的研报"):
+            with self.subTest(q=q):
+                a=self.ask(q,context=dict(page="reports",visible_reports=["d"*24]))
+                self.assertEqual(a["progress"]["guide"],dict(auto=True,targets=[
+                    dict(spot="latestReports",href="/#reports",label="最新研报")]))
+                self.assertEqual(a["sources"][0]["href"],"/#reports")
+        for q,path in (("带我看最近的快讯","news"),("请打开最新披露的公司公告","news-announcements"),
+                       ("打开最新政策资讯","news-policy"),("打开研报库","reports")):
+            with self.subTest(q=q):
+                t=self.ask(q)["progress"]["guide"]["targets"][0]
+                self.assertEqual((t["spot"],t["href"]),("page","/#"+path))
+
+    def test_latest_report_reader_requires_a_verified_publication(self):
+        first=dict(id="a"*24,title="行业研究",date="2026-12-25",sectors=["半导体"])
+        peer=dict(first,id="b"*24,title="同日其他研报")
+        packet=dict(schema_version=1,source="primary_research_reports")
+        index=dict(packet,latest=first["date"],count=2,first_page=[first,peer])
+        self.write("site/reports/index.json",index)
+        item="site/reports/items/"+first["id"]+".json"
+        self.write(item,dict(packet,report=first))
+        for q in ("带我看看最新一篇研报","打开最新的一份研报","请打开研报库里最新的一篇","打开一份最新的研报"):
+            with self.subTest(q=q):
+                a=self.ask(q,context=dict(page="report-reader",report_id=peer["id"]))
+                tour=a["progress"]["guide"]
+                self.assertTrue(tour["auto"])
+                href="/reports/?id="+first["id"]
+                self.assertEqual(a["sources"][0]["href"],href)
+                self.assertEqual(tour["targets"][0]["href"],href)
+                self.assertIn(first["date"],a["answer"])
+        for change in (dict(id="../admin/"),dict(title="内容已替换"),dict(date="2026-12-27")):
+            with self.subTest(change=change):
+                row=dict(first,**change)
+                self.write("site/reports/index.json",dict(index,latest=row["date"],first_page=[row,peer]))
+                self.write(item,dict(packet,report=row if "date" in change else first))
+                a=self.ask("打开最新一篇研报")
+                self.assertFalse(a["progress"]["guide"]["auto"])
+                self.assertFalse(a["sources"])
+
+    def test_specific_report_queries_do_not_open_the_whole_catalog(self):
+        store=Published(NOW,self.root,self.root/"site")
+        for q in ("带我看看贵州茅台的最新研报","打开半导体最新一份研报","带我看最新的贵州茅台公告",
+                  "打开最新研报并分析一下","请不要打开最新一篇研报","最新研报有哪些？","如何打开最新研报"):
+            with self.subTest(q=q):
+                self.assertIsNone(guide.read(store,q,{},[],lambda *a,**kw:None))
+
     def test_never_execute_negation_quotes_private_or_questions(self):
         for q in ("给我看看沪深300","打不开快讯怎么办","别帮我打开首页","请不要跳到快讯","打开研报的步骤是什么？",
                   "如何打开市场总览","我不想打开页面","请解释‘打开研报’这句话","如果打开首页会怎样",

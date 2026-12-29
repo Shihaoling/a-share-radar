@@ -210,8 +210,10 @@ body>.fest-work {--rim:calc(var(--workspace-gutter,20px) * .5)}
 @media(min-width:761px) and (max-width:980px) {body>.fest-work {left:76px}}
 .fest-air img {
   position:absolute;display:block;height:auto;max-width:none;aspect-ratio:1;opacity:0;
-  animation-iteration-count:infinite;animation-timing-function:linear
+  animation-timing-function:linear
 }
+.fest-air:not([data-flow=fire]) {animation:fest-fade 4.75s linear both}
+@keyframes fest-fade {0%,100% {opacity:0} 7%,88% {opacity:1}}
 .fest-mote {top:-20px;--strength:.2;--dy:var(--trip)}
 .fest-air .fest-high {--dy:195px;--strength:.29}
 .fest-air .fest-left {left:var(--rim);--strength:.53}

@@ -177,8 +177,14 @@ window.GuanlanValuations = (() => {
   function refreshListedEtfs(){
     if(!document.hidden&&inCnMarketHours())document.querySelectorAll('[data-etf-flow]').forEach(n=>n.refreshEtfFlow?.());
   }
-  setInterval(refreshListedEtfs,30000);
-  document.addEventListener('visibilitychange',refreshListedEtfs);
+  function watch(fn,ms){
+    let id=document.hidden?0:setInterval(fn,ms);
+    document.addEventListener('visibilitychange',()=>{
+      clearInterval(id);
+      if(!document.hidden){id=setInterval(fn,ms);fn();}
+    });
+  }
+  watch(refreshListedEtfs,30000);
   let chartReader;
   function loadHistory(){
     if(!chartReader)chartReader=new Promise((resolve,reject)=>{
@@ -301,8 +307,7 @@ window.GuanlanValuations = (() => {
       if(s&&!s.waiting)void refreshCapital(host,s,s.kind,s.code);
     });
   }
-  setInterval(refreshVisibleCapital,60000);
-  document.addEventListener('visibilitychange',refreshVisibleCapital);
+  watch(refreshVisibleCapital,60000);
   // An offscreen index card has three independent data sources. Avoid
   // competing for bandwidth with the visible quote and minute cash flow.
   function arrive(entries){

@@ -17,7 +17,7 @@ const isWorkbench=!!app && /^\/(?:index\.html)?$/.test(location.pathname);
 const daylight=()=>['day','dawn'].includes(root.dataset.marketTheme);
 let today,year,book,todays,active,day,showingSample,shell,rollover,album;
 let disabled=read('localStorage',optOut)==='1', sample=read('sessionStorage',preview);
-let still=read('localStorage',stillKey)==='1',stopAir;
+let still=read('localStorage',stillKey)==='1',stopAir,burstTimer;
 let artRequest,styleRequest,revision=0,tone,palette,badge,illustration,animation,atmosphere,motionName;
 
 // On ordinary days the pavilion uses the season's colours without loading artwork.
@@ -30,7 +30,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=e9b7c0e094a55e4c';
+    css.href='/festivals.css?v=7bc98ea76c61f8de';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -97,13 +97,26 @@ const standalone=document.querySelector('.masthead a[href$="#overview"]:not([dat
 function quietMode(){
   return reduce.matches||contrast.matches||!!navigator.connection?.saveData;
 }
-function clearAir(){
-  snow?.removeAttribute('data-drift');
+function endBurst(){
+  clearTimeout(burstTimer);
   stopAir?.();
   stopAir=null;
 }
+// Only an explicit preview or a tap on the harbour starts the full-page scene.
+// Returning to the tab never starts a new compositor loop.
+function burst(){
+  endBurst();
+  if(!active||!atmosphere||still||quietMode()||document.hidden||album?.open)return;
+  const scene=isWorkbench?(mobile.matches?mini:desktop.matches?harbour:null):null;
+  stopAir=atmosphere(active,{workbench:isWorkbench,day,phone:mobile.matches,scene,preview:true});
+  burstTimer=setTimeout(endBurst,4800);
+}
+function clearAir(){
+  snow?.removeAttribute('data-drift');
+  endBurst();
+}
 function syncAir(){
-  clearAir();
+  endBurst();
   const quiet=quietMode();
   if(album?.open){
     const control=album.querySelector('.fest-still');
@@ -112,13 +125,11 @@ function syncAir(){
     album.querySelector('.fest-play').hidden=quiet||still;
   }
   if(still||quiet||document.hidden||album?.open){
+    if(still||quiet)snow?.removeAttribute('data-drift');
     document.querySelectorAll('.festival-effect').forEach(node=>node.remove());
     return;
   }
-  snow?.setAttribute('data-drift','');
-  if(!active||!atmosphere)return;
-  const scene=isWorkbench?(mobile.matches?mini:desktop.matches?harbour:null):null;
-  stopAir=atmosphere(active,{workbench:isWorkbench,day,phone:mobile.matches,scene,preview:showingSample});
+  if(!snow?.hasAttribute('data-drift'))snow?.setAttribute('data-drift','');
 }
 
 function placeSnow(){
@@ -323,7 +334,7 @@ async function openAlbum(ev){
     syncAir();
   });
   pause.title='保留节日插画，单独控制动效';
-  const apply=button('fest-apply','',()=>{choose(selected.id);dialog.close();});
+  const apply=button('fest-apply','',()=>{choose(selected.id);dialog.close('preview');});
   auto.setAttribute('aria-pressed',String(!sample&&!disabled));
   off.setAttribute('aria-pressed',String(!sample&&disabled));
   controls.append(auto,off,pause,apply);
@@ -372,7 +383,8 @@ async function openAlbum(ev){
     if(album===dialog){
       album=null;
       (opener.isConnected?opener:standalone)?.focus({preventScroll:true});
-      if(!stopAir)syncAir();
+      syncAir();
+      if(dialog.returnValue==='preview')burst();
     }
   },{once:true});
   window.addEventListener('hashchange',leave);
@@ -387,6 +399,7 @@ function install(){
     new MutationObserver(mount).observe(app,{childList:true});
     app.addEventListener('click',e=>{
       if(e.target.closest?.('.brand-symbol,.mast-wordmark')){
+        burst();
         for(const scene of [harbour,panorama,mini])play(scene,active);
       }
     });
@@ -414,7 +427,7 @@ function install(){
     }
   });
   window.addEventListener('pagehide',clearAir);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAir();else refresh();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)endBurst();else refresh();});
   window.addEventListener('pageshow',e=>{
     if(!e.persisted)return;
     disabled=read('localStorage',optOut)==='1';sample=read('sessionStorage',preview);

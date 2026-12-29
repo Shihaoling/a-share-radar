@@ -153,7 +153,7 @@
     snapshot:feed+'getZDYLBData?fields=f12,f13,f14,f62,f66,f72,f78,f84,f64,f65,f70,f71,f76,f77,f82,f83,f124&pn=1&pz=60&fid=f3&po=1&fs=b:MK0010',
     points:feed+'getZJLKXData?secid=1.000001&secid2=0.399001&lmt=0&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56'
   };
-  let cloud,visible=false,directDay='',blockedUntil=0,pendingDirect;
+  let cloud,visible=false,nearby=true,directDay='',blockedUntil=0,pendingDirect;
   const retry={snapshot:0,points:0};
   function ensure(ok){if(!ok)throw Error('行情校验失败');}
   function yuan(n){
@@ -464,7 +464,7 @@
     if(previous)intraday.querySelector('#'+previous)?.focus({preventScroll:true});
   }
   async function refresh(force=false){
-    if(!panel?.isConnected||document.hidden||view||busy)return;
+    if(!panel?.isConnected||document.hidden||!nearby||view||busy)return;
     const {trading,hm}=clock();
     paintLive();
     const frequent=trading&&(hm<='11:33'||hm>='13:00'&&hm<='15:06');
@@ -497,21 +497,36 @@
     function switchTo(i){
       view=i;inspecting=false;setActive(switches,i);intraday.hidden=!!i;book.hidden=!i;
       if(view){if(!indexNeedsQuote())pendingDirect?.abort();render(book,daily);}
-      else{paintLive();refresh(true);}
+      else paintLive();
+      watch();
     }
     setActive(switches,0);
     root.replaceChildren(h('header',{class:'flow-head'},h('h3',{class:'panel-title'},'每日资金动向'),switches),intraday,book);
-    if(typeof IntersectionObserver!=='undefined'){
-      const observer=new IntersectionObserver(([entry])=>{
-        visible=entry.isIntersecting;
-        if(visible)refresh(true);
-        else if(!indexNeedsQuote())pendingDirect?.abort();
-      });
-      observer.observe(root);
+    let timer;
+    function watch(){
+      clearInterval(timer);
+      if(document.hidden||!nearby||view){
+        if(document.hidden||!indexNeedsQuote())pendingDirect?.abort();
+        return;
+      }
+      timer=setInterval(()=>refresh(),15000);
+      refresh();
     }
-    setInterval(()=>refresh(),15000);
-    document.addEventListener('visibilitychange',()=>document.hidden?pendingDirect?.abort():refresh(true));
-    window.addEventListener('pageshow',()=>refresh(true));
+    if(typeof IntersectionObserver!=='undefined'){
+      nearby=false;
+      new IntersectionObserver(([entry])=>{
+        nearby=entry.isIntersecting;
+        watch();
+      },{rootMargin:'480px 0px'}).observe(root);
+      // Direct fallbacks still require a genuinely visible panel.
+      new IntersectionObserver(([entry])=>{
+        visible=entry.isIntersecting;
+        if(visible&&!busy&&cloud)refreshDirect().catch(()=>{});
+        else if(!indexNeedsQuote())pendingDirect?.abort();
+      }).observe(root);
+    }else watch();
+    document.addEventListener('visibilitychange',watch);
+    window.addEventListener('pageshow',watch);
   }
   window.GuanlanFlowPlot=(root,packet)=>{
     if(!panel)install(root);

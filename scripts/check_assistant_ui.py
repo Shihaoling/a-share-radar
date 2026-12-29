@@ -3,8 +3,10 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
@@ -318,6 +320,28 @@ async def identity_recovery(browser, url, at=None):
             await page.close()
 
 
+async def visible_guide(page,target):
+    """Both the reading and the original chat must be reachable, including in the top layer."""
+    await page.wait_for_function("""selector=>{
+      const dock=document.querySelector('#assistant-dock'), field=document.querySelector('#assistant-input');
+      const hit=node=>{
+        const r=node?.getBoundingClientRect();
+        return r?.height>0 && r.width>0 && r.top>=-1 && r.bottom<=innerHeight+1 &&
+          r.left>=-1 && r.right<=innerWidth+1 &&
+          node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      };
+      if(!dock||dock.inert||!field||field.disabled||!hit(field)||!hit(document.querySelector('#assistant-send')))return false;
+      const thread=document.querySelector('#assistant-thread');
+      if(!hit(thread)||thread.clientHeight<20)return false;
+      const mark=document.querySelector(selector);
+      if(!hit(mark))return false;
+      const a=mark.getBoundingClientRect(), b=dock.getBoundingClientRect();
+      return a.right<=b.left+1||a.left>=b.right-1||a.bottom<=b.top+1||a.top>=b.bottom-1;
+    }""",arg=target)
+    assert await page.locator("#assistant-input").is_editable()
+    assert await page.locator("#assistant-toggle").get_attribute("aria-expanded")=="true"
+
+
 async def guided_reads(browser,url,width,at=None):
     """Reopening a saved automatic tour must not replay it. No calls reach a live chat API."""
     page=await browser.new_page(viewport={"width":width,"height":850},locale="zh-CN",timezone_id="Asia/Shanghai")
@@ -368,6 +392,10 @@ async def guided_reads(browser,url,width,at=None):
         dialog=page.locator("dialog.ag-reader[open]")
         async def verify():
             await dialog.locator(".ag-jump").wait_for()
+            await visible_guide(page,"dialog.ag-reader[open] .ag-jump")
+            field=page.locator("#assistant-input")
+            await field.click()
+            await field.fill("返回后继续编辑")
             day=dialog.locator(".cy-readout time")
             assert await day.inner_text()==card["pin"]
             assert await dialog.locator("input[type=date]").first.input_value()=="2024-01-02"
@@ -378,8 +406,8 @@ async def guided_reads(browser,url,width,at=None):
             await dialog.locator(".ag-jump").click()
             assert await day.inner_text()==card["pin"]
             await dialog.locator(".cy-back").click()
-            await page.locator("#assistant-send").wait_for()
-            await page.wait_for_timeout(310)
+            await dialog.wait_for(state="hidden")
+            assert await field.is_editable() and await field.input_value()=="返回后继续编辑"
         await verify()
         async def ask(q):
             await page.fill("#assistant-input",q)
@@ -432,6 +460,8 @@ async def streamed_progress(browser,url,width,at=None):
         await send()
         wave="() => getComputedStyle(document.querySelector('.assistant-progress.is-working summary'),'::before').animationName"
         await page.wait_for_function(f"() => ({wave})()==='assistant-wave'")
+        assert await page.locator(".assistant-progress.is-working").evaluate(
+            "n=>n.getAnimations({subtree:true}).every(a=>Number.isFinite(a.effect.getTiming().iterations))")
         await emit(type="step",label="选择研究工具")
         await page.locator(".assistant-stage").filter(has_text="选择研究工具").wait_for()
         for name in ("半导体设备","CPO"):
@@ -492,13 +522,9 @@ async def guided_motion(browser,url,width,at=None):
         await page.locator("#assistant-send").click()
 
     async def finish():
-        mark=page.locator('#fundamental-pb.ag-mark[aria-pressed=true]')
-        await mark.wait_for()
-        await page.wait_for_function("""() => {
-          const r=document.querySelector('#fundamental-pb.ag-mark')?.getBoundingClientRect();
-          return r && r.top>=0 && r.bottom<=innerHeight && !document.querySelector('.ag-preview');
-        }""")
+        await visible_guide(page,'#fundamental-pb.ag-mark[aria-pressed=true]')
         result=await page.evaluate("() => {const trace=window.guideProbe; window.guideProbe=null; return trace;}")
+        assert not result.get("lostDock") and not await page.locator(".ag-preview").count(),result
         await page.locator(".ag-return").click()
         await page.wait_for_function("""() => scrollY<3 && !document.querySelector('.ag-strip,.ag-mark')
           && document.querySelector('#assistant-toggle').getAttribute('aria-expanded')==='true'""")
@@ -520,6 +546,8 @@ async def guided_motion(browser,url,width,at=None):
             requestAnimationFrame(frame);
             const run=window.guideProbe;
             if(!run)return;
+            const dock=document.querySelector('#assistant-dock');
+            if(!dock||dock.inert||!dock.getClientRects().length)run.lostDock=true;
             // Count only the initial trip. Later one-off layout corrections
             // between scope, category and metric must not pass as a glide.
             if(run.events.length<2 && run.positions.at(-1)!==scrollY)run.positions.push(scrollY);
@@ -527,6 +555,7 @@ async def guided_motion(browser,url,width,at=None):
             if(!b)return;
             const r=b.getBoundingClientRect();
             if(!r.height||r.top<0||r.bottom>innerHeight||r.left<0||r.right>innerWidth)return;
+            if(b.id&&!b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))return;
             const name='preview '+(b.id||'open');
             if(!run.events.includes(name))run.events.push(name);
             if(run.interrupt && b.id==='fundamental-group-2' && document.querySelector('.ag-strip')){
@@ -554,6 +583,8 @@ async def guided_motion(browser,url,width,at=None):
         assert await page.evaluate("window.guideProbe.events")==["preview open","preview fundamental-group-2"]
         assert not await page.locator(".ag-mark,.ag-preview,.ag-strip").count()
         assert await page.locator("#fundamental-group-2").get_attribute("aria-pressed")=="false"
+        assert await page.locator("#assistant-input").is_editable()
+        await page.locator("#assistant-close").click()
 
         await page.emulate_media(reduced_motion="reduce")
         await start()
@@ -563,6 +594,107 @@ async def guided_motion(browser,url,width,at=None):
         print(f"{width}px · passed · assistant preview, scroll frames, selection, return, interruption and reduced motion")
     finally:
         await page.close()
+
+
+async def guided_reports(browser,url,width,at=None):
+    """Send real browser payloads to the local guide parser. No account or model calls."""
+    root=Path(__file__).resolve().parents[1]
+    for path in (root,root/"deploy"/"tencent-preview"):
+        if str(path) not in sys.path:
+            sys.path.insert(0,str(path))
+    from pipeline.calendar import shanghai_now
+    from research_assistant import chat,parse_request
+    from research_assistant_skills import Published
+
+    now=shanghai_now(at)
+    # The first report under a popular topic is deliberately older than the
+    # newest item across the library. A search also starts us on a later page.
+    rows=[dict(id=f"{i+1:024x}",date=(now.date()-timedelta(days=i)).isoformat(),
+               title=f"旧版样本 {i}" if i else "全站首篇 · 行业月报",sectors=["历史"] if i else ["综合"])
+          for i in range(6)]
+    base=dict(schema_version=1,source="primary_research_reports")
+    first=rows[0]
+    index=dict(**base,count=len(rows),page_size=2,page_count=3,revision="test",summarized_count=1,
+               latest=first["date"],earliest=rows[-1]["date"],first_page=rows[:2],
+               groups=[dict(name="历史",reports=rows[1:4])])
+    files={"index.json":index,"search.json":dict(**base,revision="test",reports=rows),
+           f"items/{first['id']}.json":dict(**base,report=first,summary={"text":"浏览器验收样本。"})}
+    page=await browser.new_page(viewport={"width":width,"height":850},locale="zh-CN",timezone_id="Asia/Shanghai",
+                                is_mobile=width<600,has_touch=width<600,service_workers="block")
+    if at:
+        await page.clock.install(time=at)
+    page.set_default_timeout(15000)
+    errors,posts=[],[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+
+    def no_model(*args,**kwargs):
+        raise AssertionError("A guide must not call the model")
+
+    async def reports(route):
+        path=urlsplit(route.request.url).path.removeprefix("/data/reports/")
+        await route.fulfill(json=files.get(path,{}))
+
+    async def reply(route):
+        if not urlsplit(route.request.url).path.endswith("/chat"):
+            return await route.fulfill(json={"mode":"guest","items":[]})
+        packet=parse_request(route.request.post_data)
+        posts.append(packet)
+        events=[]
+        chat(packet,None,lambda kind,**data:events.append(dict(type=kind,**data)),
+             now=now,model=no_model,snapshots=lambda t:Published(t,state,state/"site"))
+        await route.fulfill(content_type="application/x-ndjson",body="".join(json.dumps(e)+"\n" for e in events))
+
+    async def ask(question,selector):
+        # No launcher clicks, closing the old guide or setting the route between turns.
+        field=page.locator("#assistant-input")
+        await field.click()
+        await field.fill(question)
+        await page.locator("#assistant-send").click()
+        await visible_guide(page,selector)
+        assert await page.locator(".ag-mark").count()==1
+        assert await page.locator(".assistant-question").last.inner_text()==question
+
+    async def latest():
+        await ask("带我看看最新研报","#report-results .report-timeline .report-link.ag-mark")
+        link=page.locator("#report-results .report-timeline .report-link").first
+        assert urlsplit(page.url).fragment=="reports"
+        assert await link.evaluate("n=>n.classList.contains('ag-mark')")
+        assert await link.locator("strong").inner_text()==first["title"]
+        assert not await page.locator("#report-search").input_value()
+        assert await page.locator('#report-results [aria-current="page"]').inner_text()=="1"
+
+    with TemporaryDirectory() as folder:
+        state=Path(folder)
+        for name,payload in files.items():
+            path=state/"site"/"reports"/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text(json.dumps(payload),encoding="utf-8")
+        try:
+            await page.route("**/data/reports/**",reports)
+            await page.route("**/api/research-assistant/**",reply)
+            await page.goto(urlsplit(url)._replace(query="",fragment="reports").geturl(),
+                            wait_until="domcontentloaded",timeout=47000)
+            await page.locator("#report-search").fill("旧版样本")
+            await page.locator('#report-results.is-filtered button[aria-label="第 2 页"]').click()
+            await page.locator('#report-results .report-list strong').filter(has_text="旧版样本 3").wait_for()
+            await page.locator("#assistant-toggle").click()
+            await latest()
+            await ask("请帮我定位全市场市净率",'#fundamental-pb.ag-mark[aria-pressed=true]')
+            await latest()
+            assert await page.locator(".assistant-turn").count()==3
+            await ask("带我看看最新一篇研报","#report-title.ag-mark[data-loaded]")
+            assert urlsplit(page.url).query=="id="+first["id"]
+            assert await page.locator("#report-title").inner_text()==first["title"]
+            assert await page.locator(".assistant-turn").count()==4
+            await page.locator("#assistant-input").click()
+            await page.fill("#assistant-input","继续核对摘要")
+            assert await page.locator("#assistant-send").is_enabled()
+            assert [p["page_context"]["page"] for p in posts]==["reports","reports","overview","reports"]
+            assert posts[-1]["history"][-2]["text"]=="带我看看最新研报"
+            assert not errors,errors
+            print(f"{width}px · passed · latest report, filter and page reset, consecutive guides and reader handoff")
+        finally:
+            await page.close()
 
 
 async def main():
@@ -583,6 +715,7 @@ async def main():
                 await guided_reads(browser,args.url,width,args.at)
                 await streamed_progress(browser,args.url,width,args.at)
                 await guided_motion(browser,args.url,width,args.at)
+                await guided_reports(browser,args.url,width,args.at)
             for signed_in in (False, True):
                 await quick_reads(browser,args.url,signed_in,args.at)
             await identity_recovery(browser,args.url,args.at)

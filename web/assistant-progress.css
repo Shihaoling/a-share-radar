@@ -14,8 +14,7 @@
   font-size:14px;
   line-height:22px;
 }
-/* A continuous wave echoes the assistant's launcher without implying a
-   completion percentage or assigning a duration to a research step. */
+/* Keep the mask static. Only the initial wave and incoming steps move. */
 #research-assistant .assistant-progress.is-working summary::before {
   width:23px;height:22px;border-radius:0;
   animation:none;
@@ -55,15 +54,15 @@
 #research-assistant .assistant-progress.is-working .assistant-steps {margin-left:4px}
 #research-assistant .assistant-progress.is-working .assistant-steps li.working::before {background:var(--assistant-key)}
 @media(prefers-reduced-motion:no-preference) {
-  #research-assistant .assistant-progress.is-working {animation:assistant-step-in .2s .08s both}
-  #research-assistant .assistant-progress.is-working summary::before {animation:assistant-wave 1.65s linear infinite}
+  #research-assistant .assistant-progress.is-working {animation:assistant-step-in .2s .08s backwards}
+  #research-assistant .assistant-progress.is-working summary::before {animation:assistant-wave 1.08s ease-in-out}
   #research-assistant .assistant-progress.is-working summary::after {transition:transform .2s}
   #research-assistant .assistant-stage>span {animation:assistant-stage-in .18s ease-out}
   #research-assistant .assistant-progress-note>span:last-child,#research-assistant .assistant-stage small,
   #research-assistant .assistant-progress.is-working .assistant-steps li.working,#research-assistant .assistant-local-preview {
     animation:assistant-step-in .2s ease-out;
   }
-  @keyframes assistant-wave {to {mask-position:24px 0}}
+  @keyframes assistant-wave {50% {transform:translateY(-2px) scaleY(.78);opacity:.62}}
   @keyframes assistant-stage-in {from {opacity:.6;transform:translateY(2px)}}
   @keyframes assistant-step-in {from {opacity:0;transform:translateY(4px)}}
 }

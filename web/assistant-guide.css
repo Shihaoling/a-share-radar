@@ -23,19 +23,18 @@
 #research-assistant button.ag-open:focus-visible,.ag-strip button:focus-visible,.ag-reader button.ag-jump:focus-visible{
   outline:2px solid currentColor;outline-offset:2px;
 }
-.ag-strip{
-  position:fixed;z-index:3100;left:50%;bottom:calc(19px + env(safe-area-inset-bottom,0px));
-  transform:translateX(-50%);display:flex;align-items:center;gap:9px;
-  color:#f1f7ff;background:linear-gradient(135deg,#1a3655,#102841);border:1px solid #90b8df73;
-  padding:7px 8px 7px 15px;border-radius:17px;box-shadow:0 6px 22px #0c24322b;
-  width:max-content;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;
-  font:500 13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+#assistant-dock>.ag-strip{
+  display:flex;align-items:center;min-width:0;gap:6px;padding:4px 5px 4px 12px;
+  border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:12px;margin:9px 12px 0;
+  background:color-mix(in srgb,var(--assistant-key) 7%,var(--assistant-sheet));
+  color:var(--assistant-key);font:500 13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
 }
-.ag-current{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere;}
-.ag-current::before{color:#7de9f6}
-.ag-strip button,.ag-reader button.ag-jump{flex:none;border-color:#d4eaff4a;font:inherit;font-size:12px}
-.ag-strip button.ag-exit{font-size:19px;border-color:transparent;padding:0;width:32px;}
-.ag-strip button.ag-return{color:#bcf3ff}
+.ag-current{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ag-current::before{display:inline-block;vertical-align:-1px;margin-right:7px}
+#assistant-dock .ag-strip button,.ag-reader button.ag-jump{flex:none;font:inherit;font-size:12px}
+#assistant-dock .ag-strip button{color:inherit;min-height:32px;min-width:32px;padding:4px 9px;line-height:1.35}
+#assistant-dock .ag-strip .ag-return{border-color:color-mix(in srgb,currentColor 28%,transparent)}
+#assistant-dock .ag-strip .ag-exit{font-size:19px;border-color:transparent;padding:0;width:32px}
 .ag-reader button.ag-jump{color:var(--cy-accent);border-color:currentColor;line-height:1.1;min-height:26px;padding:4px 9px}
 .ag-reader .cy-title span{color:var(--cy-accent);font-weight:600}
 .ag-reader .cy-head [hidden]{display:none!important}
@@ -46,14 +45,12 @@
 }
 @media(prefers-reduced-motion:no-preference){
   .ag-mark,.ag-reader .ag-selected{animation:ag-locate .5s ease-out}
-  .ag-strip{animation:ag-show .22s ease-out}
+  .ag-strip{animation:ag-light .18s ease-out}
   @keyframes ag-locate{from{outline-offset:10px;outline-color:#2ab4c923}to{outline-offset:3px;outline-color:#17a8c7}}
-  @keyframes ag-show{from{opacity:.25;transform:translate(-50%,4px)}to{opacity:1;transform:translate(-50%,0)}}
 }
 @media(max-width:600px){
   #research-assistant button.ag-open{min-height:38px}
-  .ag-strip{font-size:12px;padding:6px 6px 6px 11px;gap:5px;}
-  .ag-strip button{min-height:36px}
+  #assistant-dock>.ag-strip{font-size:12px}
   .ag-reader .cy-status>span:nth-child(2){display:none}
 }
 
@@ -89,7 +86,7 @@
 }
 @media(prefers-reduced-motion:no-preference){
   .ag-preview {animation:ag-press .22s ease-out}
-  .ag-strip:not(.ag-arrived) .ag-current::before {animation:ag-turn .7s linear infinite}
+  .ag-strip:not(.ag-arrived) .ag-current::before {animation:ag-turn .7s linear 4}
   .ag-arrived .ag-current,.ag-reader .ag-anchor {animation:ag-light .3s ease-out}
   @keyframes ag-press {
     from {opacity:.78;scale:1}
@@ -98,4 +95,65 @@
   }
   @keyframes ag-turn {to{transform:rotate(1turn)}}
   @keyframes ag-light {from{opacity:.36}}
+}
+
+/* Keep the original conversation, controls and input available beside the
+   reading. The status belongs to the dock, never on top of the data. */
+html.ag-guiding {
+  --ag-width:clamp(350px,25vw,500px);
+  --ag-right:calc(var(--ag-width) + max(22px,env(safe-area-inset-right) + 10px));
+  --ag-bottom:0px;
+}
+html.ag-guiding body {margin-right:var(--ag-right)}
+html.ag-guiding #research-assistant .assistant-shade {display:none}
+html.ag-guiding #research-assistant .assistant-dock {
+  width:var(--ag-width);right:max(12px,env(safe-area-inset-right));z-index:3100;
+}
+html.ag-guiding #assistant-dock:has(>.ag-strip) {
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+}
+html.ag-guiding dialog.ag-host[open] {
+  inset:0 var(--ag-right) var(--ag-bottom) 0;max-width:calc(100vw - var(--ag-right) - 16px);
+  max-height:min(92dvh,calc(100dvh - var(--ag-bottom) - 16px));animation:none;
+}
+@media(max-width:1179px){
+  html.ag-guiding {
+    --ag-width:min(640px,calc(100vw - 14px));
+    --ag-height:min(54dvh,clamp(256px,43dvh,385px));
+    --ag-bottom:calc(var(--ag-height) + max(8px,env(safe-area-inset-bottom)));
+    --ag-right:0px;
+  }
+  html.has-research-dock.ag-guiding:not(:has(dialog[open])) {overflow:auto;overscroll-behavior:auto}
+  html.ag-guiding body {margin-bottom:var(--ag-bottom)}
+  html.ag-guiding #research-assistant .assistant-dock {
+    left:0;right:0;top:auto;margin-inline:auto;height:var(--ag-height);
+    bottom:calc(max(8px,env(safe-area-inset-bottom)) + var(--ag-keyboard,0px));border-radius:18px;
+  }
+  html.ag-guiding #research-assistant .assistant-header {gap:6px;padding:5px 10px}
+  html.ag-guiding #research-assistant .assistant-header h2 {font-size:14px;white-space:nowrap}
+  html.ag-guiding #research-assistant #assistant-page-context {margin:0;font-size:11px}
+  html.ag-guiding #research-assistant .assistant-header .assistant-orb {display:none}
+  html.ag-guiding #assistant-history-menu {top:44px}
+  html.ag-guiding #assistant-dock>.ag-strip {margin:4px 8px 0;padding:2px 4px 2px 9px}
+  html.ag-guiding #research-assistant .assistant-thread {padding:9px 12px}
+  html.ag-guiding #research-assistant .assistant-turn {min-block-size:0}
+  html.ag-guiding #research-assistant .assistant-form {margin:0 7px 6px;padding:4px 6px;border-radius:13px}
+  html.ag-guiding #research-assistant .assistant-form textarea {
+    height:34px;min-height:34px;max-height:34px;padding-block:4px;font-size:16px;
+  }
+  html.ag-guiding #research-assistant .assistant-effort-row>span {position:absolute;clip-path:inset(100%)}
+  html.ag-guiding #research-assistant .assistant-effort-row {padding:0}
+  html.ag-guiding #research-assistant .assistant-effort button {min-height:25px;padding-block:2px}
+  html.ag-guiding #research-assistant .assistant-form-bar {padding:0}
+  html.ag-guiding #research-assistant .assistant-form-bar>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+  html.ag-guiding #research-assistant .assistant-form-bar button {padding:4px 9px}
+}
+@media(max-width:1179px) and (max-height:690px) {
+  html.ag-guiding #research-assistant .assistant-form .assistant-effort-row {display:none}
+}
+@media(max-width:1179px) and (max-height:490px) {
+  html.ag-guiding #research-assistant .assistant-form {display:flex;gap:4px}
+  html.ag-guiding #research-assistant .assistant-form-bar>span,
+  html.ag-guiding #research-assistant #assistant-page-context {display:none}
+  html.ag-guiding #research-assistant .assistant-form-bar .assistant-search-mode {display:none}
 }
