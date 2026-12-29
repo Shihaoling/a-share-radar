@@ -48,7 +48,7 @@ class CompactTests(unittest.TestCase):
             self.assertIn('/cycle-entry.js?v='+value,(WEB/rel).read_text())
 
     def test_assistant_guides_are_lazy_and_versioned(self):
-        for script,names in (("research-assistant.js",("assistant-guide.js","assistant-views.js")),
+        for script,names in (("research-assistant.js",("assistant-guide.js","assistant-views.js","assistant-progress.css","assistant-lens.js")),
                              ("assistant-guide.js",("cycle-entry.js","assistant-guide.css"))):
             body=(WEB/script).read_text()
             for name in names:

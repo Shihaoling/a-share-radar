@@ -7,8 +7,10 @@ const here=()=>location.pathname+location.search+location.hash;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const style=document.createElement('link');
 style.rel='stylesheet';
-style.href='/assistant-guide.css?v=6127cbed06718d95';
+style.href='/assistant-guide.css?v=7d13e413e311ed11';
+const styled=new Promise(resolve=>{style.onload=style.onerror=resolve;});
 document.head.append(style);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const groups=[
   ['financing_balance','financing_pct','financing_float_pct','market_cap'],
   ['trading_volume','trading_amount','advancing_pct','float_market_cap'],
@@ -133,16 +135,22 @@ async function viewChart(charts,display,valid,compare=false){
   }catch(e){if(location.href===origin)display(true);throw e;}
 }
 
-function pressed(id,change){
-  const b=byId(id);
-  if(!b||!b.matches('button:not(:disabled)'))return false;
-  if(b.getAttribute('aria-pressed')==='true')return true;
-  if(change&&b.getAttribute('aria-pressed')==='false')b.click();
-  return byId(id)?.getAttribute('aria-pressed')==='true';
+// Re-evaluate from the first switch after every render. Selecting a group
+// can already select the requested metric, or replace the whole panel.
+function switches(spot){
+  const group=groups.findIndex(row=>row.includes(spot));
+  if(group>=0)return ['fundamental-scope-market','fundamental-group-'+group,'fundamental-'+spot];
+  if(spot==='market')return ['fundamental-scope-market'];
+  if(spot.startsWith('order_'))return ['order-live','order-'+spot.slice(6)];
+  if(spot==='south')return ['order-close','flow-south'];
+  if(spot.startsWith('bond_'))return ['bond-tenor-'+years.indexOf(spot.slice(5))];
+  return [];
 }
-function focusNode(t,change){
+function focusNode(t){
   const {spot,href}=t;
   if(spot==='page'){
+    if(href==='/#overview')return byId('overview-indices-title');
+    if(href==='/#trend')return document.querySelector('.trend-controls');
     if(href.startsWith('/reports/'))return byId('report-title');
     if(href.startsWith('/#news')||href.startsWith('/#funds'))return byId('section-'+href.slice(2));
     if(href.startsWith('/?story=')||href.startsWith('/?announcement=')){
@@ -151,28 +159,12 @@ function focusNode(t,change){
     }
     if(href.startsWith('/?'))return document.querySelector('dialog[open] h2,dialog[open] h3,.reader-title,.article-title');
     return [...document.querySelectorAll('main .page-heading h2,main h1,main h2,main h3,#app .page-heading h2,#app main header')]
-      .find(node=>node.getClientRects().length);
+      .find(visible);
   }
-  const group=groups.findIndex(row=>row.includes(spot));
-  if(group>=0||spot==='market'){
-    if(!pressed('fundamental-scope-market',change))return;
-    if(spot==='market')return byId('fundamentals-title');
-    if(!pressed('fundamental-group-'+group,change))return;
-    const id='fundamental-'+spot;
-    if(pressed(id,change))return byId(id);
-    return;
-  }
-  if(spot.startsWith('order_')||spot==='south'){
-    const south=spot==='south';
-    if(!pressed(south?'order-close':'order-live',change))return;
-    const id=south?'flow-south':'order-'+spot.slice(6);
-    if(pressed(id,change))return byId(id);
-    return;
-  }
-  if(spot.startsWith('bond_')){
-    const id='bond-tenor-'+years.indexOf(spot.slice(5));
-    if(pressed(id,change))return byId(id);
-    return;
+  const path=switches(spot);
+  if(path.length){
+    if(path.some(id=>byId(id)?.getAttribute('aria-pressed')!=='true'))return;
+    return byId(spot==='market'?'fundamentals-title':path.at(-1));
   }
   if(spot==='calendar')return byId('economic-month');
   if(spot==='etf')return document.querySelector('.etf-moves-body')?.closest('section')?.querySelector('h3');
@@ -220,84 +212,200 @@ function focusNode(t,change){
 }
 
 let current;
-function stop(){
+function begin(){
   current?.abort();
-  current=null;
-}
-function show(node){
-  if(!node?.isConnected)return false;
-  const details=node.closest('details');
-  if(details&&!details.open)details.open=true;
-  return node.getClientRects().length>0&&node.getBoundingClientRect().height>0;
-}
-async function locate(t,back){
-  stop();
-  current=new AbortController();
-  const signal=current.signal;
+  const controller=new AbortController();
+  current=controller;
+  const {signal}=controller;
+  const stop=()=>controller.abort();
   const on=(object,name,fn)=>object.addEventListener(name,fn,{signal,passive:true});
+  const trip={signal,on,stop};
+  const interrupt=e=>{
+    if(trip.bar?.contains(e.target))return;
+    trip.interacted=true;
+    if(!trip.arrived)stop();
+  };
+  for(const name of ['pointerdown','touchstart','wheel','input'])on(document,name,interrupt);
+  on(window,'keydown',e=>e.key==='Escape'?stop():interrupt(e));
+  on(window,'pagehide',stop);
+  on(document,'visibilitychange',()=>{if(document.hidden&&!trip.arrived)stop();});
+  signal.addEventListener('abort',()=>{
+    if(current===controller)current=null;
+    trip.bar?.remove();
+    trip.mark?.classList.remove('ag-mark');
+    trip.preview?.classList.remove('ag-preview');
+  },{once:true});
+  return trip;
+}
+function visible(node){
+  return node?.isConnected&&node.getBoundingClientRect().height>2;
+}
+
+// Compute all offsets once. The inner list and page travel together, with
+// a time cap even for long pages. No scroll runs after a reader gesture.
+async function glide(moves,trip){
+  const distance=Math.max(0,...moves.map(m=>Math.hypot(m.x,m.y)));
+  if(distance<1)return;
+  const duration=Math.min(415,155+Math.sqrt(distance)*5);
+  const start=performance.now();
+  for(const m of moves)m.box.classList.add('ag-sliding');
+  try{
+    for(;;){
+      const now=reduced.matches?start+duration:await new Promise(requestAnimationFrame);
+      if(trip.signal.aborted||trip.interacted)return;
+      const t=Math.max(0,Math.min(1,(now-start)/duration));
+      const progress=t*t*(3-2*t);
+      for(const m of moves){
+        if(m.x)m.box.scrollLeft=m.left+m.x*progress;
+        if(m.y)m.box.scrollTop=m.top+m.y*progress;
+      }
+      if(t>=1||reduced.matches)return;
+    }
+  }finally{
+    for(const m of moves)m.box.classList.remove('ag-sliding');
+  }
+}
+function reveal(node,trip){
+  const r=node.getBoundingClientRect(),moves=[];
+  let top=r.top,left=r.left;
+  const limit=node.closest('dialog[open],.sidebar,#assistant-thread')||document.scrollingElement;
+  const clamp=(offset,max)=>Math.max(0,Math.min(max,offset));
+  for(let box=node.parentElement;box;box=box.parentElement){
+    const root=box===document.scrollingElement;
+    const dx=box.scrollWidth-box.clientWidth,dy=box.scrollHeight-box.clientHeight;
+    if((dx>1||dy>1)&&box!==document.body){
+      const b=box.getBoundingClientRect(),css=getComputedStyle(box);
+      const a=root?0:b.top+box.clientTop,l=root?0:b.left+box.clientLeft;
+      const h=box.clientHeight,w=box.clientWidth;
+      const margin=Math.min(h*.24,root?115:box.matches('dialog')?78:12);
+      const offsetX=left-l,offsetY=top-a;
+      let x=0,y=0;
+      if(dx>1&&/auto|scroll/.test(css.overflowX)&&(offsetX<0||offsetX+r.width>w)){
+        const desired=offsetX-(css.scrollSnapType==='none'?(w-r.width)/2:0);
+        x=clamp(box.scrollLeft+desired,dx)-box.scrollLeft;
+      }
+      if(dy>1&&(root||/auto|scroll/.test(css.overflowY))&&
+          (offsetY<margin||offsetY+Math.min(r.height,h-2*margin)>h-margin)){
+        const desired=offsetY-Math.max(margin,(h-r.height)*.42);
+        y=clamp(box.scrollTop+desired,dy)-box.scrollTop;
+      }
+      if(x||y)moves.push({box,x,y,top:box.scrollTop,left:box.scrollLeft});
+      top-=y;left-=x;
+    }
+    if(box===limit)break;
+  }
+  return glide(moves,trip);
+}
+async function preview(node,trip){
+  await reveal(node,trip);
+  if(trip.signal.aborted||!visible(node))return false;
+  if(!reduced.matches){
+    trip.preview=node;
+    node.classList.add('ag-preview');
+    await wait(220);
+    node.classList.remove('ag-preview');
+    trip.preview=null;
+  }
+  return !trip.signal.aborted&&visible(node);
+}
+
+function track(t,trip){
+  // After arrival, refresh the outline in place on live data replacement.
+  // Only a layout shift that hides the reading warrants another movement.
+  const observer=new MutationObserver(()=>{
+    const mark=trip.mark;
+    if(mark.isConnected){
+      if(mark.getAttribute('aria-pressed')==='false'||mark.closest('[hidden]'))trip.stop();
+      return;
+    }
+    const next=focusNode(t);
+    if(!next)return trip.stop();
+    trip.mark=next;
+    next.classList.add('ag-mark');
+  });
+  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','hidden']});
+  const expiry=setTimeout(trip.stop,120000);
+  trip.signal.addEventListener('abort',()=>{observer.disconnect();clearTimeout(expiry);},{once:true});
+  async function settle(){
+    for(const ms of [220,480,850,1300]){
+      await wait(ms);
+      if(trip.signal.aborted||trip.interacted||!trip.mark.isConnected)return;
+      const r=trip.mark.getBoundingClientRect();
+      if(r.bottom<100||r.top>innerHeight-105)await reveal(trip.mark,trip);
+    }
+  }
+  settle().catch(trip.stop);
+}
+
+async function locate(t,back,trip){
+  const {on,stop,signal}=trip;
+  if(signal.aborted)return;
   const bar=el('aside','ag-strip');
+  trip.bar=bar;
   bar.setAttribute('aria-label','研究助手定位');
-  const label=el('span','ag-current','正在定位…');
+  const label=el('span','ag-current','正在定位'+(t.label?' · '+t.label:'…'));
   label.setAttribute('role','status');
   const exit=button('×',stop,'ag-exit');
   exit.setAttribute('aria-label','取消标注');
   bar.append(label,button('返回',()=>{stop();back();},'ag-return'),exit);
-  let mark,interacted=false;
-  function touch(e){if(!bar.contains(e.target))interacted=true;}
-  for(const event of ['touchstart','wheel','pointerdown'])on(document,event,touch);
-  on(window,'keydown',e=>{if(e.key==='Escape')stop();else interacted=true;});
-  for(const event of ['hashchange','popstate','pagehide'])on(window,event,stop);
-  signal.addEventListener('abort',()=>{mark?.classList.remove('ag-mark');bar.remove();},{once:true});
-  // Some panels are lazy-loaded. Stop selecting controls once the reader
-  // interacts. Never repeatedly scroll to a new quote during live refreshes.
-  const until=performance.now()+10500;
-  await wait(110);
-  if(signal.aborted)return;
+  for(const event of ['hashchange','popstate','radar:navigate'])on(window,event,stop);
   document.body.append(bar);
-  while(!signal.aborted&&!interacted&&performance.now()<until){
-    const node=focusNode(t,true);
-    if(show(node)){
-      await wait(120);
-      if(signal.aborted||interacted)return stop();
-      if(!show(node))continue;
-      mark=node;
-      const modal=mark.closest('dialog[open]');
-      if(modal){modal.append(bar);on(modal,'close',stop);}
-      const heading=mark.textContent.trim().split('\n')[0].slice(0,24);
-      const field={change:'涨跌幅',price:'最新报价',quote:'走势',valuation:'估值',ownership:'股东动向',
-        members:'成分股',capital:'资金流向',research:'研究指标'}[t.spot];
-      label.textContent='已定位 · '+(t.label||field||heading||'站内资料');
-      mark.classList.add('ag-mark');
-      mark.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
-      // The first publication may replace a placeholder or alter the height
-      // of charts above it. After any reader gesture, never move the viewport.
-      const observer=new MutationObserver(()=>{
-        if(mark.isConnected){
-          if(mark.getAttribute('aria-pressed')==='false'||mark.closest('[hidden]'))stop();
-          return;
-        }
-        const next=focusNode(t,false);
-        if(!next)return stop();
-        mark=next;
-        mark.classList.add('ag-mark');
-      });
-      observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','hidden']});
-      const expiry=setTimeout(()=>{if(!signal.aborted)stop();},120000);
-      signal.addEventListener('abort',()=>{observer.disconnect();clearTimeout(expiry);},{once:true});
-      for(const ms of [180,290,480,850,1300]){
-        await wait(ms);
-        if(signal.aborted||interacted||!mark.isConnected)return;
-        const r=mark.getBoundingClientRect();
-        if(r.bottom<100||r.top>innerHeight-105)mark.scrollIntoView({block:'center',behavior:'instant'});
+  const path=switches(t.spot);
+  const pending=()=>path.find(id=>byId(id)?.getAttribute('aria-pressed')!=='true');
+  const until=performance.now()+10500;
+  const clicked=new Set();
+  let waitingFor;
+  while(!signal.aborted&&performance.now()<until){
+    const id=pending();
+    const target=id?byId(id):focusNode(t);
+    if(id&&!target&&path[0]!==id&&waitingFor!==id){
+      // Some live panels start their first read only after entering the viewport.
+      const parent=byId(path[path.indexOf(id)-1]);
+      if(visible(parent)){
+        waitingFor=id;
+        await reveal(parent,trip);
+        continue;
       }
-      return;
     }
-    await wait(135);
+    const fold=target?.closest('details:not([open])');
+    const node=fold?fold.querySelector('summary'):target;
+    if(!visible(node)||(!fold&&id&&(clicked.has(id)||!node.matches('button[aria-pressed="false"]:enabled')))){
+      await wait(100);
+      continue;
+    }
+    const modal=node.closest('dialog[open]');
+    if(modal&&bar.parentNode!==modal){
+      modal.append(bar);
+      on(modal,'close',stop);
+    }
+    if(fold||id){
+      if(!await preview(node,trip))continue;
+      if(fold){fold.open=true;continue;}
+      if(pending()!==id||node!==byId(id)||!node.matches('button[aria-pressed="false"]:enabled'))continue;
+      const panel=node.getAttribute('aria-controls');
+      clicked.add(id);
+      node.click();
+      if(panel&&!reduced.matches)byId(panel)?.animate?.({opacity:[.65,1]},{duration:175,easing:'ease-out'});
+      continue;
+    }
+    await reveal(node,trip);
+    if(signal.aborted)return;
+    if(!visible(node)||focusNode(t)!==node)continue;
+    const heading=node.textContent.trim().split('\n')[0].slice(0,24);
+    const field={change:'涨跌幅',price:'最新报价',quote:'走势',valuation:'估值',ownership:'股东动向',
+      members:'成分股',capital:'资金流向',research:'研究指标'}[t.spot];
+    trip.mark=node;
+    trip.arrived=true;
+    node.classList.add('ag-mark');
+    bar.classList.add('ag-arrived');
+    label.textContent='已定位 · '+(t.label||field||heading||'站内资料');
+    track(t,trip);
+    return;
   }
   if(signal.aborted)return;
-  if(interacted)return stop();
+  bar.classList.add('ag-arrived');
   label.textContent='未能定位，已保留当前页面';
-  setTimeout(()=>{if(!signal.aborted)stop();},6000);
+  setTimeout(stop,6000);
 }
 
 function beforeNavigation(){
@@ -308,34 +416,72 @@ function beforeNavigation(){
   }
 }
 
-async function visit(t,display){
-  stop();
+function entrance(url){
+  if(url.pathname==='/'&&url.hash){
+    const section=url.hash.slice(1);
+    const index=url.searchParams.get('index');
+    const card=index&&byId('market-select-'+index);
+    if(visible(card))return card;
+    const tab=byId('section-'+section);
+    if(visible(tab))return tab;
+    const page=section.split('-')[0];
+    const button=Array.from(document.querySelectorAll('.nav [data-main-page]'))
+      .find(n=>n.dataset.mainPage===page&&!n.hasAttribute('aria-current'));
+    if(button)return button;
+  }
+  return Array.from(document.querySelectorAll('main a[href],.nav a[href]'))
+    .find(a=>a.href===url.href&&visible(a));
+}
+
+async function visit(t,display,trip){
+  // A fragment would give both the browser and the ownership reader control
+  // of scroll position. The guide itself will locate the same published card.
+  if(t.spot==='ownership')t={...t,href:t.href.replace(/#ownership$/,'')};
   const url=new URL(t.href,location.origin);
   const initial=here(),x=scrollX,y=scrollY;
   const main=location.pathname==='/'&&url.pathname==='/'&&!url.search&&!location.search;
-  const same=initial===t.href||initial==='/'&&t.href==='/#overview';
-  // A link, not a new window: normal history keeps the original parent.
+  const onOverview=initial==='/'||initial.startsWith('/?index=')&&location.hash==='#overview';
+  const same=initial===t.href||onOverview&&t.href==='/#overview'||
+    t.spot==='ownership'&&initial===t.href+'#ownership';
+  const entry=!same&&entrance(url);
+  if(main||same||visible(entry)){
+    display(false);
+    if(!reduced.matches)await wait(140);
+    if(trip.signal.aborted||here()!==initial)return trip.stop();
+    if(visible(entry))await preview(entry,trip);
+  }
+  if(trip.signal.aborted||here()!==initial)return trip.stop();
   if(!main&&!same){
-    try{sessionStorage.setItem(key,JSON.stringify({href:t.href,spot:t.spot,time:Date.now()}));}catch{}
     const a=document.createElement('a');
     a.href=t.href;a.hidden=true;
-    // WebKit may end a request while the next document is still starting.
-    // Drain the view queue before navigation. A cancelled navigation can resume.
     beforeNavigation();
     await wait(0);
+    if(trip.signal.aborted||here()!==initial)return trip.stop();
+    try{sessionStorage.setItem(key,JSON.stringify({href:t.href,spot:t.spot,time:Date.now()}));}catch{}
+    trip.stop();
     document.body.append(a);a.click();a.remove();
     return;
   }
-  display(false);
   if(!same){
+    const changed=new Promise(resolve=>window.addEventListener('hashchange',resolve,{once:true,signal:trip.signal}));
     location.hash=url.hash;
-    await wait(150);
-    if(here()!==t.href)return;
+    await Promise.race([changed,wait(300)]);
+    if(trip.signal.aborted||here()!==t.href)return trip.stop();
+    byId('main')?.classList.add('page-enter');
   }
-  await locate(t,()=>{
-    if(!same&&here()===t.href)history.back();
-    setTimeout(()=>{if(here()===initial){scrollTo({left:x,top:y,behavior:'instant'});display(true);}},same?0:200);
-  });
+  await locate(t,async()=>{
+    const returning=begin();
+    if(!same&&here()===t.href){
+      history.back();
+      await wait(180);
+    }
+    if(!returning.signal.aborted&&here()===initial){
+      const box=document.scrollingElement;
+      await glide([{box,left:scrollX,top:scrollY,x:x-scrollX,y:y-scrollY}],returning);
+      if(!returning.signal.aborted&&here()===initial)display(true);
+    }
+    returning.stop();
+  },trip);
 }
 
 export function resume(sourceHref){
@@ -345,8 +491,9 @@ export function resume(sourceHref){
   const t=JSON.parse(raw);
   if(!t||!Number.isSafeInteger(t.time)||Math.abs(Date.now()-t.time)>30000||t.spot==='chart'||
      t.href!==here()||!permitted(t.href,t.spot,sourceHref))return;
-  locate({href:t.href,spot:t.spot},()=>{
-    const prev=document.querySelector('[data-go-back]');
+  const trip=begin();
+  Promise.race([styled,wait(450)]).then(()=>locate({href:t.href,spot:t.spot},()=>{
+    const prev=document.querySelector('dialog[open] [data-dialog-back]')||document.querySelector('[data-go-back]');
     if(prev){
       beforeNavigation();
       prev.click();
@@ -354,14 +501,34 @@ export function resume(sourceHref){
       beforeNavigation();
       history.back();
     }
-  }).catch(stop);
+  },trip)).catch(trip.stop);
 }
 
-export function attach(turn,event,sourceHref,display,fresh){
+export function attach(turn,event,sourceHref,display,fresh,cancelFollow){
   const guide=event.progress?.guide;
   if(!Array.isArray(guide?.targets)||guide.targets.length>6||turn.response.querySelector('.ag-actions'))return;
   const actions=el('div','ag-actions');
   const launches=[],charts=[];
+  async function start(go,auto,chartList,target){
+    if(go.disabled||auto&&!fresh()||document.hidden)return;
+    const trip=begin();
+    const valid=()=>!trip.signal.aborted&&turn.response.isConnected&&!document.hidden&&
+      (!auto||fresh())&&!document.querySelector('.cycle-dialog[open]');
+    go.disabled=true;
+    try{
+      await Promise.race([styled,wait(450)]);
+      if(!valid())return trip.stop();
+      cancelFollow?.();
+      if(!await preview(go,trip)||!valid())return trip.stop();
+      if(chartList){
+        await viewChart(chartList,display,valid,chartList.length>1);
+        trip.stop();
+      }else await visit(target,display,trip);
+    }catch{
+      if(!trip.signal.aborted)go.textContent=target?'重试 · '+target.label:'重试双图';
+      trip.stop();
+    }finally{go.disabled=false;}
+  }
   for(const t of guide.targets){
     if(!t||!permitted(t.href,t.spot,sourceHref)||typeof t.label!=='string'||!t.label||t.label.length>50)continue;
     const isChart=t.spot==='chart';
@@ -370,22 +537,10 @@ export function attach(turn,event,sourceHref,display,fresh){
     const label=isChart?'看图 · '+t.label:'定位 · '+t.label;
     const card=isChart&&Array.from(turn.response.querySelectorAll('.av-card')).find(
       e=>e.getAttribute('aria-label')===chart.row.name+' '+chart.row.metric&&!e.querySelector('.ag-open'));
-    const go=button(card?'放大看图':label,()=>start(false),'ag-open');
+    const launch=auto=>start(go,auto,chart?[chart]:null,t);
+    const go=button(card?'放大看图':label,()=>launch(false),'ag-open');
     if(chart)charts.push(chart);
     go.title=(isChart?'打开交互图并定位 '+t.day+' · ':'打开站内页面 · ')+t.label;
-    const valid=()=>turn.response.isConnected&&!document.hidden&&
-      (manual||fresh())&&!document.querySelector('.cycle-dialog[open]');
-    let manual=false;
-    async function start(auto){
-      manual=!auto;
-      if(!valid()||go.disabled)return;
-      go.disabled=true;
-      try{
-        if(chart)await viewChart([chart],display,valid);
-        else void visit(t,display).catch(stop);
-      }catch{go.textContent='重试 · '+t.label;}
-      finally{go.disabled=false;}
-    }
     if(card){
       go.setAttribute('aria-label',label);
       const about=card.querySelector('.av-about');
@@ -396,13 +551,12 @@ export function attach(turn,event,sourceHref,display,fresh){
       }
     }
     if(!go.parentNode)actions.append(go);
-    launches.push(start);
+    launches.push(launch);
   }
   if(!launches.length)return;
   const message=turn.response.querySelector('.assistant-message');
   if(charts.length===2&&charts.every(c=>!c.sampled&&c.values.length>1)){
-    const both=button('双图比较',()=>viewChart(charts,display,()=>turn.response.isConnected&&!document.hidden,true)
-      .catch(()=>{both.textContent='重试双图';}),'ag-open ag-both');
+    const both=button('双图比较',()=>start(both,false,charts),'ag-open ag-both');
     const host=message?.querySelector('.av-intro');
     if(host)host.append(both);
     else actions.prepend(both);

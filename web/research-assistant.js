@@ -342,14 +342,42 @@
   const latest=get('assistant-latest');
   function updateJump(){
     const tail=turns.getBoundingClientRect().bottom-thread.getBoundingClientRect().bottom;
-    latest.hidden=tail<84||!turns.childElementCount;
+    if(!scroll.following)latest.hidden=tail<84||!turns.childElementCount;
   }
   thread.addEventListener('scroll',updateJump,{passive:true});
   thread.addEventListener('toggle',()=>requestAnimationFrame(updateJump),true);
-  latest.addEventListener('click',()=>{scroll();input.focus({preventScroll:true});});
-  function scroll() {
-    latest.hidden=true;
-    thread.scrollTop = thread.scrollHeight;
+  latest.addEventListener('click',()=>{scroll(true);input.focus({preventScroll:true});});
+  function cancelFollow(){
+    cancelAnimationFrame(scroll.following);
+    scroll.following=0;
+  }
+  for(const name of ['wheel','pointerdown','touchstart','keydown']){
+    thread.addEventListener(name,cancelFollow,{passive:true});
+  }
+  function scroll(smooth=false,answer){
+    cancelFollow();
+    const start=thread.scrollTop;
+    let end=thread.scrollHeight-thread.clientHeight;
+    if(answer)end=Math.min(end,start+answer.getBoundingClientRect().top-thread.getBoundingClientRect().top-12);
+    if(!smooth||Math.abs(end-start)<3||matchMedia('(prefers-reduced-motion: reduce)').matches){
+      thread.scrollTop=end;
+      return updateJump();
+    }
+    const began=performance.now();
+    let last=start;
+    function move(now){
+      // A scrollbar drag, keyboard scroll or another navigator takes priority.
+      if(Math.abs(thread.scrollTop-last)>1){
+        cancelFollow();
+        return updateJump();
+      }
+      const t=Math.max(0,Math.min(1,(now-began)/215));
+      thread.scrollTop=start+(end-start)*t*t*(3-2*t);
+      last=thread.scrollTop;
+      if(t<1)scroll.following=requestAnimationFrame(move);
+      else{scroll.following=0;updateJump();}
+    }
+    scroll.following=requestAnimationFrame(move);
   }
   function answerText(text) {
     return text.replace(/\bminimax(?:-[a-z0-9][a-z0-9._-]*)?\b/gi, '专属模型')
@@ -360,6 +388,12 @@
   async function loadViews(){
     const suffix=attempt?'&retry='+attempt:'';
     attempt++;
+    if(attempt===1) {
+      const progress=node('link');
+      progress.rel='stylesheet';
+      progress.href='/assistant-progress.css?v=6fbff66eb1da6cf1';
+      document.head.append(progress);
+    }
     const style=node('link');
     style.rel='stylesheet';
     style.href='/assistant-views.css?v=b9d3caeee3bd1582'+suffix;
@@ -385,7 +419,7 @@
     if (expanded === open) return;
     expanded = open;
     toggle.setAttribute('aria-expanded', String(open));
-    shade.hidden=!open;
+    shade.hidden=false;
     document.documentElement.classList.toggle('has-research-dock',open);
     const animate = typeof dock.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     toggle.hidden = dock.hidden = false;
@@ -403,18 +437,20 @@
       });
       scroll();
     } else {
+      cancelFollow();
       focusedFund = '';
       setHistoryMenu(false);
       toggle.focus({preventScroll:true});
     }
     dock.inert = !open;
     if(open&&!request&&!matchMedia('(pointer:coarse)').matches)input.focus({preventScroll:true});
+    if(animate&&innerWidth<=620)shade.animate({opacity:open?[0,1]:[1,0]},{duration:open?210:185,easing:'ease-out'});
     if (reveal && animate) {
       reveal.reverse();
       return;
     }
     const finish = () => {
-      dock.hidden = !expanded;
+      shade.hidden=dock.hidden=!expanded;
       toggle.hidden = expanded;
       toggle.classList.remove('assistant-revealing');
       reveal = null;
@@ -429,10 +465,10 @@
     const closed = 'inset(' + inset + ' round ' + getComputedStyle(toggle).borderRadius + ')';
     const opened = 'inset(0px 0px 0px 0px round ' + getComputedStyle(dock).borderRadius + ')';
     toggle.classList.add('assistant-revealing');
-    const frames = [{clipPath:closed, opacity:.82, transform:'translateY(3px)'},
+    const frames = [{clipPath:closed, opacity:.35, transform:'translateY(4px)'},
       {clipPath:opened, opacity:1, transform:'translateY(0)'}];
     // Reveal the real panel in place so neither text nor the glass surface is stretched.
-    reveal = dock.animate(frames, {duration:open?245:185, easing:open?'cubic-bezier(.16,.78,.25,1)':'cubic-bezier(.64,0,.84,.3)', direction:open?'normal':'reverse'});
+    reveal = dock.animate(frames, {duration:open?255:185, easing:open?'cubic-bezier(.2,.75,.24,1)':'cubic-bezier(.5,0,.75,.32)', direction:open?'normal':'reverse'});
     reveal.onfinish = finish;
   }
   function addTurn(question, insert = article => turns.append(article)) {
@@ -662,10 +698,10 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=6a354f3892d2b75d');
+  const guides=()=>import('/assistant-guide.js?v=9ccb9fbbaa4326fb');
   function openRequestedPages(turn,event,fresh=false){
     if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,display,()=>fresh&&expanded&&
-      turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim())).catch(()=>{});
+      turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim(),cancelFollow)).catch(()=>{});
   }
   try{if(sessionStorage.getItem('guanlan.guide'))guides().then(g=>g.resume(sourceHref)).catch(()=>{});}catch{}
   function addStep(turn,event,working=true) {
@@ -754,22 +790,29 @@
   }
   function update(turn, event) {
     if(event.type==='evidence')return showEvidence(turn,event.items);
-    const follow = turn.evidenceMs==null && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 52;
+    const follow = turn.evidenceMs==null && (scroll.following || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 52);
     if (event.type === 'step') {
       addStep(turn,event);
-      turn.stage.textContent=event.label;
-      if(event.label==='已读取'&&typeof event.detail==='string'&&event.detail.trim()){
+      let label=event.label;
+      const detail=typeof event.detail==='string'?event.detail.trim():'';
+      if(label==='已读取'&&detail){
         turn.checked??=new Set();
-        turn.checked.add(event.detail);
-        if(!turn.readout&&!turn.preview){
-          turn.readout=node('div','assistant-progress-note');
-          turn.progress.after(turn.readout);
-        }
-        if(turn.readout){
-          const values=[...turn.checked];
-          turn.readout.textContent=values.length===1?values[0]:'已查阅 '+values.length+' 组资料 · '+values.at(-1);
-        }
+        turn.checked.add(detail);
+        if(turn.checked.size>1)label+=' '+turn.checked.size+' 组资料';
       }
+      turn.stage.textContent='';
+      turn.stage.append(node('span','',label));
+      if(detail)turn.stage.append(node('small','',detail));
+      // Only the latest public steps appear in the compact view. The full
+      // list stays available in the disclosure, including repeated calls.
+      turn.readout?.remove();
+      turn.readout=node('span','assistant-progress-note assistant-sr');
+      turn.readout.setAttribute('aria-hidden','true');
+      const recent=turn.recent??=[];
+      for(const text of recent)turn.readout.append(node('span','',text));
+      turn.summary.append(turn.readout);
+      recent.push(detail?event.label+' · '+detail:event.label);
+      if(recent.length>2)recent.shift();
     } else if (event.type === 'answer') {
       turn.readout?.remove();
       turn.preview?.remove();
@@ -784,14 +827,8 @@
       const reload=node('button','assistant-copy','重新编辑问题');
       reload.type='button';reload.addEventListener('click',()=>draft(turn.question));turn.response.append(reload);
     }
-    if(follow){
-      scroll();
-      // Show the start of a long answer instead of jumping over its conclusion.
-      if(event.type==='answer'){
-        const offset=turn.response.getBoundingClientRect().top-thread.getBoundingClientRect().top;
-        if(offset<0)thread.scrollTop+=offset-12;
-      }
-    }
+    // Land on the first line of a long answer in a single motion.
+    if(follow)scroll(true,event.type==='answer'?turn.response:null);
     if(event.type==='answer'||event.type==='error')requestAnimationFrame(updateJump);
   }
   async function receive(response, handle) {
@@ -866,6 +903,7 @@
     historySelect.value = current || '';
   }
   function clearView() {
+    cancelFollow();
     latest.hidden=true;
     compression?.abort();
     compression=undefined;
@@ -993,9 +1031,12 @@
     const timer = setInterval(() => {
       const seconds=Math.floor((performance.now()-started)/1000);
       if (!dock.hidden) turn.elapsed.textContent = seconds+' 秒';
-      if(seconds>=3&&!turn.steps.children.length)turn.stage.textContent=turn.preview?'等待服务器核对并保存':'等待服务器响应';
+      if(seconds>=3&&!turn.steps.children.length){
+        const stage=turn.preview?'等待服务器核对并保存':'等待服务器响应';
+        if(turn.stage.textContent!==stage)turn.stage.textContent=stage;
+      }
     }, 1000);
-    scroll();
+    scroll(true);
     if(!keepDraft)input.value = '';
     sync();
     try {
@@ -1020,7 +1061,7 @@
         turn.preview.append(node('span','','本页已公布数据 · 正在核对'),
           node('p','',shortcut.answer.replace(/\s*\[1\]$/,'')));
         turn.progress.after(turn.preview);
-        scroll();
+        scroll(true);
       }
       const response = await post('chat', {question,skill,page_context,answer_effort,web_mode,...context},controller.signal);
       if (response.status === 401) throw new Error('登录已过期，请重新登录后继续这段对话。');
@@ -1209,73 +1250,9 @@
   widget.hidden = false;
   if (page === 'metrics') loadCatalog();
 
-  // Each lens uses a smooth, mostly neutral center and strongly bends the rim.
-  function installLens(target, name, radius, rim, strength) {
-    if (!window.ResizeObserver || !window.CSS?.supports('backdrop-filter', 'url(#lens)')) return;
-    const svg = 'http://www.w3.org/2000/svg';
-    const defs = document.createElementNS(svg, 'svg');
-    defs.classList.add('assistant-lens');
-    defs.setAttribute('aria-hidden', 'true');
-    const filter = document.createElementNS(svg, 'filter');
-    filter.id = name;
-    filter.setAttribute('color-interpolation-filters', 'sRGB');
-    const map = document.createElementNS(svg, 'feImage');
-    map.setAttribute('result', 'rim');
-    map.setAttribute('preserveAspectRatio', 'none');
-    const displacement = document.createElementNS(svg, 'feDisplacementMap');
-    for (const [key, value] of Object.entries({in: 'SourceGraphic', in2: 'rim', scale: strength, xChannelSelector: 'R', yChannelSelector: 'G'})) {
-      displacement.setAttribute(key, value);
-    }
-    filter.append(map, displacement);
-    defs.append(filter);
-    widget.append(defs);
-    const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
-    if (!context) return;
-    let lastWidth = 0, lastHeight = 0, lensFrame = 0;
-    // A filter changes layout in some WebKit builds. Draw outside the
-    // observer delivery cycle and use the final size after a navigation.
-    function renderLens() {
-      lensFrame = 0;
-      if (!target.isConnected) return;
-      const width = target.offsetWidth, height = target.offsetHeight;
-      if (width < 16 || height < 16 || (width === lastWidth && height === lastHeight)) return;
-      lastWidth = width;
-      lastHeight = height;
-      canvas.width = width;
-      canvas.height = height;
-      const data = context.createImageData(width, height);
-      const cx = width / 2, cy = height / 2, r = Math.min(radius, cx, cy);
-      // The middle transmits light unchanged. Only calculate displacement along the rim.
-      const neutral = new Uint8ClampedArray([128, 128, 128, 255]);
-      new Uint32Array(data.data.buffer).fill(new Uint32Array(neutral.buffer)[0]);
-      const edge = Math.ceil(Math.max(r, rim));
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          if (x === edge && width > edge * 2 && y > edge && y < height-edge) x = width-edge;
-          const i = (y*width+x)*4;
-          const dx = Math.abs(x - cx) - (cx - r), dy = Math.abs(y - cy) - (cy - r);
-          const vx = Math.max(dx, 0), vy = Math.max(dy, 0), diagonal = Math.hypot(vx, vy);
-          const distance = r - diagonal - Math.min(0, Math.max(dx, dy));
-          const t = 1 - Math.min(1, Math.max(0, distance) / rim);
-          const bend = distance < 0 ? 0 : 116 * Math.sin(t * Math.PI * .72) * t;
-          const nx = diagonal ? vx / diagonal : Number(dx > dy);
-          const ny = diagonal ? vy / diagonal : Number(dy >= dx);
-          data.data[i] = 128 - bend * nx * Math.sign(x - cx);
-          data.data[i + 1] = 128 - bend * ny * Math.sign(y - cy);
-          data.data[i + 2] = 128;
-          data.data[i + 3] = 255;
-        }
-      }
-      context.putImageData(data, 0, 0);
-      map.setAttribute('href', canvas.toDataURL());
-      target.style.setProperty('--assistant-lens', 'url(#' + name + ')');
-    }
-    new ResizeObserver(([entry]) => {
-      if (!lensFrame && entry.contentRect.width && entry.contentRect.height) {
-        lensFrame = requestAnimationFrame(renderLens);
-      }
-    }).observe(target);
+  // Keep optical effects off the critical path and skip unsupported browsers.
+  if(window.ResizeObserver&&window.CSS?.supports('backdrop-filter','url(#lens)')){
+    requestAnimationFrame(()=>import('/assistant-lens.js?v=db419f5732d2ddd4')
+      .then(m=>m.installLens(widget,toggle,'guanlan-lens-toggle',17,15,45)).catch(()=>{}));
   }
-  requestAnimationFrame(() => installLens(toggle, 'guanlan-lens-toggle', 17, 15, 45));
-  // The content panel has a solid reading surface. Refraction stays on the launcher and controls.
 })();

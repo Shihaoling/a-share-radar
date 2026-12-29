@@ -66,3 +66,36 @@
 #research-assistant .ag-footer .ag-open{margin-left:auto;padding:4px 7px;border-radius:8px}
 #research-assistant button.ag-both{justify-self:end;padding:4px 9px;font-size:12px}
 #research-assistant button.ag-both::before{border-radius:2px;background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat}
+
+/* The preview stays on the real control, including in a scrolling dialog. */
+.ag-sliding {scroll-behavior:auto!important;scroll-snap-type:none!important;overflow-anchor:none}
+.ag-preview {
+  outline:2px solid #0bacbb!important;outline-offset:2px;
+  box-shadow:0 0 0 6px #21c3cd32,inset 0 0 0 90px #3bceda23!important;
+}
+#research-assistant button.ag-open.ag-preview {opacity:1}
+/* Keep the focus ring inside clipped metric grids and snapping rails. */
+:is(.nav,.fundamental-strip,.order-table,#index-rail) :is(.ag-preview,.ag-mark) {
+  outline-offset:-2px!important;
+}
+:is(.fundamental-strip,.order-table) .ag-mark {
+  box-shadow:inset 0 0 0 5px #2cbcd01c!important;
+}
+.ag-strip:not(.ag-arrived) .ag-current::before {
+  border-right-color:transparent;background:none;
+}
+:is([data-market-theme=night],[data-market-theme=dusk]) :is(.ag-preview,.ag-mark) {
+  outline-color:#66e9e4!important;
+}
+@media(prefers-reduced-motion:no-preference){
+  .ag-preview {animation:ag-press .22s ease-out}
+  .ag-strip:not(.ag-arrived) .ag-current::before {animation:ag-turn .7s linear infinite}
+  .ag-arrived .ag-current,.ag-reader .ag-anchor {animation:ag-light .3s ease-out}
+  @keyframes ag-press {
+    from {opacity:.78;scale:1}
+    62% {scale:.974}
+    to {opacity:1;scale:1}
+  }
+  @keyframes ag-turn {to{transform:rotate(1turn)}}
+  @keyframes ag-light {from{opacity:.36}}
+}

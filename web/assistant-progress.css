@@ -1,0 +1,69 @@
+/* The compact summary follows the stream. Expanding it shows the full log. */
+#research-assistant .assistant-progress.is-working {
+  padding:11px 13px;
+  border-radius:15px;
+  background:linear-gradient(125deg,color-mix(in srgb,var(--assistant-key) 6%,transparent),transparent 75%),var(--assistant-sheet);
+  box-shadow:inset 0 0 0 1px var(--assistant-edge);
+}
+#research-assistant .assistant-progress.is-working summary {
+  display:grid;
+  grid-template-columns:23px minmax(0,1fr) auto 10px;
+  gap:0 9px;
+  align-items:start;
+  width:100%;
+  font-size:14px;
+  line-height:22px;
+}
+/* A continuous wave echoes the assistant's launcher without implying a
+   completion percentage or assigning a duration to a research step. */
+#research-assistant .assistant-progress.is-working summary::before {
+  width:23px;height:22px;border-radius:0;
+  animation:none;
+  background:linear-gradient(120deg,var(--assistant-key),color-mix(in srgb,var(--assistant-key) 57%,#41cbbd) 55%,var(--assistant-key));
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M-6 6q6-5 12 0t12 0t12 0M-6 11q6-5 12 0t12 0t12 0M-6 16q6-5 12 0t12 0t12 0' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") 0 0/24px 22px repeat-x;
+}
+#research-assistant .assistant-progress.is-working summary::after {
+  content:"";grid-area:1/4;
+  width:6px;height:6px;margin-top:6px;
+  border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg);
+}
+#research-assistant .assistant-progress.is-working[open] summary::after {transform:translateY(3px) rotate(225deg)}
+#research-assistant .assistant-progress.is-working:has(.assistant-steps:empty) summary::after {visibility:hidden}
+#research-assistant .assistant-progress.is-working .assistant-stage {font-weight:620}
+#research-assistant .assistant-progress.is-working .assistant-stage>* {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+#research-assistant .assistant-progress.is-working .assistant-stage small {
+  font-size:12px;font-weight:400;line-height:1.5;color:var(--assistant-soft);margin-top:2px;
+}
+#research-assistant .assistant-progress.is-working .assistant-elapsed {font-weight:400}
+#research-assistant .assistant-progress.is-working:not([open]) .assistant-progress-note:not(:empty) {
+  position:static;clip-path:none;width:auto;height:auto;
+  grid-column:1/-1;display:grid;gap:4px;margin-top:8px;
+  font-weight:400;line-height:1.6;
+}
+#research-assistant .assistant-progress-note>span {
+  position:relative;overflow:hidden;text-overflow:ellipsis;padding-left:32px;
+}
+#research-assistant .assistant-progress-note>span::before {
+  content:"";position:absolute;top:4px;left:9px;
+  width:5px;height:9px;border:solid var(--assistant-key);border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg);
+}
+#research-assistant .assistant-steps {overflow-wrap:anywhere}
+#research-assistant .assistant-progress.is-working .assistant-steps {margin-left:4px}
+#research-assistant .assistant-progress.is-working .assistant-steps li.working::before {background:var(--assistant-key)}
+@media(prefers-reduced-motion:no-preference) {
+  #research-assistant .assistant-progress.is-working {animation:assistant-step-in .2s .08s both}
+  #research-assistant .assistant-progress.is-working summary::before {animation:assistant-wave 1.65s linear infinite}
+  #research-assistant .assistant-progress.is-working summary::after {transition:transform .2s}
+  #research-assistant .assistant-stage>span {animation:assistant-stage-in .18s ease-out}
+  #research-assistant .assistant-progress-note>span:last-child,#research-assistant .assistant-stage small,
+  #research-assistant .assistant-progress.is-working .assistant-steps li.working,#research-assistant .assistant-local-preview {
+    animation:assistant-step-in .2s ease-out;
+  }
+  @keyframes assistant-wave {to {mask-position:24px 0}}
+  @keyframes assistant-stage-in {from {opacity:.6;transform:translateY(2px)}}
+  @keyframes assistant-step-in {from {opacity:0;transform:translateY(4px)}}
+}

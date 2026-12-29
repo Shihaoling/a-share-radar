@@ -30,23 +30,26 @@ def check(browser,url,width,shots=None):
     page.wait_for_timeout(420)
     y0=page.evaluate("scrollY")
     start=toggle.bounding_box()
+    # The narrow workbench now reserves a place in its top navigation.
+    # Drag away from the nearest screen edge, then check the exact displacement.
+    direction=1 if start["y"]>450 else -1
     x,y=start["x"]+18,start["y"]+17
     if mobile:
         session=page.context.new_cdp_session(page)
         for offset in [0,12,40,89,148,199,257]:
             session.send("Input.dispatchTouchEvent",{"type":"touchMove" if offset else "touchStart",
-                "touchPoints":[{"x":x,"y":y-offset,"radiusX":2,"radiusY":2}]})
+                "touchPoints":[{"x":x,"y":y-direction*offset,"radiusX":2,"radiusY":2}]})
         session.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
         session.detach()
     else:
         page.mouse.move(x,y)
         page.mouse.down()
-        page.mouse.move(x-15,y-257,steps=10)
+        page.mouse.move(x-15,y-direction*257,steps=10)
         page.mouse.up()
     page.wait_for_timeout(250)
     assert toggle.is_visible() and dock.is_hidden()
     now=toggle.bounding_box()
-    assert abs(start["y"]-now["y"]-257)<2 and abs(start["x"]-now["x"])<1,(start,now)
+    assert abs(start["y"]-now["y"]-direction*257)<2 and abs(start["x"]-now["x"])<1,(start,now)
     assert abs(page.evaluate("scrollY")-y0)<1
     if shots:
         shots.mkdir(parents=True,exist_ok=True)
@@ -68,7 +71,11 @@ def check(browser,url,width,shots=None):
     page.set_viewport_size({"width":max(480,width),"height":325})
     page.wait_for_timeout(200)
     compact=toggle.bounding_box()
-    assert compact["y"]>=100 and compact["y"]+compact["height"]<325
+    if mobile and page.locator("#app .sidebar").count():
+        assert 0<=compact["y"]<=20
+    else:
+        assert compact["y"]>=100
+    assert compact["y"]+compact["height"]<325
     toggle.press("End")
     assert toggle.bounding_box()["y"]>compact["y"]
     toggle.press("Enter")

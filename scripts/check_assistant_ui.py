@@ -396,6 +396,175 @@ async def guided_reads(browser,url,width,at=None):
         await page.close()
 
 
+async def streamed_progress(browser,url,width,at=None):
+    """Deliver one NDJSON event at a time so the intermediate UI is observable."""
+    page=await browser.new_page(viewport={"width":width,"height":800},locale="zh-CN",
+                                timezone_id="Asia/Shanghai",reduced_motion="no-preference",service_workers="block")
+    if at:
+        await page.clock.install(time=at)
+    page.set_default_timeout(9000)
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    async def send():
+        await page.fill("#assistant-input","核对测试序列的日期与口径")
+        await page.locator("#assistant-send").click()
+        await page.locator(".assistant-progress.is-working").wait_for()
+        await page.wait_for_function("() => !!window.pushStep")
+    async def emit(**event):
+        await page.evaluate("event=>window.pushStep(event)",event)
+    try:
+        await page.route("**/api/research-assistant/**",lambda route:route.fulfill(json={"mode":"guest","items":[]}))
+        await page.goto(url,wait_until="domcontentloaded",timeout=47000)
+        await page.evaluate("""() => {
+          const original=window.fetch;
+          window.fetch=(url,init)=>{
+            if(url!=='/api/research-assistant/chat')return original(url,init);
+            return Promise.resolve(new Response(new ReadableStream({start(controller){
+              window.pushStep=event=>{
+                controller.enqueue(new TextEncoder().encode(JSON.stringify(event)+'\\n'));
+                if(event.type==='answer'){controller.close();window.pushStep=null;}
+              };
+              init.signal.addEventListener('abort',()=>controller.error(init.signal.reason),{once:true});
+            }}),{headers:{'Content-Type':'application/x-ndjson'}}));
+          };
+        }""")
+        await page.locator("#assistant-toggle").click()
+        await send()
+        wave="() => getComputedStyle(document.querySelector('.assistant-progress.is-working summary'),'::before').animationName"
+        await page.wait_for_function(f"() => ({wave})()==='assistant-wave'")
+        await emit(type="step",label="选择研究工具")
+        await page.locator(".assistant-stage").filter(has_text="选择研究工具").wait_for()
+        for name in ("半导体设备","CPO"):
+            await emit(type="step",label="已读取",detail=name)
+        await emit(type="step",label="核对日期",detail="核对公开资料的日期和口径"*8)
+        await page.locator(".assistant-stage small").filter(has_text="公开资料").wait_for()
+        assert await page.locator(".assistant-progress-note>span").all_text_contents()==["已读取 · 半导体设备","已读取 · CPO"]
+        assert await page.locator("#assistant-thread").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
+        await page.locator(".assistant-progress summary").click()
+        assert await page.locator(".assistant-steps li:visible").count()==4
+        await emit(type="answer",answer="核对完成。",sources=[],progress={"elapsed_ms":500})
+        await page.locator(".assistant-answer").wait_for()
+        pending=".assistant-progress:is(.is-working,[open]),.assistant-stage,.assistant-progress-note,.assistant-steps .working"
+        assert not await page.locator(pending).count()
+        assert "分析过程 4 步" in await page.locator(".assistant-progress summary").inner_text()
+        await page.emulate_media(reduced_motion="reduce")
+        await send()
+        await emit(type="step",label="整理回答")
+        await page.locator(".assistant-stage").filter(has_text="整理回答").wait_for()
+        assert await page.evaluate(wave)=="none"
+        await page.locator("#assistant-stop").click()
+        await page.locator(".assistant-error").filter(has_text="已停止等待").wait_for()
+        assert not await page.locator(pending).count() and not errors,errors
+        print(f"{width}px · passed · streamed steps, disclosure, answer, reduced motion and cancellation")
+    finally:
+        await page.close()
+
+
+async def guided_motion(browser,url,width,at=None):
+    """Exercise the published market card. Only the assistant's reply is synthetic."""
+    page=await browser.new_page(viewport={"width":width,"height":850},locale="zh-CN",
+                                timezone_id="Asia/Shanghai",reduced_motion="no-preference",service_workers="block")
+    await page.clock.install(time=at)
+    page.set_default_timeout(15000)
+    errors,asks=[],[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    target=dict(href="/#overview",label="全市场市净率",spot="pb")
+    question="请帮我定位全市场市净率"
+
+    async def reply(route):
+        if not urlsplit(route.request.url).path.endswith("/chat"):
+            return await route.fulfill(json={"mode":"guest","items":[]})
+        asks.append(route.request.post_data_json["question"])
+        event=dict(type="answer",answer="已找到全市场市净率。",items=[],sources=[],
+                   progress=dict(guide=dict(auto=True,targets=[target]),steps=[],elapsed_ms=20))
+        await route.fulfill(content_type="application/x-ndjson",body=json.dumps(event)+"\n")
+
+    async def start(interrupt=False):
+        # Reset the initial category even if the previous run left PB selected.
+        await page.locator("#fundamental-group-0").click()
+        if not interrupt:
+            await page.locator("#fundamental-scope-index").click()
+            await page.locator('#fundamental-scope-market[aria-pressed=false]').wait_for()
+        await page.evaluate("scrollTo({top:0,behavior:'instant'})")
+        await page.locator("#assistant-toggle").click()
+        await page.fill("#assistant-input",question)
+        await page.evaluate("interrupt=>window.guideProbe={interrupt,events:[],positions:[]}",interrupt)
+        await page.locator("#assistant-send").click()
+
+    async def finish():
+        mark=page.locator('#fundamental-pb.ag-mark[aria-pressed=true]')
+        await mark.wait_for()
+        await page.wait_for_function("""() => {
+          const r=document.querySelector('#fundamental-pb.ag-mark')?.getBoundingClientRect();
+          return r && r.top>=0 && r.bottom<=innerHeight && !document.querySelector('.ag-preview');
+        }""")
+        result=await page.evaluate("() => {const trace=window.guideProbe; window.guideProbe=null; return trace;}")
+        await page.locator(".ag-return").click()
+        await page.wait_for_function("""() => scrollY<3 && !document.querySelector('.ag-strip,.ag-mark')
+          && document.querySelector('#assistant-toggle').getAttribute('aria-expanded')==='true'""")
+        return result
+
+    try:
+        await page.route("**/api/research-assistant/**",reply)
+        await page.goto(urlsplit(url)._replace(query="",fragment="overview").geturl(),
+                        wait_until="domcontentloaded",timeout=47000)
+        await page.locator("#fundamental-scope-market").click()
+        # Sample rendered frames, not just class mutations. Use delegation because a
+        # scope change or a quote refresh can replace the button before its click.
+        await page.evaluate("""() => {
+          document.addEventListener('click',e=>{
+            const b=e.target.closest('#market-fundamentals button');
+            if(b)window.guideProbe?.events.push('click '+b.id+' '+b.getAttribute('aria-pressed'));
+          },true);
+          function frame(){
+            requestAnimationFrame(frame);
+            const run=window.guideProbe;
+            if(!run)return;
+            // Count only the initial trip. Later one-off layout corrections
+            // between scope, category and metric must not pass as a glide.
+            if(run.events.length<2 && run.positions.at(-1)!==scrollY)run.positions.push(scrollY);
+            const b=document.querySelector('.ag-open.ag-preview,#market-fundamentals button.ag-preview');
+            if(!b)return;
+            const r=b.getBoundingClientRect();
+            if(!r.height||r.top<0||r.bottom>innerHeight||r.left<0||r.right>innerWidth)return;
+            const name='preview '+(b.id||'open');
+            if(!run.events.includes(name))run.events.push(name);
+            if(run.interrupt && b.id==='fundamental-group-2' && document.querySelector('.ag-strip')){
+              run.interrupted=true;
+              b.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:60}));
+            }
+          }
+          requestAnimationFrame(frame);
+        }""")
+        controls=["fundamental-scope-market","fundamental-group-2","fundamental-pb"]
+        clicks=["click "+key+" false" for key in controls]
+        await start()
+        trace=await finish()
+        assert trace["events"]==["preview open"]+[event for key,click in zip(controls,clicks)
+                                                   for event in ("preview "+key,click)],trace
+        positions=trace["positions"]
+        assert len({y for y in positions if 0<y<positions[-1]})>=3,trace
+
+        await page.locator("#assistant-close").click()
+        await start(interrupt=True)
+        await page.wait_for_function("() => window.guideProbe.interrupted")
+        await page.locator(".ag-strip").wait_for(state="detached")
+        # Advance past the pending highlight so a stale delayed click cannot go unnoticed.
+        await page.clock.fast_forward(1500)
+        assert await page.evaluate("window.guideProbe.events")==["preview open","preview fundamental-group-2"]
+        assert not await page.locator(".ag-mark,.ag-preview,.ag-strip").count()
+        assert await page.locator("#fundamental-group-2").get_attribute("aria-pressed")=="false"
+
+        await page.emulate_media(reduced_motion="reduce")
+        await start()
+        quiet=await finish()
+        assert quiet["events"]==clicks,quiet
+        assert asks==[question]*3 and not errors,(asks,errors)
+        print(f"{width}px · passed · assistant preview, scroll frames, selection, return, interruption and reduced motion")
+    finally:
+        await page.close()
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", help="Overview URL of a workbench with published data")
@@ -412,6 +581,8 @@ async def main():
                 await check(browser,args.url,width,args.screens,args.at)
                 await report_lookup(browser,args.url,width,args.screens,args.at)
                 await guided_reads(browser,args.url,width,args.at)
+                await streamed_progress(browser,args.url,width,args.at)
+                await guided_motion(browser,args.url,width,args.at)
             for signed_in in (False, True):
                 await quick_reads(browser,args.url,signed_in,args.at)
             await identity_recovery(browser,args.url,args.at)
