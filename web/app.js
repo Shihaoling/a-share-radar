@@ -1218,7 +1218,7 @@ function ensureSectionViews(warm=false){
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=a5e89eeb220d2cfd',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=dff170e40c5a938a',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;
@@ -1911,7 +1911,7 @@ function loadPanels(){
  if(panelLoading||window.GuanlanPanels||!window.navigator)return;
  panelLoading=true;panelFailed=false;
  fundAsset('/industry.css?v=6f2090c18ae4384f',true).catch(()=>{});
- fundAsset('/overview-panels.js?v=62a1a7ed15685154').catch(()=>{panelFailed=true;}).finally(()=>{
+ fundAsset('/overview-panels.js?v=e9dfd1df7c4ebfd4').catch(()=>{panelFailed=true;}).finally(()=>{
   panelLoading=false;
   if(state.page==='overview')renderPublicationChange('panels');
  });
@@ -3453,7 +3453,11 @@ async function updatePublication(spec,read){
   task.failures=0;task.retryAt=0;
   if(spec===dashboardFeed||spec===overviewDashboardFeed)state.loading=false;
   const minutes=spec.key==='cloudDaily'&&value&&value.bars===previous?.bars;
-  if(!state.demo&&visiblePublication(spec)&&(value||failures))renderPublicationChange(minutes?'indexDaily':spec.key);
+  if(!state.demo&&visiblePublication(spec)&&(value||failures)){
+   const key=minutes&&!failures&&state.page==='overview'
+    ?window.GuanlanPanels?.minutePaint?.(value,previous)??'indexDaily':spec.key;
+   if(key)renderPublicationChange(key);
+  }
   if(value&&!minutes&&state[spec.key]===value)saveOverviewSnapshot(spec,value,task.lastStartedAt);
   if(value&&spec.key==='companyAnnouncements'&&visiblePublication(announcementWeekFeed)&&
      state.announcementWeek?.week_start!==value.week_start)refreshFeed(announcementWeekFeed);

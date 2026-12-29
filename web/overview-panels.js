@@ -240,6 +240,7 @@ const affected={
  liveQuotes:['rail','chart','clock','sources','study','fundamentals','sectors','volume','glance'],
  cloudDaily:['rail','chart','clock','study','fundamentals','sectors'],
  indexDaily:['rail','global','clock'],
+ minuteUpdate:['rail','global','clock'],
  overviewIndexIntraday:['rail','domestic'],
  minuteRecovery:['rail','domestic','sectors'],relayIntraday:['rail','domestic','sectors'],
 };
@@ -251,16 +252,30 @@ function setClock(d){
  if(clock.textContent!==time)clock.textContent=time;
  if(session.textContent!==text)session.replaceChildren(h('i',{class:'status-dot '+(/交易中|竞价/.test(text)?'live':'')}),text);
 }
-function updateRail(node,items,selected){
- const cards=items.map(item=>statCard(item,item===selected));
- if(!cards.length)return false;
+function updateRail(node,items,selected,minutes){
+ if(!items.length)return false;
  // Keep the scroll container even when the second exchange has just arrived.
- for(const [i,card] of cards.entries()){
-  const existing=node.children[i];
-  if(!existing)node.append(card);
-  else if(!existing.isEqualNode(card))existing.replaceWith(card);
+ for(const [i,item] of items.entries()){
+  const current=node.children[i],active=item===selected;
+  const same=current?.id==='market-select-'+item.id&&current.getAttribute('aria-pressed')===String(active);
+  if(minutes&&same&&!isGlobalIndex(item))continue;
+  const card=statCard(item,active);
+  if(!current)node.append(card);
+  else if(!current.isEqualNode(card)){
+   if(!minutes||!same||card.children.length!==current.children.length)current.replaceWith(card);
+   else{
+    // Retain keyboard focus, scroll position and the selected glass surface.
+    // The handler for this button only needs the stable item ID and selection.
+    if(current.className!==card.className)current.className=card.className;
+    if(current.title!==card.title)current.title=card.title;
+    const parts=Array.from(card.children);
+    for(const [n,part] of parts.entries()){
+     if(!current.children[n].isEqualNode(part))current.children[n].replaceWith(part);
+    }
+   }
+  }
  }
- while(node.children.length>cards.length)node.lastElementChild.remove();
+ while(node.children.length>items.length)node.lastElementChild.remove();
  syncIndexRail(node);
  return true;
 }
@@ -321,6 +336,7 @@ function partial(changes){
  const d=data(),view=overview(d,true);
  if(Boolean(document.querySelector('#main>.banner.conflict'))!==(d.data_checks||[]).some(row=>row.status==='conflict'))return false;
  if(view.comparison?.active||!view.selected||view.selected.id!==selected)return false;
+ const minutes=changes.size===1&&changes.has('minuteUpdate');
  const global=isGlobalIndex(view.selected);
  if(global&&dirty.has('global')){
   dirty.add('chart');dirty.add('study');dirty.add('fundamentals');
@@ -335,11 +351,20 @@ function partial(changes){
   if(!original||!view.volumeButton)return false;
   if(!original.isEqualNode(view.volumeButton))original.replaceWith(view.volumeButton);
  }
- if(dirty.has('rail')&&!updateRail(rail,view.items,view.selected))return false;
+ if(dirty.has('rail')&&!updateRail(rail,view.items,view.selected,minutes))return false;
  if(dirty.has('chart')){
   const fresh=view.drawTrend();
-  const resume=resumeChart(chart,fresh);
-  chart.replaceWith(fresh);resume();
+  const body=minutes&&chart.querySelector('.chart-body');
+  const next=body&&fresh.querySelector('.chart-body');
+  const header=next&&chart.querySelector('.panel-head');
+  const same=header&&header.isEqualNode(fresh.querySelector('.panel-head'));
+  const resume=resumeChart(chart,same?chart:fresh);
+  if(same){
+   // Replace the plot and its event handlers together, keeping the selected
+   // interval and the research button in place for the same index and day.
+   body.replaceWith(next);
+  }else chart.replaceWith(fresh);
+  resume();
  }
  if(dirty.has('glance')){
   const existing=root.querySelector('#market-glance');
@@ -364,6 +389,19 @@ function refresh(changes){
   // validated versions if a nested field cannot be displayed.
   return false;
  }
+}
+// Only a minute-only packet with verified archive identity can skip a paint.
+// Compare the whole series, including corrections with the same last stamp.
+function minutePaint(next,previous){
+ const market=indexView.region==='foreign'?'US':'HK';
+ if(!next.global_intraday||!previous?.global_intraday)return 'indexDaily';
+ for(const id of globalIndexOrder){
+  const region=next.global_indices?.[id]?.market;
+  if(region&&region!==market)continue;
+  const a=next.global_intraday[id],b=previous.global_intraday[id];
+  if(a!==b&&JSON.stringify(a)!==JSON.stringify(b))return 'minuteUpdate';
+ }
+ return '';
 }
 // During a live overseas session the full archive is usually unchanged.
 // A revision spans all domestic history, stock values and foreign closes.
@@ -406,5 +444,5 @@ async function marketMinutes(spec,task,get,measure){
   if(task.controller?.signal.aborted)task.controller=new AbortController();
  }
 }
-window.GuanlanPanels={industries:overviewIndustryBoard,renderIndustries:renderOverviewIndustries,refresh,marketMinutes};
+window.GuanlanPanels={industries:overviewIndustryBoard,renderIndustries:renderOverviewIndustries,refresh,marketMinutes,minutePaint};
 })();

@@ -139,7 +139,7 @@
   :root[data-market-theme] #app label.search input[type=search] {background:transparent;box-shadow:none}
   :root #app .search:focus-within {outline:2px solid var(--market-price);outline-offset:2px}
   :root[data-market-theme] :is(#app,body) :is(.vd-root,.fund-controls,.month-nav,.trend-filter,
-    .val-chart-inputs,.report-windows,.quick-news-toolbar,.holdings-heading,.ow-head,
+    .val-chart-inputs,.library-filters,.quick-news-toolbar,.holdings-heading,.ow-head,
     .economic-month,.bond-year-select,.cy-dates,.cy-pane,[for=flow-date]) select:not([multiple]):not([size]),
   :root[data-market-theme] #app #flow-date {
     box-sizing:border-box;min-height:33px;max-width:100%;padding-inline:9px 24px;appearance:none;

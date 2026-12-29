@@ -226,10 +226,11 @@
           h('div',{class:'library-heading'},h('h3',{id:'report-results-label'},filtered()?'筛选结果':'全部研报'),
             h('small',{'aria-live':'polite'},count!=null?count+' 份 · 最新在前':'')),
           h('label',{class:'library-search'},icon('search',16),input)),
-        h('div',{class:'report-windows',role:'group','aria-label':'研报时间范围'},[0,7,14,30].map(n=>
-          h('button',{type:'button','data-overview-focus':true,id:'report-days-'+n,'aria-pressed':String(!state.date&&state.span===n),
-            title:n&&index?.latest?'截至 '+index.latest+' 的 '+n+' 个自然日':'全部日期',
-            onClick:()=>criteria({span:n,date:''})},n?'近 '+n+' 天':'全部日期')),
+        h('div',{class:'library-filters'},
+          h('div',{class:'report-windows',role:'group','aria-label':'研报时间范围'},[0,7,14,30].map(n=>
+            h('button',{type:'button','data-overview-focus':true,id:'report-days-'+n,'aria-pressed':String(!state.date&&state.span===n),
+              title:n&&index?.latest?'截至 '+index.latest+' 的 '+n+' 个自然日':'全部日期',
+              onClick:()=>criteria({span:n,date:''})},n?'近 '+n+' 天':'全部日期'))),
           h('small',{},state.span&&index?.latest?'截至 '+index.latest:''),
           (index?.brokers?.length||Array.isArray(state.search)||state.broker)?h('select',{'aria-label':'按机构筛选',id:'report-broker',onChange:e=>criteria({broker:e.target.value})},
             h('option',{value:'',selected:!state.broker},'全部机构'),

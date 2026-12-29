@@ -47,6 +47,25 @@ async def exercise(browser, url, width, directory):
         await page.wait_for_timeout(120)
         assert await page.locator("[data-main-page][aria-current=page]").get_attribute("data-main-page")==name
         assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth"), (name,width,"horizontal overflow")
+        if name == "trend":
+            # The toolbar can fit the viewport by squeezing search down to an icon.
+            search = page.locator("#trend-search")
+            await search.wait_for()
+            field, size = await search.evaluate(
+                "el=>[el.getBoundingClientRect().width,parseFloat(getComputedStyle(el).fontSize)]")
+            assert field >= 130 and size >= (16 if width <= 760 else 12), (width, field, size)
+        if name == "reports":
+            assert await page.locator(".report-windows > button").count() == 4
+            assert not await page.locator(".report-windows select").count()
+            assert await page.locator(".report-day .pair-pick").evaluate_all("""buttons=>buttons.every(button=>{
+                const rect=button.getBoundingClientRect(),row=button.closest("li");
+                const bounds=row.getBoundingClientRect();
+                return rect.top>=bounds.top && rect.bottom<=bounds.bottom &&
+                    Array.from(row.querySelectorAll("strong,.report-kicker,.report-tags")).every(node=>{
+                        const text=node.getBoundingClientRect();
+                        return !text.width||text.right<=rect.left||text.top>=rect.bottom||text.bottom<=rect.top;
+                    });
+            })"""), (width, "compare button overlaps a report")
         if width<=760:
             assert await page.locator(".nav button.active").evaluate("""button => {
                 const rect=button.getBoundingClientRect(), nav=button.parentElement.getBoundingClientRect();

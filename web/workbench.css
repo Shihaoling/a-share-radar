@@ -970,7 +970,16 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
 }
 #app :is(.fund-controls .field input,.search input)::placeholder {color:var(--market-muted);opacity:1}
 #app :is(.fund-controls .field input,.fund-controls .field select,.search input,.filter,.fund-reset,.quick-news-toolbar select) {border-radius:9px}
-#app :is(.fund-controls .field input,.search input) {background-color:var(--market-surface)}
+#app .fund-controls .field input {background-color:var(--market-surface)}
+#app label.search {background-color:var(--market-raised);color:var(--market-muted);border-color:var(--workspace-edge)}
+#app label.search input {background:transparent;color:var(--market-ink)}
+#app label.search input:focus-visible {outline:none}
+#app label.search:focus-within {outline:2px solid var(--workspace-accent);outline-offset:2px}
+#app :is(.fund-controls input,.fund-controls select,#fundamental-asset-search):focus-visible {outline:2px solid var(--workspace-accent);outline-offset:2px}
+@media(max-width:820px){
+ #app :is(#fundamental-asset-search,#policy-search) {font-size:16px}
+ #app :is(#fundamental-asset-search,#policy-search)::placeholder {font-size:13px}
+}
 #app .sector-layout th,#app .fund-table th {color:var(--muted);font-size:12px;letter-spacing:0;background-color:var(--market-raised)}
 @media(min-width:1120px){
   #app :is(.sector-layout,.fund-pane) tbody td {font-size:13px}

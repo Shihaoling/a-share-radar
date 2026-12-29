@@ -1471,6 +1471,16 @@ async function runRefreshChecks(source) {
       global_intraday:{SPX:{date:today,provider:'sina',windows:[[stamp(-1800000),stamp(10800000)]],points:[[stamp(-67000),5000]]}}};
     const compact={...snapshot,bars:{},stocks:{},global_intraday:{SPX:{...snapshot.global_intraday.SPX,points:[[stamp(-5000),5100]]}}};
     const current={Date:stamp(0),'Last-Modified':stamp(-7000),ETag:'patch-1'};
+    const revised={...compact,global_indices:{SPX:{market:'US'}}};
+    const paint=viewport.GuanlanPanels.minutePaint;
+    assert.equal(paint(revised,snapshot),'','a US-only update should not rebuild mainland and HK cards');
+    api.indexView.region='foreign';
+    assert.equal(paint(revised,snapshot),'minuteUpdate');
+    assert.equal(paint(revised,JSON.parse(JSON.stringify(revised))),'');
+    const corrected=JSON.parse(JSON.stringify(revised));
+    corrected.global_intraday.SPX.points[0][1]=5050;
+    assert.equal(paint(corrected,revised),'minuteUpdate','same-stamp source corrections must repaint');
+    api.indexView.region='china';
     const task=api.publications.get('cloudDaily');
     Object.assign(task,{retryAt:0,failures:0,archiveAt:at});
     api.state.cloudDaily=snapshot;
