@@ -607,8 +607,6 @@ def start(args):
                             batch_archive.record(fetched, shanghai_now())
                         except (OSError, ValueError) as error:
                             print(json.dumps({"event": "stock_batch_archive_delayed", "error": type(error).__name__}), flush=True)
-                        market_batches.finish(market_plan, observed_ids, universe[batch], now.timestamp(),
-                                              listed=market_universe.listed, watched=requested_stocks)
                         if market_plan is None:
                             board_watch.finish(now.timestamp(), board_plan, universe[batch], observed_ids)
                         if (market_plan is None and not board_plan.extra and requested_stocks and extras_allowed
@@ -635,6 +633,9 @@ def start(args):
                     expected_count = len(universe[batch])
                     if batch == "rt_k":
                         fresh_ids.intersection_update(universe[batch])
+                        market_batches.finish(market_plan, observed_ids, universe[batch], now.timestamp(),
+                                              listed=market_universe.listed, watched=requested_stocks,
+                                              fresh_core=len(fresh_ids))
                     status[batch] = "stale" if not fresh_ids else "ok" if len(fresh_ids) == expected_count else "partial"
                     receipt.update(observed=observed_count, core_fresh=len(fresh_ids), core_count=expected_count,
                                    status=status[batch], collected_at=finished_at.isoformat(timespec="milliseconds"))

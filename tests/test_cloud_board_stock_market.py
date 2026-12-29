@@ -51,6 +51,57 @@ class MarketTests(unittest.TestCase):
                 worker.unavailable(full, error, 700)
                 self.assertIsNone(worker.choose(pool, core, set(), 790))
 
+    def test_isolated_transport_failure_after_fresh_wildcard_preserves_market_turn(self):
+        pool = stocks(600)
+        core = dict(list(pool.items())[:359])
+        for consecutive in (False, True):
+            engine = StockMarketBatches()
+            first = engine.choose(pool, core, set(), 100)
+            engine.finish(first, set(pool), core, 100, listed=pool, fresh_core=246)
+            failed = engine.choose(pool, core, set(), 130)
+            engine.unavailable(failed, "transport_error", 130)
+            # Choosing a plan does not send or consume a permit. The gate may
+            # defer this slot, so asking again must return the same decision.
+            self.assertEqual(engine.choose(pool, core, set(), 159), first)
+            recovered = engine.choose(pool, core, set(), 160)
+            self.assertEqual(recovered, first)
+            if consecutive:
+                engine.unavailable(recovered, "transport_error", 160)
+                self.assertIsNone(engine.choose(pool, core, set(), 190))
+                engine.finish(None, set(core), core, 190)
+                self.assertEqual(engine.choose(pool, core, set(), 220).kind, "group")
+                self.assertEqual(engine.split_until, 160+engine.fallback_seconds)
+            else:
+                engine.finish(recovered, set(pool), core, 160, listed=pool, fresh_core=300)
+                self.assertEqual(engine.market_response_failures, 0)
+                self.assertEqual(engine.choose(pool, core, set(), 190), first)
+
+    def test_market_retry_does_not_take_priority_from_new_demand_or_unverified_receipts(self):
+        pool = stocks(600)
+        core = dict(list(pool.items())[:350])
+        for case in ("stale","old","partial","omitted","demand","watch","budget","settling","reopen","rollback"):
+            with self.subTest(case=case):
+                engine = StockMarketBatches()
+                broad = engine.choose(pool, core, set(), 100)
+                seen = set(pool)
+                if case == "partial":
+                    seen.difference_update(list(pool)[-40:])
+                if case == "omitted":
+                    seen.remove("000001.SZ")
+                if case == "watch":
+                    seen.remove("000599.SZ")
+                engine.finish(broad, seen, core, 100, fresh_core=150 if case=="stale" else 320)
+                engine.unavailable(broad, "budget_exhausted" if case=="budget" else "transport_error", 130)
+                requested = {**core,"000001.BJ":"000001.BJ"} if case=="demand" else core
+                watched = {"000599.SZ"} if case=="watch" else set()
+                now = 176 if case=="old" else 99 if case=="rollback" else 160
+                if case=="reopen":
+                    engine.reopen(now)
+                    self.assertIsNone(engine.recent_market)
+                    self.assertEqual(engine.choose(pool,requested,watched,now),broad)
+                else:
+                    self.assertIsNone(engine.choose(pool,requested,watched,now,settling=case=="settling"))
+
     def test_supplements_follow_verified_listings_and_keep_explicit_detail_requests(self):
         worker,pool=StockMarketBatches(),stocks(600)
         base=dict(list(pool.items())[:340])

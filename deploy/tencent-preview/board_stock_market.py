@@ -101,6 +101,7 @@ class StockMarketBatches:
         self.pages = {}
         self.page_limits = {}
         self.market_response_failures = 0
+        self.recent_market = None
         self.missing = set()
         # A page only has room for 480 minus the priority set. Keep the
         # retry clock per code so residuals larger than a page can also back off.
@@ -112,6 +113,7 @@ class StockMarketBatches:
         # The last trade before lunch or overnight does not establish a
         # gap for the new session. Keep retry clocks until a real quote.
         self.missing.clear()
+        self.recent_market = None
         if stamp >= self.split_until:
             self.priority_next = False
             self.market_response_failures = 0
@@ -121,8 +123,20 @@ class StockMarketBatches:
         return code[0] + '*' + code[-3:]
 
     def choose(self, universe, base, watched, stamp, *, settling=False, listed=None):
-        if self.priority_next or not (universe.keys() - base.keys() - watched):
+        if not (universe.keys() - base.keys() - watched):
             return None
+        if self.priority_next:
+            # A single transport failure after a healthy whole-market response
+            # need not give up the next broad slot. Keep exact priority service
+            # for new demand, a stale receipt, settlement or a second failure.
+            if (not self.recent_market or self.market_response_failures != 1
+                    or settling or stamp < self.split_until):
+                return None
+            checked, covered = self.recent_market
+            if (not 0 <= stamp-checked <= 75 or not base.keys() <= covered
+                    or not (universe.keys() & watched) <= covered):
+                return None
+            return StockPlan('whole', {**base, **universe}, self.full_selector)
         pool = {**base, **universe}
         if stamp >= self.split_until:
             if not settling and stamp >= self.supplement_floor and len(base) <= 480:
@@ -158,7 +172,8 @@ class StockMarketBatches:
             return StockPlan('page', {c: c for c in chosen}, group=group)
         return StockPlan('group', {c: c for c in symbols}, group, group)
 
-    def finish(self, plan, observed, core, stamp, *, listed=(), watched=()):
+    def finish(self, plan, observed, core, stamp, *, listed=(), watched=(), fresh_core=0):
+        self.recent_market = None
         if plan is None:
             self.priority_next = False
             return
@@ -182,6 +197,12 @@ class StockMarketBatches:
             self.next_supplement = max(self.supplement_floor, first)
             return
         if plan.kind == 'whole':
+            self.priority_next = False
+            # Require coverage of the whole priority set and timely trades
+            # from a majority. Only a normal scheduled reply can qualify.
+            if (plan.selector == self.full_selector and count >= .95 * len(plan.symbols)
+                    and core and fresh_core >= .6 * len(core) and core.keys() <= observed):
+                self.recent_market = (stamp, frozenset(observed))
             missing = plan.symbols.keys() - observed
             # Sector rosters retain historical and renamed codes. Do not
             # spend full-market turns probing all of them. Keep accepting
@@ -211,6 +232,9 @@ class StockMarketBatches:
     def unavailable(self, plan, error, stamp):
         # A failed exact supplement says nothing about the wildcard. Resume
         # it after the service cooldown, without a second exact-only turn.
+        if not (plan and plan.kind == 'whole' and plan.selector == self.full_selector
+                and error == 'transport_error' and not self.market_response_failures):
+            self.recent_market = None
         if plan is not None and error in ('transport_error', 'budget_exhausted'):
             self.priority_next = plan.kind != 'supplement'
             if plan.kind == 'supplement':
