@@ -238,7 +238,7 @@ def build(out, web=WEB, check_js=True):
             group = "style"
         elif file.name == "early-market.js":
             group = "early"
-        elif file.name in {"section-pages.js","report-library.js","holdings.js"}:
+        elif file.name in {"section-pages.js","report-library.js"}:
             group = "sections"
         elif file.name in {"market-compass.js","benchmark-comparison.js"}:
             group = "insights"

@@ -12,7 +12,7 @@
   const integer = new Intl.NumberFormat('zh-CN');
   const percent = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 4});
   const filters = {group:'all', period:'', query:'', page:1, metric:'value', direction:'netUp', sector:'', evidencePage:1};
-  let mounted, snapshot, request, checked = 0;
+  let mounted, snapshot, request, validator, checked = 0;
   function node(tag, text, cls) {
     const el = document.createElement(tag);
     if (text !== undefined) el.textContent = text;
@@ -330,39 +330,43 @@
     industryView(charts, packet);
     table(host, packet, output);
   }
-  async function load(host) {
-    if (snapshot) render(host);
-    else host.replaceChildren(node('p', '正在读取股东披露…'));
+  async function load(host, background=false) {
+    if (!background) {
+      if (snapshot) render(host);
+      else host.replaceChildren(node('p', '正在读取股东披露…'));
+    }
+    const previous = snapshot;
     if (snapshot && Date.now() - checked < 15 * 60000) return;
     try {
       if (!request) {
         request = fetch('/data/institutional-holdings.json', {cache:'no-cache'})
           .then(response => {
             if (!response.ok) throw new Error('holdings unavailable');
-            return response.json();
-          }).then(data => {
+            const tag = response.headers?.get?.('ETag');
+            if (tag && validator === tag && snapshot) {
+              checked = Date.now();
+              response.body?.cancel?.().catch(()=>{});
+              return null;
+            }
+            return response.json().then(data=>({tag,data}));
+          }).then(packet => {
+            if (!packet) return;
+            const {tag, data} = packet;
             if (!Array.isArray(data.periods) || !data.periods.length) throw new Error('no periods');
-            snapshot = data; checked = Date.now();
+            snapshot = data; validator = tag; checked = Date.now();
           }).finally(() => { request = null; });
       }
       await request;
-      if (host === mounted && host.isConnected) render(host);
+      if (host === mounted && host.isConnected && snapshot !== previous) render(host);
     } catch {
       if (host !== mounted || !host.isConnected || snapshot) return;
       host.replaceChildren(node('p', '暂时无法读取股东披露。'), action('重新加载', () => load(host)));
     }
   }
-  function mount() {
-    const host = document.querySelector('[data-institutional-holdings]');
-    if (host && host !== mounted) { mounted = host; load(host); }
-  }
-  const app = document.getElementById('app');
-  if (app) {
-    new MutationObserver(changes => {
-      if (!mounted || !mounted.isConnected) {
-        if (changes.some(change => change.addedNodes.length)) mount();
-      }
-    }).observe(app, {childList:true, subtree:true});
-    mount();
-  }
+  window.GuanlanRefreshHoldings = () => {
+    if (mounted?.isConnected && !document.hidden && !mounted.contains(document.activeElement)) load(mounted, true);
+  };
+  window.GuanlanHoldings = host => {
+    if (host.isConnected && host !== mounted) { mounted = host; load(host); }
+  };
 })();

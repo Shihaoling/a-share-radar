@@ -5,7 +5,7 @@ const $ = (q, root = document) => root.querySelector(q);
 const NS = 'http://www.w3.org/2000/svg';
 const local = { get(k, fallback) { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } }, set(k,v) { try { localStorage.setItem(k,JSON.stringify(v)); } catch {} } };
 const state = { page: 'overview', demo: false, data: null, loading: true, group: '全部', search: '', sort: 'change', taxonomy:'sw', pageQuotes:null, selected: null, marketSelected:null, overviewSelected:null, range: 21, metric: 'intraday', newsFilter: '全部', newsSearch:'', preferences: local.get('guanlan.preferences',{showRumors:false,autoRefresh:true}), toast: null };
-const pages = [['overview','市场总览','grid'],['indices','指数','indices'],['stocks','股票','stock'],['funds','基金','fund'],['sectors','板块雷达','layers'],['news','A股关联资讯','globe'],['reports','研报','file'],['trend','趋势观察室','activity'],['settings','数据设置','settings']];
+const pages = [['overview','市场总览','grid'],['indices','指数','indices'],['stocks','股票','stock'],['funds','基金','fund'],['sectors','板块雷达','layers'],['news','A股关联资讯','globe'],['reports','研报','file'],['trend','趋势观察室','activity'],['valuations','估值筛选','chart'],['settings','数据设置','settings']];
 let mainNavigation;
 const newsOverview={sector:null,sort:'volume',scope:'all'};
 const newsSections=[['news','快讯与要闻'],['news-policy','政策观察'],['news-announcements','公司公告'],['news-holdings','国家队持仓'],['news-sectors','板块情绪'],['news-summary','市场信息摘要']];
@@ -176,7 +176,7 @@ function go(page,indexId) {
   movePage('/?index='+encodeURIComponent(indexId)+'#overview');
   window.GuanlanBenchmarks?.close();
   selectLinkedIndex(indexId);
- }else movePage(leavingFunds||changed&&state.page==='overview'?fundRoute(hash):directoryRoute(hash));
+ }else movePage(leavingFunds||changed&&['overview','valuations'].includes(state.page)?fundRoute(hash):directoryRoute(hash));
  state.page=page;
  cancelHiddenOverviewReads();
  render();loadVisibleDirectoryFeeds();
@@ -1046,6 +1046,7 @@ document.addEventListener?.('focusin',event=>{
  }
 });
 window.GuanlanAssistantPage = function(){
+ if(state.page==='valuations')return window.GuanlanScreenContext?.()||{page:'valuations'};
  if(state.page==='indices')return window.GuanlanIndices?.context()||{page:'overview',section:'indices'};
  if(state.page==='stocks')return window.GuanlanDirectory?.context()||{page:'stocks'};
  if(state.page==='funds')return window.GuanlanFunds?.[fundView.kind]?.getContext()||{page:fundSections[fundView.kind].page};
@@ -1144,8 +1145,7 @@ function showAllPages(){
    h('button',{type:'button','aria-label':'关闭栏目',onClick:close},icon('dismiss',18))),
   h('nav',{'aria-label':'全部研究栏目'},
    pages.map(([id,title,ico])=>h('button',{type:'button','data-pick-page':id,'aria-current':id===state.page?'page':null,
-    onPointerdown:e=>primeSection(id,e),onClick:()=>{selected=id;close();}},icon(ico,19),title)),
-   h('a',{href:'/valuations/'},icon('chart',19),'估值筛选')),
+    onPointerdown:e=>primeSection(id,e),onClick:()=>{selected=id;close();}},icon(ico,19),title))),
   relayOnly?h('footer',{},h('a',{href:'./training-progress/'},icon('activity',16),'采集进度'),
    h('a',{href:'./account/'},icon('shield',16),'账户')):null);
  dialog.addEventListener('click',event=>{
@@ -1173,14 +1173,13 @@ function pageMenuButton(){
 }
 function mainNav(page){
  if(!mainNavigation){
-  const short={overview:'总览',sectors:'板块',news:'资讯',trend:'趋势',settings:'设置'};
+  const short={overview:'总览',sectors:'板块',news:'资讯',trend:'趋势',valuations:'估值',settings:'设置'};
   const buttons=new Map(pages.map(([id,label,ico])=>[id,h('button',{
    type:'button',title:label,'aria-label':label,'data-main-page':id,onClick:()=>go(id),
    onPointerenter:e=>primeSection(id,e),onFocus:e=>primeSection(id,e),onPointerdown:e=>primeSection(id,e),
   },icon(ico,18),h('span',{class:short[id]?'nav-full-name':null},label),
    short[id]?h('span',{class:'nav-short-name','aria-hidden':'true'},short[id]):null)]));
-  mainNavigation={buttons,element:h('nav',{class:'nav','aria-label':'主导航'},[...buttons.values(),h('a',{href:'/valuations/',class:'nav-external',title:'估值筛选','aria-label':'估值筛选'},icon('chart',18),h('span',{class:'nav-full-name'},'估值筛选'),h('span',{class:'nav-short-name','aria-hidden':'true'},'估值'))])};
-  mainNavigation.element.append(buttons.get('settings'));
+  mainNavigation={buttons,element:h('nav',{class:'nav','aria-label':'主导航'},[...buttons.values()])};
  }
  for(const [id,button] of mainNavigation.buttons){
   button.className=id===page?'active':'';
@@ -1214,12 +1213,12 @@ function ensureSectionViews(warm=false){
  if(sectionStatus!=='idle')return;
  sectionStatus='loading';
  const finish=available=>{
-  const requested=!['overview','indices','funds','stocks'].includes(state.page);
+  const requested=!['overview','indices','funds','stocks','valuations'].includes(state.page);
   sectionStatus=available?'ready':warm&&!requested?'idle':'failed';
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=50448cad7880f554',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=a5e89eeb220d2cfd',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;
@@ -1282,7 +1281,41 @@ function indicesPage(d){
  }
  return indexPanel;
 }
+let valuationPanel,valuationTask;
+function valuationPage(){
+ if(!valuationPanel){
+  valuationPanel=h('section',{class:'vd-root','aria-label':'估值筛选'});
+  loadScreen();
+ }
+ return valuationPanel;
+}
+function loadScreen(){
+ if(valuationTask)return;
+ const host=valuationPanel;
+ host.setAttribute('aria-busy','true');
+ host.replaceChildren(h('div',{class:'panel section-loading',role:'status'},'正在读取估值筛选…'));
+ // Reuse a single static template and one live form across workbench visits.
+ // Parse only the fixed, same-origin markup. Data never enters this fragment.
+ valuationTask=Promise.all([
+  fetch('/valuations/?pane=1',{credentials:'omit',cache:'no-cache',signal:AbortSignal.timeout(15000)})
+   .then(r=>{if(!r.ok)throw Error('screen template');return r.text();}),
+  fundAsset('/valuations/index-ranks.css?v=6fe3cf4eee8d7518',true),
+  fundAsset('/valuations/index-ranks.js?v=0cc1e3ea64f1eb74'),
+  fundAsset('/valuations/screen.js?v=103a7c47068bdc75')
+ ]).then(([markup])=>{
+  const doc=new DOMParser().parseFromString(markup,'text/html');
+  const section=doc.querySelector('main.vd-root');
+  if(!section?.querySelector('#vd-rows')||!section.querySelector('#vd-tabs')||
+     !section.querySelector('#index-ranks')||section.querySelector('script,iframe,object,embed'))throw Error('screen content');
+  host.replaceChildren(...section.childNodes);
+  window.GuanlanMountRanks(host);
+  window.GuanlanMountScreen(host);
+ }).catch(()=>{
+  host.replaceChildren(h('div',{class:'panel section-loading',role:'status'},'估值筛选暂未载入',button('重新加载',loadScreen)));
+ }).finally(()=>{host.removeAttribute('aria-busy');valuationTask=null;});
+}
 function currentPageView(){
+ if(state.page==='valuations')return valuationPage;
  if(state.page==='indices')return indicesPage;
  if(state.page==='stocks')return stockPage;
  if(state.page==='overview'){extraReadings();return overview;}
@@ -1426,8 +1459,11 @@ function render(){
   mainNavigation.last=state.page;
   mainNavigation.width=nav.clientWidth;
   window.GuanlanGlass?.select(nav,state.page);
+  syncClocks();
   if(document.documentElement?.classList?.contains('has-research-dock'))window.dispatchEvent(new Event('guanlan:context-change'));
   mountFundsPage();mountDirectory();
+  if(state.page==='valuations')window.GuanlanUpdateScreen?.();
+  else if(valuationPanel)document.body.style.minHeight='';
   navFocus?.focus({preventScroll:true});
   if(announcementTabVisible())loadVisibleAnnouncementAnalyses();
   const newsTable=document.getElementById('news-sector-scroll');
@@ -2602,7 +2638,7 @@ const policyQuestions = {
 };
 function fundRoute(hash){
  const params=new URLSearchParams(location.search);
- for(const name of ['code','sector','index','announcement','day'])params.delete(name);
+ for(const name of ['code','sector','index','announcement','day','kind','metric','story'])params.delete(name);
  const query=params.toString();
  return '/'+(query?'?'+query:'')+'#'+hash;
 }
@@ -3013,6 +3049,7 @@ function visiblePublication(spec){
  if(state.page==='indices')return ['liveQuotes','indexDaily','overviewIndexIntraday','indexRecovery','connectedSources'].includes(spec.key)||
   spec.key==='overviewData'&&!currentOpening()&&!state.liveQuotes;
  if(spec.key==='indexDaily')return state.page==='overview'&&!state.cloudDaily&&overviewCoreFeed(spec);
+ if(state.page==='valuations')return spec.key==='connectedSources';
  if(state.page==='stocks')return false;
  if(spec===dashboardFeed)return !relayOnly||state.page==='settings'||state.demo;
  if(spec.key==='sectorHistory')return relayOnly&&!state.demo&&state.taxonomy==='sw'&&!usingThsRadar()&&
@@ -3032,7 +3069,7 @@ function visiblePublication(spec){
  if(spec===trendFeed&&state.page==='sectors')return usingThsRadar();
  if(state.page==='news'&&relayOnly&&!state.demo){
   const section=newsPageView.section;
-  if(['sectorHot','sectorReference','relayStocks','cloudDaily'].includes(spec.key))return section==='news-sectors';
+  if(['sectorHot','sectorReference','relayStocks','cloudDaily','liveQuotes'].includes(spec.key))return section==='news-sectors';
   if(spec.key==='companyAnnouncements')return section==='news-announcements';
   if(spec.key==='weekendBrief')return section==='news-summary';
   if(['cloudNews','marketInsights','overviewData'].includes(spec.key))return ['news','news-sectors'].includes(section);
@@ -3328,11 +3365,19 @@ let overviewRefreshTimer=null,needsPaint=false;
 const changedPanels=new Set();
 function renderPublicationChange(key){
  if(document.hidden){needsPaint=true;return;}
- if(key==='connectedSources'&&['reports','trend'].includes(state.page)&&
-    updateSourceBadges({sources:connectedSources(state.connectedSources,state.liveQuotes)}))return;
+ if(key==='connectedSources'&&!state.demo&&state.page!=='settings'){
+  const sources=connectedSources(state.connectedSources,state.liveQuotes);
+  if(updateSourceBadges({sources})){
+   if(state.page==='news'&&typeof refreshNewsSources==='function')refreshNewsSources(sources);
+   return;
+  }
+ }
  if(state.page==='indices'&&indexPanel?.isConnected){
   const d=data();
-  if(key!=='connectedSources'||updateSourceBadges(d)||indexPanel.contains(document.activeElement)){indicesPage(d);return;}
+  if(key!=='connectedSources'||indexPanel.contains(document.activeElement)){indicesPage(d);return;}
+ }
+ if(state.page==='news'&&typeof scheduleNewsPaint==='function'&&document.querySelector?.('#main .news-workspace')){
+  scheduleNewsPaint();return;
  }
  if(state.page!=='overview'){renderAfterRefresh();return;}
  changedPanels.add(key);
@@ -3553,6 +3598,12 @@ async function loadOverviewFeeds(specs,read=refreshFeed){
  await Promise.all([first,previewRead||readNext(),readNext(),readNext()]);
 }
 function refresh(includeFeeds=true){
+ if(state.page==='valuations'){
+  if(!valuationPanel?.isConnected)render();
+  else if(includeFeeds)window.GuanlanUpdateScreen?.(true);
+  if(relayOnly&&includeFeeds)return refreshFeed(feeds.find(f=>f.key==='connectedSources'));
+  return;
+ }
  if(state.page==='indices'&&includeFeeds)window.GuanlanIndices?.refresh();
  if(state.page==='stocks'){
   if(!stockPanel?.isConnected){render();return;}
@@ -3660,26 +3711,58 @@ window.addEventListener('click',e=>{
 });
 window.addEventListener('pagehide',()=>{
  clearTimeout(resuming);
- window.GuanlanPauseOverview();clearWatch();document.querySelector('.personal-watch')?.remove();
+ window.GuanlanPauseOverview();syncClocks();clearWatch();document.querySelector('.personal-watch')?.remove();
 });
 window.addEventListener('pageshow',e=>{
  state.away=false;
- if(e.persisted&&state.page==='overview')refresh();
+ if(e.persisted){syncClocks();if(state.page==='overview')refresh();}
 });
 // Share each publication cadence. Leaving the tab cancels the timers,
 // not just their requests. Resume through the existing freshness checks.
-const clocks=new Map();
-function every(ms,run){
+const clocks=new Map(),offsetClocks=[];
+function every(ms,run,active=()=>true){
  if(!clocks.has(ms))clocks.set(ms,[]);
- clocks.get(ms).push(run);
+ clocks.get(ms).push({run,active});
 }
 function syncClocks(){
+ const visible=!document.hidden&&!state.away;
  for(const [ms,tasks] of clocks){
-  if(tasks.timer)clearInterval(tasks.timer);
-  tasks.timer=document.hidden?0:setInterval(()=>tasks.forEach(run=>run()),ms);
+  const live=visible&&tasks.some(t=>t.active());
+  if(live&&!tasks.timer)tasks.timer=setInterval(()=>{
+   for(const t of tasks)if(t.active())t.run();
+  },ms);
+  if(!live&&tasks.timer){clearInterval(tasks.timer);tasks.timer=0;}
+ }
+ for(const job of offsetClocks){
+  if(visible&&state.preferences.autoRefresh&&!state.demo&&visiblePublication(job.feed))job.start();
+  else {clearTimeout(job.timer);job.timer=0;}
  }
 }
-every(30000,refreshWatch);
+function publicationDelay(feed,jitter,now,recheck){
+ const delay=feed.interval-(now-feed.offset-jitter)%feed.interval;
+ if(!recheck)return delay;
+ const previous=publications.get(feed.key)?.lastStartedAt||0;
+ const start=now-(now-feed.offset)%feed.interval;
+ // A manual read just before publication can suppress the scheduled check.
+ // Retry once at the end of its 5-second cooldown, not a minute later.
+ return previous<start&&now-previous<5000?Math.min(delay,previous+5000-now):delay;
+}
+function offsetClock(feed){
+ const jitter=Date.now()%4000;
+ const job={feed,start(recheck=false){
+  if(job.timer)return;
+  const delay=publicationDelay(feed,jitter,Date.now(),recheck);
+  job.timer=setTimeout(()=>{
+   job.timer=0;
+   if(document.hidden||state.away||!visiblePublication(feed))return;
+   poll(()=>scheduledFeed(feed));
+   job.start(true);
+  },delay);
+ }};
+ offsetClocks.push(job);
+}
+every(900000,()=>poll(()=>window.GuanlanRefreshHoldings?.()),()=>state.preferences.autoRefresh&&state.page==='news'&&newsPageView.section==='news-holdings');
+every(30000,refreshWatch,()=>state.page==='overview'&&!!window.GuanlanFavorites?.workspace?.()?.watch_count);
 window.addEventListener('guanlan:favorites',()=>{
  if(state.page==='sectors'&&state.group==='我的收藏')render();
 });
@@ -3694,7 +3777,8 @@ window.addEventListener('hashchange',renderLocationPage);
 window.addEventListener('popstate',()=>{
  // A history entry changing both the query and hash may omit hashchange.
  const before=fundView.active, hash=location.hash.slice(1);
- if(!before&&['indices','overview'].includes(hash)&&state.page!==hash){
+ if(hash==='valuations'&&state.page===hash){window.GuanlanUpdateScreen?.();return;}
+ if(!before&&state.page!==hash&&(state.page==='valuations'||['indices','overview','valuations'].includes(hash))){
   setTimeout(()=>{if(state.page!==hash&&location.hash.slice(1)===hash)renderLocationPage();},0);
   return;
  }
@@ -3727,12 +3811,16 @@ function pollFeed(feed,now=Date.now(),regular){
  return refreshFeed(feed,regular);
 }
 function poll(action){if(state.preferences.autoRefresh&&!state.demo&&!document.hidden)action();}
-every(relayOnly?300000:60000,()=>poll(()=>refresh(false)));
+every(relayOnly?300000:60000,()=>poll(()=>refresh(false)),()=>!relayOnly||state.page==='settings');
 function checkOverviewSession(){
  if(state.page==='overview'&&!state.demo&&!document.hidden&&overviewSessionKey()!==overviewIndexSessions)renderPublicationChange();
 }
-if(relayOnly)every(10000,checkOverviewSession);
-for(const feed of relayOnly?[trendFeed,briefFeed]:[trendFeed])every(feed.interval,()=>poll(()=>pollFeed(feed)));
+if(relayOnly)every(10000,checkOverviewSession,()=>state.page==='overview');
+function schedulePublication(feed){
+ if(feed.offset)offsetClock(feed);
+ else every(feed.interval,()=>poll(()=>scheduledFeed(feed)),()=>state.preferences.autoRefresh&&!state.demo&&visiblePublication(feed));
+}
+for(const feed of relayOnly?[trendFeed,briefFeed]:[trendFeed])schedulePublication(feed);
 // Overseas minutes are collected at :30. Check the clock locally, fetch once
 // after publication and let each tab keep its own offset within five seconds.
 function scheduledFeed(feed,now=Date.now()){
@@ -3743,17 +3831,18 @@ function scheduledFeed(feed,now=Date.now()){
  }
  return pollFeed(feed,now,true);
 }
-if(relayOnly)for(const feed of feeds)every(feed.offset?5000:feed.interval,()=>poll(()=>scheduledFeed(feed)));
+if(relayOnly)for(const feed of feeds)schedulePublication(feed);
 if(relayOnly)document.addEventListener?.('visibilitychange',()=>{
  checkOverviewSession();
  poll(()=>{
+  if(state.page==='news'&&newsPageView.section==='news-holdings')window.GuanlanRefreshHoldings?.();
   if(visiblePublication(newsFeed))pollFeed(newsFeed);
   if(visiblePublication(reportIndexFeed)&&Date.now()-(publications.get('reportIndex')?.lastStartedAt||0)>=reportIndexFeed.interval)pollFeed(reportIndexFeed);
   for(const feed of feeds)if(['liveQuotes','relayStocks','overviewIndexIntraday','relayIntraday','cloudDaily','indexDaily','indexRecovery','marketFundamentals'].includes(feed.key)&&visiblePublication(feed))pollFeed(feed);
  });
 });
-if(relayOnly)every(45000,()=>poll(()=>{if(announcementTabVisible())loadVisibleAnnouncementAnalyses();}));
-if(relayOnly)every(60000,()=>poll(()=>requestSectorSeries(directoryView.chartCode)));
+if(relayOnly)every(45000,()=>poll(loadVisibleAnnouncementAnalyses),announcementTabVisible);
+if(relayOnly)every(60000,()=>poll(()=>requestSectorSeries(directoryView.chartCode)),visibleDirectory);
 syncClocks();
 document.addEventListener('visibilitychange',()=>{
  syncClocks();

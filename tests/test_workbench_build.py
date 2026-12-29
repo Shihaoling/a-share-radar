@@ -155,7 +155,10 @@ class WorkbenchBuild(unittest.TestCase):
             self.assertIn("market-theme.js", first["assets"]["main"]["inputs"])
             self.assertIn("research-assistant.js",first["assets"]["tools"]["inputs"])
             self.assertIn("market-fundamentals.js",first["assets"]["tools"]["inputs"])
-            self.assertCountEqual(first["assets"]["sections"]["inputs"],["section-pages.js","holdings.js","report-library.js"])
+            self.assertCountEqual(first["assets"]["sections"]["inputs"],["section-pages.js","report-library.js"])
+            stamp = hashlib.sha256((WEB / "holdings.js").read_bytes()).hexdigest()[:16]
+            self.assertIn("/holdings.js?v=" + stamp, (WEB/"section-pages.js").read_text())
+            self.assertNotIn("holdings.js", html)
             sections=first["assets"]["sections"]["path"]
             self.assertEqual(html.count('data-sections="./'+sections+'?'),2)
             self.assertNotIn(' src="./'+sections,html)

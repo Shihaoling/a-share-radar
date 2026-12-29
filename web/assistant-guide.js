@@ -7,7 +7,7 @@ const here=()=>location.pathname+location.search+location.hash;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const style=document.createElement('link');
 style.rel='stylesheet';
-style.href='/assistant-guide.css?v=de24cc7fe35823d3';
+style.href='/assistant-guide.css?v=88e200f89deaaa2a';
 const styled=new Promise(resolve=>{style.onload=style.onerror=resolve;});
 document.head.append(style);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -152,6 +152,7 @@ function focusNode(t,change=false){
   if(spot==='page'){
     if(href==='/#overview')return byId('overview-indices-title');
     if(href==='/#trend')return document.querySelector('.trend-controls');
+    if(href==='/#valuations')return byId('vd-tabs');
     if(href.startsWith('/reports/')){
       const title=byId('report-title');
       return title?.textContent.trim()!=='研报阅读'?title:null;
@@ -217,7 +218,38 @@ function focusNode(t,change=false){
 
 const root=document.documentElement;
 const widget=byId('research-assistant'),dock=byId('assistant-dock');
-let current;
+let current, dockMotion;
+
+// Reflow the page once, then animate the floating panel from its last visible
+// rectangle. No animation-frame layout polling or cloned conversation.
+function shiftDock(edit){
+  const move=!dock.hidden&&!dock.inert&&!document.hidden&&!reduced.matches&&typeof dock.animate==='function';
+  const first=move&&dock.getBoundingClientRect();
+  dockMotion?.cancel();
+  dockMotion=null;
+  edit();
+  if(!first?.width||!first.height||!dock.isConnected)return;
+  const last=dock.getBoundingClientRect();
+  if(!last.width||!last.height)return;
+  const x=first.left-last.left,y=first.top-last.top;
+  const sx=first.width/last.width,sy=first.height/last.height;
+  if(Math.abs(x)+Math.abs(y)+Math.abs(first.width-last.width)+Math.abs(first.height-last.height)<2)return;
+  const wide=Math.abs(sx-1)+Math.abs(sy-1)>.22;
+  const duration=wide?315:225;
+  const motion=dockMotion=dock.animate([
+    {transformOrigin:'0 0',transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')'},
+    {transformOrigin:'0 0',transform:'none'}
+  ],{duration,easing:'cubic-bezier(.22,.78,.22,1)'});
+  // Avoid stretching the text through a transition to the compact layout.
+  if(wide)for(const child of dock.children){
+    if(!child.hidden)child.animate([{opacity:.18},{opacity:1}],{duration:duration-45,easing:'ease-in'});
+  }
+  motion.onfinish=motion.oncancel=()=>{if(dockMotion===motion)dockMotion=null;};
+}
+function guiding(on){
+  if(root.classList.contains('ag-guiding')===on)return;
+  shiftDock(()=>root.classList.toggle('ag-guiding',on));
+}
 
 // A modal makes siblings inert, including fixed elements above its backdrop.
 // Keep a single live conversation and return it before its reader disappears.
@@ -241,7 +273,7 @@ function mountDialog(modal,trip){
       if(parent.isConnected&&parent.matches('dialog[open]'))place(parent);
       else{
         place(document.body);
-        root.classList.remove('ag-guiding');
+        guiding(false);
       }
     },{once:true,capture:true});
   }
@@ -253,7 +285,7 @@ function dockAlongside(trip){
   // Release the software keyboard before measuring the available page.
   if(matchMedia('(pointer:coarse)').matches&&document.activeElement===byId('assistant-input'))
     document.activeElement.blur();
-  root.classList.add('ag-guiding');
+  guiding(true);
   if(window.visualViewport&&matchMedia('(pointer:coarse)').matches){
     const fit=()=>{
       const offset=Math.max(0,innerHeight-visualViewport.height-visualViewport.offsetTop);
@@ -302,7 +334,7 @@ function begin(){
     trip.preview?.classList.remove('ag-preview');
     if(trip.guiding){
       if(!widget.closest('dialog[open]')||!root.classList.contains('has-research-dock'))
-        root.classList.remove('ag-guiding');
+        guiding(false);
       root.style.removeProperty('--ag-keyboard');
       root.removeAttribute('data-ag-fund');
     }
@@ -418,6 +450,7 @@ function track(t,trip){
 
 async function locate(t,back,trip){
   const {on,stop,signal}=trip;
+  if(dockMotion)await dockMotion.finished.catch(()=>{});
   if(signal.aborted)return;
   const bar=el('aside','ag-strip');
   trip.bar=bar;
@@ -533,6 +566,7 @@ async function visit(t,session,trip){
   // A fragment would give both the browser and the ownership reader control
   // of scroll position. The guide itself will locate the same published card.
   if(t.spot==='ownership')t={...t,href:t.href.replace(/#ownership$/,'')};
+  if(t.href==='/valuations/'&&t.spot==='page')t={...t,href:'/#valuations'};
   const url=new URL(t.href,location.origin);
   const initial=here(),x=scrollX,y=scrollY;
   const main=location.pathname==='/'&&url.pathname==='/'&&!url.search&&!location.search;

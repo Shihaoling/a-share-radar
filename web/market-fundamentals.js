@@ -590,9 +590,9 @@
       graphic,assetExplorer(h),h('footer',{class:'fundamental-footer'},
         h('details',{'data-reader-key':'fundamental-method'},h('summary',{},'统计口径'),ticker.method,method),
         h('nav',{'aria-label':'逐标的估值'},h('span',{},'查看估值'),
-          h('a',{href:'/valuations/?kind=index&metric=pe_ttm'},'指数'),
-          h('a',{href:'/valuations/?kind=sector&metric=sample_pe_ttm'},'板块'),
-          h('a',{href:'/valuations/?kind=fund&metric=holding_pe_ttm'},'基金'))));
+          h('a',{href:'/?kind=index&metric=pe_ttm#valuations'},'指数'),
+          h('a',{href:'/?kind=sector&metric=sample_pe_ttm#valuations'},'板块'),
+          h('a',{href:'/?kind=fund&metric=holding_pe_ttm#valuations'},'基金'))));
     update();
     return section;
   }

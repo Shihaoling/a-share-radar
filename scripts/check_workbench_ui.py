@@ -14,7 +14,7 @@ from playwright.async_api import async_playwright
 
 SELECTORS = {
     "overview":".market-overview", "sectors":".sector-layout", "trend":".trend-room",
-    "news":".news-workspace", "reports":".reports-page", "settings":".settings-grid",
+    "valuations":"#vd-tabs", "news":".news-workspace", "reports":".reports-page", "settings":".settings-grid",
     "funds":"#funds-summary", "indices":".ix-groups", "stocks":".stock-directory tbody tr",
 }
 
@@ -84,7 +84,7 @@ async def exercise(browser, url, width, directory):
         box=page.get_by_role("dialog",name="全部栏目")
         items=await box.locator("[data-pick-page]").evaluate_all("els=>els.map(e=>e.dataset.pickPage)")
         assert sorted(items)==sorted(SELECTORS), items
-        assert await box.get_by_role("link",name="估值筛选").get_attribute("href")=="/valuations/"
+        assert await box.get_by_role("button",name="估值筛选").get_attribute("data-pick-page")=="valuations"
         assert await box.locator('[aria-current="page"]').get_attribute("data-pick-page")=="overview"
         if directory:
             await page.screenshot(path=directory/f"picker-{width}.png")

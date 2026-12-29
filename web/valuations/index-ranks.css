@@ -1,5 +1,9 @@
 /* Index horizon and distribution comparison. Rows use a single column grid
    for both markets. A narrow screen stacks each multiple with its percentile. */
+/* The workbench, and sometimes the open assistant, share the viewport.
+   Break on the available reading column so dates and bars stay in the card. */
+.vd-root {container:valuation / inline-size}
+.vd-actions {display:contents}
 #index-ranks {
  --ip-ink:var(--market-ink,var(--v-ink));
  --ip-note:var(--market-muted,var(--v-sub));
@@ -20,7 +24,7 @@
  display:flex;align-items:center;min-width:0;gap:9px
 }
 #index-ranks :is(.ip-heading,.ip-tools,.ip-footer,.ip-more) {justify-content:space-between}
-#index-ranks h1,.vd-root .vd-title h2 {margin:0;color:var(--market-ink,var(--v-ink));font-size:clamp(19px,2vw,24px);font-weight:670;letter-spacing:.02em;line-height:1.42}
+#index-ranks #ip-title,.vd-root .vd-title h2 {margin:0;color:var(--market-ink,var(--v-ink));font-size:clamp(19px,2vw,24px);font-weight:670;letter-spacing:.02em;line-height:1.42}
 .vd-root .vd-title h2:before {display:inline-block;content:"";width:4px;height:1em;vertical-align:-.12em;margin-right:10px;border-radius:3px;background:linear-gradient(var(--study-sea,#189388),var(--study-accent,#357bce))}
 .vd-root>.vd-title {padding-top:6px}
 #index-ranks #ip-help {display:grid;place-items:center;width:21px;height:21px;border:1px solid var(--ip-line);padding:0;border-radius:50%;background:var(--ip-tint);color:var(--ip-highlight);font:italic 650 15px Georgia,serif}
@@ -83,12 +87,12 @@
  #index-ranks :is(.ip-row,.ip-groups button):hover {background:color-mix(in srgb,var(--ip-highlight) 6%,transparent)}
  #index-ranks .ip-head button:hover,#index-ranks .ip-toggle:hover .ip-name {color:var(--ip-highlight)}
 }
-@media(max-width:970px) {
+@container valuation (max-width:970px) {
  #index-ranks .ip-layout {grid-template-columns:minmax(120px,1fr) 91px minmax(110px,1fr) 74px minmax(110px,1fr) 92px;gap:12px;padding-inline:8px}
  #index-ranks .ip-barline {gap:6px}
  #index-ranks .ip-groups button {padding-inline:9px}
 }
-@media(max-width:760px) {
+@container valuation (max-width:760px) {
  #index-ranks .ip-layout {grid-template-columns:minmax(0,1.16fr) repeat(2,minmax(0,1fr));padding-inline:9px;gap:16px}
  #index-ranks .ip-layout .ip-raw,#index-ranks .ip-layout .ip-day {display:none}
  #index-ranks .ip-row {min-height:68px;padding-block:6px}
@@ -113,7 +117,7 @@
  #index-ranks .ip-head [role=columnheader]:not(:first-child) {justify-content:flex-end}
  #index-ranks .ip-head button {gap:3px}
 }
-@media(max-width:540px){
+@container valuation (max-width:540px){
  #index-ranks {padding-inline:11px}
  #index-ranks .ip-layout {grid-template-columns:minmax(0,1.15fr) repeat(2,minmax(0,1fr));padding-inline:7px;gap:12px}
  #index-ranks :is(.ip-periods,.ip-groups) button {padding-inline:4px;font-size:12px}
@@ -128,7 +132,7 @@
  #index-ranks .ip-head [data-order=peRank]::before,#index-ranks .ip-head [data-order=pbRank]::before {width:5px;height:5px}
  #index-ranks .ip-pages {padding-bottom:5px}
 }
-@media(max-width:365px){
+@container valuation (max-width:365px){
  #index-ranks .ip-layout {gap:9px;padding-inline:4px}
  #index-ranks :is(.ip-periods,.ip-groups) button {font-size:11.5px;padding-inline:2px}
  #index-ranks .ip-head [data-order=peRank]::before,#index-ranks .ip-head [data-order=pbRank]::before {display:none}
@@ -145,14 +149,133 @@ body:has(.vd-root) .masthead a.ip-favorites {display:inline-flex;align-items:cen
 #index-ranks .ip-row:focus-within {border-radius:9px}
 #index-ranks .ip-periods button:not([aria-pressed=true]) {background:transparent}
 #index-ranks .ip-ttm {font-weight:540;font-size:11px}
-@media(max-width:970px) {
+@container valuation (max-width:970px) {
  #index-ranks .ip-footer {padding-right:50px}
 }
-@media(max-width:760px){
+@container valuation (max-width:760px){
  #index-ranks #ip-fold {top:0}
  #index-ranks .ip-footer {padding-right:0}
 }
-@media(max-width:540px){
+@container valuation (max-width:540px){
  #index-ranks .ip-periods button {font-size:12px}
  body:has(.vd-root) .masthead a.ip-favorites {padding:6px 9px;font-size:12px;letter-spacing:0}
+}
+
+/* Keep the screen in the same content column as the active sidebar.
+   Only this lazy stylesheet carries the screen-specific layout. */
+#app .vd-root {
+ --v-ink:var(--ink,var(--market-ink));--v-sub:var(--muted,var(--market-muted));
+ --v-line:var(--workspace-edge,var(--market-border));--v-accent:var(--frame-hue,var(--workspace-accent));
+ --v-panel:var(--workspace-base,var(--market-surface));
+ --vd-wash:color-mix(in srgb,var(--v-accent) 7%,transparent);
+ display:grid;gap:var(--workspace-gap,16px);grid-template-columns:minmax(0,1fr);
+ width:100%;min-width:0;padding-bottom:40px;
+}
+.vd-root [hidden]{display:none!important}
+#app .vd-title{padding:0;gap:14px;align-items:center}
+#app .vd-title h2::before{background:linear-gradient(180deg,var(--v-accent),color-mix(in srgb,var(--v-accent) 35%,transparent))}
+#app .vd-controls input::placeholder{color:var(--v-sub);opacity:.83}
+#app .vd-title .vd-favorites {margin-left:auto;font-size:14px;text-decoration:none;padding:6px}
+#app .vd-title .vd-favorites:hover {text-decoration:underline}
+#app #vd-tabs{padding:4px;gap:3px;background:var(--vd-wash);border-radius:14px}
+#app #vd-tabs button{
+ min-height:35px;min-width:64px;padding:6px 14px;border:1px solid transparent;
+ border-radius:10px;font-size:14px;color:var(--v-ink);background:transparent
+}
+#app #vd-tabs button[aria-pressed=true]{
+ color:var(--v-accent);font-weight:650;background:var(--market-surface);box-shadow:0 2px 5px #30132815
+}
+#app .vd-root :is(input,button,select,a):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
+#app .vd-root .vd-card:not(.ip-board){padding:clamp(14px,1.65vw,24px)}
+#app .vd-root :is(.vd-card,.vd-title,#vd-count,#vd-tabs){scroll-margin-top:88px}
+#app .vd-controls{gap:14px 16px;align-items:end}
+#app .vd-controls>label{min-width:0;gap:6px;font-size:13px}
+#app .vd-root :is(.vd-controls,.vd-section-title) :is(select,input,button),#app .vd-pager button {
+ min-height:38px;min-width:0;max-width:100%;border-radius:10px;border:1px solid var(--v-line);font-size:14px;
+ color:var(--v-ink);box-sizing:border-box;background-color:color-mix(in srgb,var(--market-surface) 75%,transparent)
+}
+#app .vd-root #vd-reset,#app .vd-root #vd-all{color:var(--v-accent);background:var(--vd-wash);font-weight:550}
+#app .vd-root #vd-all{font-size:13px;border-radius:8px;min-height:32px;border:0}
+#app .vd-root .vd-section-title label{display:flex;align-items:center;gap:8px;color:var(--v-sub);font-size:13px}
+#app .vd-root .vd-section-title h2{color:var(--v-ink);font-size:17px;line-height:1.42}
+#app .vd-root #vd-chart-note{margin:12px 0 0;font-size:13px;line-height:1.7}
+#app .vd-root #vd-chart-note:has(+button:not([hidden])){display:inline-block;margin-right:14px}
+#app .vd-root #vd-all:not([hidden]){margin-top:10px}
+#app .vd-root .vd-bins{padding-top:8px;min-height:106px}
+#app .vd-root .vd-bin {background:none;color:var(--v-ink)}
+#app .vd-root .vd-bin span {font-size:13px;font-weight:600}
+#app .vd-root .vd-bin i {
+ background:linear-gradient(155deg,color-mix(in srgb,var(--v-accent) 56%,var(--market-surface)),var(--v-accent));
+ opacity:.72;border-radius:6px 6px 2px 2px
+}
+#app .vd-root .vd-bin:is([aria-pressed=true],:hover,:focus-visible) i{opacity:1}
+#app .vd-root .vd-bin[aria-pressed=true] i{outline:2px solid var(--v-accent);outline-offset:2px}
+#app .vd-root .vd-bin[aria-pressed=true] small{color:var(--v-accent);font-weight:650}
+#app .vd-root #vd-presets{grid-column:1/-2;grid-row:1;display:flex;gap:5px 8px;flex-wrap:wrap;align-items:center;min-width:0}
+#app .vd-root #vd-presets button{background:none;border-color:transparent;border-radius:10px;font-size:14px;padding:6px 11px}
+#app .vd-root #vd-presets button:is([aria-pressed=true],:hover){
+ border-color:var(--v-line);background:var(--vd-wash);color:var(--v-accent)
+}
+#app .vd-root #vd-presets button[aria-pressed=true]{font-weight:650}
+#app .vd-root #vd-reset{grid-row:1;grid-column:-2/-1;justify-self:end;padding-inline:18px}
+#app .vd-root:not([data-kind=fund]) .vd-query{grid-column:3}
+#app .vd-root[data-kind=fund] .vd-controls{grid-template-columns:minmax(0,1.22fr) repeat(2,minmax(0,.84fr)) minmax(0,1.45fr)}
+#app .vd-root .vd-table-scroll{margin-top:14px;border-radius:12px;scrollbar-width:thin;max-width:100%}
+#app .vd-root .vd-table-scroll table{min-width:0;color:var(--v-ink)}
+#app .vd-root .vd-table-scroll :is(td,th){padding:12px;font-size:14px;line-height:1.6;color:var(--v-ink)}
+#app .vd-root .vd-table-scroll th{font-size:13px;color:var(--v-sub);background:var(--vd-wash);font-weight:550}
+#app .vd-root .vd-table-scroll td:first-child{min-width:150px;white-space:normal;overflow-wrap:anywhere;max-width:310px}
+#app .vd-root .vd-table-scroll tr:is(:focus-within,:hover){background:var(--vd-wash)}
+#app .vd-root .vd-table-scroll a{color:var(--v-ink);font-weight:620;text-decoration:none;font-size:15px}
+#app .vd-root .vd-table-scroll a:hover{text-decoration:underline;color:var(--v-accent)}
+#app .vd-root .vd-table-scroll td:nth-child(3){font-weight:650}
+#app .vd-root .vd-table-scroll small{font-size:12px;font-weight:400;line-height:1.55;color:var(--v-sub)}
+#app .vd-root :is(.vd-pager,.vd-favorites){font-size:14px}
+@container valuation (max-width:875px){
+ #app .vd-root[data-kind=fund] .vd-controls,#app .vd-root .vd-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #app .vd-root:not([data-kind=fund]) .vd-query{grid-column:auto}
+ #app .vd-root #vd-presets{grid-column:1/-1}
+ #app .vd-root #vd-reset{grid-column:auto;grid-row:auto;justify-self:stretch}
+ #app .vd-root[data-kind=fund] .vd-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+ #app .vd-root[data-kind=fund] #vd-presets:not([hidden]){display:contents}
+ #app .vd-root[data-kind=fund] :is(#vd-reset,#vd-presets button){padding:5px 3px;white-space:nowrap;font-size:13px}
+ #app .vd-root[data-kind=fund] #vd-reset{grid-column:auto;justify-self:stretch}
+ #app .vd-root .vd-table-scroll :is(td,th){padding:10px 7px}
+}
+@media(max-width:760px){#app .vd-root{gap:12px;padding-bottom:14px}}
+@container valuation (max-width:680px){
+ #app .vd-title{gap:8px;justify-content:space-between}
+ #app .vd-title #vd-tabs{order:3;width:100%;justify-content:stretch}
+ #app #vd-tabs button{flex:1 1 0;min-width:0;padding:5px 6px}
+ #app .vd-root .vd-controls{gap:11px 10px}
+ #app .vd-root[data-kind=fund] .vd-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 4px}
+ #app .vd-root[data-kind=fund] #vd-reset{min-height:34px;color:var(--v-sub);background:none;font-weight:500}
+ #app .vd-root #vd-presets button{min-height:34px;padding:5px 8px;font-size:13px}
+ #app .vd-root .vd-controls :is(input,select){font-size:16px}
+ #app .vd-root .vd-controls label{font-size:12px}
+ #app .vd-root[data-kind=fund] .vd-query{grid-column:1/-1;grid-row:2}
+ #app .vd-root[data-kind=fund] .vd-controls>label:first-of-type{grid-column:1/-1}
+ #app .vd-root .vd-bins{gap:4px;min-height:96px}
+ #app .vd-root .vd-bin small{font-size:10px;white-space:normal;text-wrap:balance;line-height:1.3;min-height:26px;overflow-wrap:anywhere}
+ #app .vd-root .vd-bin span{font-size:11px}
+ #app .vd-root .vd-table-scroll thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ #app .vd-root .vd-table-scroll :is(table,tbody){display:block;width:100%}
+ #app .vd-root .vd-table-scroll tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;border-top:1px solid var(--v-line);padding:13px 2px}
+ #app .vd-root .vd-table-scroll td,#app .vd-root .vd-table-scroll td:first-child{
+  white-space:normal;min-width:0;max-width:none;border:0;padding:0;font-size:13px;text-align:left;line-height:1.5
+ }
+ #app .vd-root .vd-table-scroll td:first-child{grid-column:1;grid-row:1/3}
+ #app .vd-root .vd-table-scroll td:nth-child(2){grid-column:1;grid-row:3;color:var(--v-sub);font-size:12px}
+ #app .vd-root .vd-table-scroll td:nth-child(2) small{display:inline;margin-left:5px}
+ #app .vd-root .vd-table-scroll td:nth-child(3){grid-column:2;grid-row:1;text-align:right;max-width:138px}
+ #app .vd-root .vd-table-scroll td:nth-child(4){grid-column:2;grid-row:2;text-align:right;max-width:138px}
+ #app .vd-root .vd-table-scroll td:nth-child(5){grid-column:2;grid-row:3;text-align:right;color:var(--v-sub);font-size:12px}
+ #app .vd-root .vd-table-scroll td:nth-child(6){grid-column:1;grid-row:4}
+ #app .vd-root .vd-table-scroll td[data-caption]::before{content:attr(data-caption);display:block;color:var(--v-sub);font-size:11px;font-weight:400}
+ #app .vd-root .vd-pager{justify-content:center}
+}
+
+@container valuation (max-width:290px){
+ #app .vd-root[data-kind=fund] :is(#vd-reset,#vd-presets button){font-size:12px;padding-inline:1px}
+ #app .vd-root .vd-table-scroll tr{column-gap:5px}
 }

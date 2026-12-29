@@ -1,10 +1,10 @@
 /* One compact server-side publication for every horizon. Filters and details
    use the same immutable rows, independent of the screener below. */
-(() => {
+window.GuanlanMountRanks = host => {
   'use strict';
-  const root=document.getElementById('index-ranks');
+  const root=host.querySelector('#index-ranks');
   if(!root)return;
-  const $=id=>document.getElementById('ip-'+id);
+  const $=id=>root.querySelector('#ip-'+id);
   const V=window.GuanlanValuations;
   const periods=['1','3','5','10','0'],groups=['all','cn','hk','us','reference'];
   const priority=['000001.SH','399001.SZ','399006.SZ','000300.SH','000688.SH','000905.SH',
@@ -259,6 +259,7 @@
   $('search').addEventListener('compositionend',()=>{composing=false;search();});
   $('search').addEventListener('input',e=>{if(!e.isComposing)search();});
   window.addEventListener('guanlan:save-view',e=>{
+    if(!host.isConnected)return;
     if(e.detail&&ready)e.detail.indexRanks={...state,closed:$('content').hidden};
   });
   function restore(){
@@ -285,8 +286,13 @@
       $('rows').replaceChildren(empty);
     }).finally(()=>{root.setAttribute('aria-busy','false');});
   }
-  for(const name of ['pointerdown','focusin'])root.closest('main').addEventListener(name,e=>{controlsActive=!root.contains(e.target);});
-  window.GuanlanIndexRanks={context(){
+  for(const name of ['pointerdown','focusin'])host.addEventListener(name,e=>{controlsActive=!root.contains(e.target);});
+  let requested=false;
+  window.GuanlanIndexRanks={show(visible,force=false){
+    root.hidden=!visible;
+    if(visible&&(!requested||force)){requested=true;load(force);}
+  },context(){
+    if(!root.isConnected||root.hidden)return null;
     const box=root.getBoundingClientRect();
     if(!ready||$('content').hidden||controlsActive||box.top>=innerHeight||box.bottom<Math.min(innerHeight*.4,265))return null;
     const codes=shown.map(s=>s.code);
@@ -295,5 +301,8 @@
       taxonomy:root.querySelector('[data-list][aria-pressed=true]')?.textContent,
       sort:state.sort+(state.desc?'_desc':''),query:state.search.trim()};
   }};
-  restore();controls();load(false);
-})();
+  restore();controls();
+  // A direct link to funds or stocks should not fetch an unrelated ranking.
+  if(!host.querySelector('#vd-tabs')||['index','sector'].includes(host.dataset.kind))window.GuanlanIndexRanks.show(true);
+};
+if(document.querySelector('main.vd-root'))window.GuanlanMountRanks(document.querySelector('main.vd-root'));

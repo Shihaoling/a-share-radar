@@ -519,6 +519,41 @@ async function loadAnnouncementDocument(day){
   if(announcementTabVisible()&&(newsPageView.announcementDate===day||noticeLink()?.day===day))renderAfterRefresh();
  }
 }
+// Keep native details semantics. A second click reverses the existing reveal
+// from its current position. Nested source disclosures are independent.
+const digestMotion=new WeakMap();
+function toggleDigest(event){
+ const summary=event.currentTarget,box=summary.parentElement;
+ if(event.defaultPrevented||!box.animate||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ event.preventDefault();
+ const running=digestMotion.get(box);
+ if(running){
+  running.open=!running.open;
+  box.toggleAttribute('data-closing',!running.open);
+  running.height.reverse();running.enter.reverse();
+  return;
+ }
+ const body=summary.nextElementSibling,opening=!box.open;
+ const closed=summary.offsetHeight+2;
+ box.open=true;
+ const full=box.offsetHeight;
+ if(full<=closed){box.open=opening;return;}
+ box.toggleAttribute('data-closing',!opening);
+ box.setAttribute('data-moving','');
+ const opts={duration:270,easing:'cubic-bezier(.24,.76,.28,1)',direction:opening?'normal':'reverse'};
+ const state={open:opening,
+  height:box.animate([{height:closed+'px'},{height:full+'px'}],opts),
+  enter:body.animate([{opacity:0,transform:'translateY(-7px)'},{opacity:1,transform:'none'}],opts)};
+ digestMotion.set(box,state);
+ const finish=()=>{
+  if(digestMotion.get(box)!==state)return;
+  digestMotion.delete(box);
+  box.open=state.open;
+  box.removeAttribute('data-moving');box.removeAttribute('data-closing');
+ };
+ state.height.onfinish=state.height.oncancel=finish;
+}
+
 function newsDigestCard(d){
  const a=[d.news_digest,d.previous_news_digest,d.news_backfill_digest].filter(item=>item?.summary)
   .sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(quoteTime(b.generated_at)||0)-(quoteTime(a.generated_at)||0))[0]||d.news_digest||{};
@@ -534,14 +569,15 @@ function newsDigestCard(d){
      h('small',{},[newsKind(n),n.source,n.published_at?dateText(n.published_at):''].filter(Boolean).join(' · ')),
      n.article_text_url?newsTextCard(n,n.title,key+'-'+n.id):link(n.title,n.url))));
  };
- const section=(title,key,cls)=>!a[key]?.length?null:h('details',{class:'digest-column','data-reader-key':'digest-'+a.date+'-'+key},
-  h('summary',{class:cls},title+' · '+a[key].length+' 项'),a[key].map((row,i)=>{
+ const section=(title,key,cls)=>!a[key]?.length?null:h('details',{class:'digest-column','data-tone':cls,'data-reader-key':'digest-'+a.date+'-'+key},
+  h('summary',{class:cls,onClick:toggleDigest},h('span',{},title),h('small',{},a[key].length+' 项')),
+  h('div',{class:'digest-pane'},a[key].map((row,i)=>{
    const direction=key==='positives'?'positive':'negative';
    const inferred=cited(row).flatMap(n=>(n.llm_analysis?.sector_impacts||[]).filter(x=>x.direction===direction).map(x=>x.sector_name));
    const sectors=[...new Set(row.sectors?.length?row.sectors:inferred)].filter(Boolean);
    return h('div',{class:'digest-point'},h('p',{},row.text),sectors.length?h('div',{class:'digest-sectors'},
     h('span',{},'影响板块'),sectors.map(name=>pill(name,cls))):null,proof(row,key,i));
-  }));
+  })));
  const count=a.article_count||0,received=a.current_article_count;
  const newCount=ready&&a.date===chinaDay(new Date())&&received>count?received-count:0;
  const prior=Number.isSafeInteger(a.prior_reference_count)?a.prior_reference_count:0;
@@ -988,6 +1024,39 @@ function policyPanel(compact=false){
     (s.last_success?' · 最近成功 '+dateText(s.last_success):'')))):null);
 }
 
+function holdingsPanel(){
+ const host=h('div',{'data-institutional-holdings':true},'正在读取股东披露…');
+ const open=()=>fundAsset('/holdings.js?v=fa6f74f4176d7418')
+  .then(()=>window.GuanlanHoldings(host))
+  .catch(()=>host.replaceChildren('股东披露暂未载入 ',button('重试',open)));
+ open();
+ return host;
+}
+
+// Several head files arrive together. Keep the existing disclosure and the
+// reader's focus intact through that burst, and let an in-flight fold finish.
+let newsPaint;
+function scheduleNewsPaint(){
+ if(newsPaint)return;
+ const started=performance.now();
+ function draw(){
+  newsPaint=0;
+  if(state.page!=='news')return;
+  if(document.hidden){needsPaint=true;return;}
+  if(document.querySelector('.digest-column[data-moving]')&&performance.now()-started<420){
+   newsPaint=setTimeout(draw,95);return;
+  }
+  renderAfterRefresh();
+ }
+ newsPaint=setTimeout(draw,65);
+}
+function refreshNewsSources(sources){
+ const box=document.getElementById('news-source-status');
+ if(!box)return;
+ const fresh=sourceList(sources.filter(s=>s.type!=='market'));
+ if(!box.lastElementChild.isEqualNode(fresh))box.lastElementChild.replaceWith(fresh);
+}
+
 function newsPage(d){
  stopNewsJump?.();
  const tabs=relayOnly&&!state.demo;
@@ -999,7 +1068,7 @@ function newsPage(d){
   }},label);
  })):null;
  let body;
- if(tabs&&newsPageView.section==='news-holdings')body=h('div',{},h('div',{'data-institutional-holdings':true}),
+ if(tabs&&newsPageView.section==='news-holdings')body=h('div',{},holdingsPanel(),
   bookExcerpt('大力引入长期资金是市场稳定的前提',177,'作者对 2024 年市场的观察'));
  else if(tabs&&newsPageView.section==='news-policy')body=h('div',{},policyPanel(),
   bookExcerpt('稳定市场的关键是保持一二级市场的平衡。',177,'作者对 2024 年政策的解读'));
@@ -1150,7 +1219,7 @@ function quickNewsPage(d){
      state.newsSearch=input.value;newsPageView.quickPage=1;renderKeepFocus('news-search',input.selectionStart);})}))),
   h('div',{class:'news-timeline-layout'},
    waiting?h('div',{id:'quick-news-results',class:'panel dispatch-wait','aria-hidden':true,'aria-busy':String(!failed)}):liveTimeline(items,current,timeline),
-   h('div',{class:'stack'},h('details',{class:'panel secondary-details'},h('summary',{},'查看信息源状态'),sourceList(sources)))));
+   h('div',{class:'stack'},h('details',{class:'panel secondary-details',id:'news-source-status','data-reader-key':'news-sources'},h('summary',{},'查看信息源状态'),sourceList(sources)))));
 }
 
 function sourcePermissions(d){const states=d.stock_api_state?.endpoints||d.sources.find(s=>s.id==='stock_api')?.endpoint_status||{};const names={trade_cal:'交易日历',index_classify:'申万行业分类',classify:'申万行业分类',index_member_all:'行业成分',index_member:'行业成分',sw_daily:'申万行业日线',index_daily:'市场指数日线',daily_basic:'个股估值',rt_idx_k:'市场指数快照',rt_sw_k:'行业指数快照',news:'财经资讯'};const entries=Object.entries(states).filter(([,status])=>record(status));return panel('Tushare 服务状态','日线与估值为主；快照和资讯按实际权限分别启用',entries.length?h('div',{class:'sources-list'},entries.map(([key,status])=>{const denied=status.error_code==='api_denied',available=['success','ok','available'].includes(status.status)&&!denied;const label=denied?'当前权限不可用':available?'已取得数据':status.status==='cooldown'?'稍后重试':status.status==='error'?'暂不可用':'待检查';return h('div',{class:'source-row'},h('div',{},h('strong',{},names[key]||'行情服务'),h('p',{},key),h('p',{},status.last_success?`最近成功 ${dateText(status.last_success,false)}`:status.cooldown_until?`下次检查 ${dateText(status.cooldown_until,false)}`:'尚无成功记录')),h('span',{class:`source-state ${available?'ok':''}`},label));})):empty('服务状态待更新','以各项服务的实际成功记录为准，不默认所有接口均已开通。'));}

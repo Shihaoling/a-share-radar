@@ -26,9 +26,9 @@
 
   function repaint() {
     const scene=localScene(new Date());
-    // The reflection crosses the screen over twelve hours. Sample once per minute.
-    // Leave the inherited styles alone while WebKit is scrolling the page.
-    const x=Math.round(scene.reflection*10)/10+'%';
+    // A root custom property can invalidate every translucent surface. Keep
+    // the continuous dawn/dusk colours but move the reflection in 2% steps.
+    const x=Math.round(scene.reflection/2)*2+'%';
     if(lastLight===x+scene.light)return;
     lastLight=x+scene.light;
     root.style.setProperty('--market-daylight',scene.light.toFixed(5));

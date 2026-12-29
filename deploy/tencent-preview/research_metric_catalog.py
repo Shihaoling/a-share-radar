@@ -157,8 +157,14 @@ def parse_page(raw):
     if page == "valuations":
         for key in ("asset_kind","metric","taxonomy","query","sort"):
             value = raw.get(key)
-            if isinstance(value,str) and len(value) <= 80:
+            if isinstance(value,str) and len(value) <= (90 if key=="query" else 80):
                 output[key] = value
+        if output.get("asset_kind") == "fund":
+            family, offset = raw.get("family"), raw.get("offset")
+            if isinstance(family, str) and re.fullmatch(r"[\w -]{1,40}", family):
+                output["family"] = family
+            if type(offset) is int and 0 < offset < 100000 and offset % 25 == 0:
+                output["offset"] = offset
         if (output.get("asset_kind")=="index" and output.get("metric")=="index_ranks"
                 and raw.get("index_years") in ("0","1","3","5","10") and isinstance(raw.get("visible_indices"),list)):
             output["title"]="指数估值分位"

@@ -32,6 +32,7 @@
         <div id="assistant-turns" role="log" aria-label="研究对话" aria-live="polite"></div>
       </div>
       <form id="assistant-form" class="assistant-form">
+        <span class="assistant-snow" aria-hidden="true"></span>
         <div class="assistant-effort-row">
           <span id="assistant-effort-label">回答深度</span>
           <div id="assistant-effort" class="assistant-effort" role="group" aria-labelledby="assistant-effort-label">
@@ -64,7 +65,7 @@
   const storageKey = 'guanlan.assistant.conversation';
   const batchSize = 4;
   const guestTurns = [];
-  const sourceLinks = new Set(['/valuations/','/funds/', '/funds/otc.html', '/#funds', '/#funds-otc', './#overview', './#news', './#trend', '/#overview', '/#indices', '/#sectors', '/#stocks', '/#trend', '/#news', '/#reports',
+  const sourceLinks = new Set(['/valuations/','/#valuations','/funds/', '/funds/otc.html', '/#funds', '/#funds-otc', './#overview', './#news', './#trend', '/#overview', '/#indices', '/#sectors', '/#stocks', '/#trend', '/#news', '/#reports',
     '/#news-announcements', '/#news-sectors', '/#news-summary', '/#news-policy', '/#news-holdings', '/metrics/', '/account/', '/admin/', '/training-progress/']);
   const titles = {stocks:'股票',overview:'市场总览', sectors:'板块雷达', news:'A股关联资讯', reports:'研报', 'report-reader':'研报阅读', trend:'趋势观察室',
     valuations:'估值筛选', funds:'场内基金', 'otc-funds':'场外公募', settings:'数据设置', asset:'研究详情', sector:'板块详情', account:'账户',
@@ -103,7 +104,7 @@
     try {localStorage.setItem(effortKey,selectedEffort);} catch {}
     paintEffort();
   });
-  if (!window.GuanlanGlass) import('/liquid-glass.js?v=54104811ee7de8d4').then(paintEffort).catch(()=>{});
+  if (!window.GuanlanGlass) import('/liquid-glass.js?v=dc838bcbc8f5e331').then(paintEffort).catch(()=>{});
   paintEffort();
   let focusedFund = '';
   function pageContext() {
@@ -415,9 +416,11 @@
     // A failed module URL can stay failed for the whole lifetime of a tab.
     return viewLoad??=loadViews().catch(loadViews).catch(()=>{});
   }
+  let parkedSelection, composingDraft=false;
   function display(open,quiet=false) {
     if (expanded === open) return;
     expanded = open;
+    if(!open)parkedSelection=null;
     toggle.setAttribute('aria-expanded', String(open));
     shade.hidden=false;
     document.documentElement.classList.toggle('has-research-dock',open);
@@ -430,7 +433,7 @@
       syncPage();
       if (request) close.focus({preventScroll:true});
       else refreshAccount(true).then(() => {
-        if (!quiet && expanded && !request && !dock.contains(document.activeElement)) {
+        if (!quiet && expanded && !request && !document.hidden && !dock.contains(document.activeElement)) {
           const focus=matchMedia('(pointer:coarse)').matches?close:input;
           focus.focus({preventScroll:true});
         }
@@ -443,7 +446,7 @@
       toggle.focus({preventScroll:true});
     }
     dock.inert = !open;
-    if(!quiet&&open&&!request&&!matchMedia('(pointer:coarse)').matches)input.focus({preventScroll:true});
+    if(!quiet&&open&&!request&&!document.hidden&&!matchMedia('(pointer:coarse)').matches)input.focus({preventScroll:true});
     if(animate&&innerWidth<=620)shade.animate({opacity:open?[0,1]:[1,0]},{duration:open?210:185,easing:'ease-out'});
     if (reveal && animate) {
       reveal.reverse();
@@ -698,7 +701,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=1525c723d5380a71');
+  const guides=()=>import('/assistant-guide.js?v=8f0b5ba11070bd49');
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,
@@ -1123,7 +1126,7 @@
       clearTimeout(timer);
       request = undefined;
       sync();
-      if (!dock.hidden && (document.activeElement === stop || document.activeElement === document.body)) input.focus({preventScroll:true});
+      if (!document.hidden && !dock.hidden && (document.activeElement === stop || document.activeElement === document.body)) input.focus({preventScroll:true});
       compressHistory();
     }
   }
@@ -1206,8 +1209,27 @@
     } catch { notice = '暂时无法加载更早的对话。'; }
     finally { loading = false; sync(); }
   });
+  // WebKit can continue painting a blinking caret without any page timer.
+  // Never commit an IME composition or reopen a touch keyboard on resume.
+  input.addEventListener('compositionstart',()=>{composingDraft=true;});
+  input.addEventListener('compositionend',()=>{composingDraft=false;});
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !dock.hidden) refreshAccount();
+    if (document.hidden) {
+      if (expanded && document.activeElement===input && !composingDraft && !matchMedia('(pointer:coarse)').matches) {
+        parkedSelection=[input.selectionStart,input.selectionEnd,input.selectionDirection,input.scrollTop];
+        input.blur();
+      }
+      return;
+    }
+    const selection=parkedSelection;
+    parkedSelection=null;
+    if(!expanded||dock.hidden||dock.inert)return;
+    if(selection&&!input.disabled&&document.activeElement===document.body){
+      input.focus({preventScroll:true});
+      input.setSelectionRange(selection[0],selection[1],selection[2]);
+      input.scrollTop=selection[3];
+    }
+    refreshAccount();
   });
   stop.addEventListener('click', () => request?.abort());
   input.addEventListener('input', () => {delete input.dataset.suggested;sync();});

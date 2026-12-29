@@ -33,6 +33,33 @@ class AssistantTests(unittest.TestCase):
         directory.mkdir(exist_ok=True)
         (directory / filename).write_text(json.dumps(payload, ensure_ascii=False))
 
+    def test_val_screen_uses_exact_fund_share_class_and_combined_filters(self):
+        from research_metric_catalog import parse_page
+        screen = dict(schema_version=1, kind="fund", generated_at="2026-11-21T06:00:00+08:00",
+                      labels=["宽基与指数", "货币型", "甲管理", "沪深300", "", "元"], rows=[
+            ["123456.SH","中证Ａ",None,"2026-11-20",{"premium_pct":[0,0]}],
+            ["123456.OF","天天A",None,"2026-11-17",{"money_annual_pct":[0,None,"2026-11-20"]}],
+            ["123457.SH","中证A",None,"2026-11-20",{"premium_pct":[4,None,None,False]}],
+            ["123458.SH","中证A",None,"2026-11-20",{"premium_pct":[-1,40]}],
+        ], facts=[[0,2,3,1.2,None,5],[1,2,4,1,"2026-11-18",5,None,[100,0]],[0,2,3],[0,2,3]])
+        self.write(self.root/"request-usage", "public-fund-screen.json", screen)
+        def run(metric, stamp=None, **kw):
+            context = parse_page(dict(page="valuations", asset_kind="fund", metric=metric, **kw))
+            return self.store.valuations([], stamp, context)
+        result = run("premium_pct", taxonomy="场内基金", family="宽基与指数", sort="pct", query="甲管理 ３００ 中证a")
+        self.assertEqual(result.count, 2)
+        self.assertEqual([r["value"] for r in result.facts["first_results"]], [0,-1])
+        self.assertEqual(run("premium_pct", bin_min=-1, bin_max=0).count, 1)
+        self.assertEqual(run("premium_pct", family="货币型").count, 0)
+        self.assertEqual(run("money_annual_pct", "2026-11-17").count, 0)
+        money = run("money_annual_pct", "2026-11-20", family="货币型", lo=0).facts["first_results"][0]
+        self.assertEqual((money["code"],money["income_per_shares"]), ("123456.OF",{"shares":100,"income":0}))
+        reference = run("directory", query="123456.of").facts["first_results"][0]
+        self.assertNotIn("value", reference)
+        self.assertEqual(reference["unit_nav_reference"]["as_of"], "2026-11-18")
+        self.assertEqual(run("directory", sort="high").count, 4)
+        self.assertNotIn("offset",parse_page(dict(page="valuations",asset_kind="fund",offset=-25)))
+
     def test_plan_can_only_read_fixed_skills(self):
         for candidates in [
             [{"id": "../../admin", "terms": [], "date": None}],

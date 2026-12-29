@@ -286,9 +286,8 @@
   outline-offset:-3px;
   z-index:3;
 }
-.glass-optics-defs {position:absolute;pointer-events:none}
 .glass-nav-lens {
-  position:absolute;inset:0 auto auto 0;z-index:2;pointer-events:none;
+  position:absolute;inset:0 auto auto 0;z-index:0;pointer-events:none;transform-origin:0 0;
   display:none;overflow:hidden;border-radius:13px;contain:paint;
   background:
     var(--glass-reflection,radial-gradient(ellipse at 13% -48%,#a8d8ff83,transparent 64%)),
@@ -302,16 +301,6 @@
   content:"";position:absolute;inset:0;border:1px solid var(--glass-lens-rim,#b5deffb0);border-radius:inherit;
   box-shadow:inset 0 1px 1px var(--glass-lens-shine,#e4f2ffb0),inset 1px 0 1px #a4d8ff6b,
     inset -1px -2px 2px #6cbcf195;
-}
-.glass-nav-sample {position:absolute;left:0;top:0}
-.nav .glass-nav-copy {
-  position:absolute;max-width:none;margin:0;min-width:0;color:#f5fbff;
-  background:none;border:none;box-shadow:none;outline:none;
-}
-.nav .glass-nav-copy svg {color:#c4e6ff}
-.glass-nav-moving .glass-nav-lens {
-  will-change:transform;
-  filter:brightness(1.09) saturate(1.12);
 }
 @media (prefers-contrast:more) {
   :root[data-market-theme] {--glass-tint:var(--market-surface)}

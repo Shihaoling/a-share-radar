@@ -870,15 +870,91 @@ class Published:
                             "day 按日、month 按月。按实际样本区间解读。缺值不可作为零。")
         return Evidence("指数估值分位 · "+interval,"/valuations/",max(dates,default=""),len(rows),facts)
 
+    def fund_screen(self, packet, metric, terms, requested, context):
+        """Read the same joined share-class snapshot and ordering as the open table."""
+        labels, rows, facts = packet["labels"], packet["rows"], packet["facts"]
+        directory = metric == "directory"
+        words = unicodedata.normalize("NFKC", context.get("query", "")).lower().split()
+        def label(i):
+            return labels[i] if type(i) is int and 0 <= i < len(labels) and isinstance(labels[i], str) else ""
+
+        def bounds(value, lower, upper):
+            if lower not in context and upper not in context:
+                return True
+            return number(value) and context.get(lower, -math.inf) <= value <= context.get(upper, math.inf)
+
+        matches = []
+        for i, (code, name, market, day, cells) in enumerate(rows):
+            market = market or ("场外公募" if code.endswith(".OF") else "场内基金")
+            if context.get("taxonomy") and market != context["taxonomy"]:
+                continue
+            ref = facts[i]
+            family = label(ref[0])
+            if context.get("family") and context["family"] != family:
+                continue
+            if words or terms:
+                search = [name or code, code, label(ref[1]), label(ref[2]), family]
+                text = unicodedata.normalize("NFKC", " ".join(search)).lower()
+                if not all(word in text for word in words) or terms and not relevance(terms, *search, market):
+                    continue
+            if directory:
+                value, pct = None, None
+                as_of = (ref[4] or day) if len(ref) > 4 and number(ref[3]) else None
+                rank = code
+            else:
+                cell = cells.get(metric) or []
+                if len(cell) < 2 or not number(cell[0]) or len(cell) > 3 and cell[3] is False:
+                    continue
+                value, pct = cell[:2]
+                as_of = (cell[2] if len(cell) > 2 else None) or day
+                if not bounds(value, "lo", "hi") or not bounds(pct, "plo", "phi"):
+                    continue
+                if not context.get("bin_min", -math.inf) < value <= context.get("bin_max", math.inf):
+                    continue
+                rank = (pct if number(pct) else math.inf, value) if context.get("sort") == "pct" else value
+            if not requested or as_of == requested:
+                matches.append((rank, i, value, pct, as_of))
+        matches.sort(key=lambda item:item[0], reverse=not directory and context.get("sort") == "high")
+        offset = 0 if terms or requested else context.get("offset", 0)
+        results = []
+        for _, i, value, pct, as_of in matches[offset:offset + 12]:
+            code, name, market, day, cells = rows[i]
+            ref = facts[i]
+            item = {"code":code, "name":name, "family":label(ref[0]), "manager":label(ref[1]),
+                    "benchmark":label(ref[2]), "as_of":as_of}
+            if not directory:
+                item.update(value=value, percentile=pct)
+            if len(ref) > 5 and number(ref[3]):
+                item["unit_nav_reference"] = {"value":ref[3], "as_of":ref[4] or day, "currency":label(ref[5])}
+            annual = cells.get("money_annual_pct")
+            if annual and len(annual) >= 3:
+                item["money_annual_pct"] = annual[0]
+                item["income_date"] = annual[2]
+            if len(ref) > 7 and ref[7]:
+                item["income_per_shares"] = {"shares":ref[7][0], "income":ref[7][1]}
+                if len(ref[7]) > 2:
+                    item["income_date"] = ref[7][2]
+            results.append(item)
+        return Evidence("估值筛选", "/#valuations", date_of(packet.get("generated_at") or packet.get("as_of")),
+                        len(matches), {"kind":"fund", "metric":metric, "filters":context, "count":len(matches),
+                                       "offset":offset, "first_results":results})
+
     def valuations(self, terms, requested, context=None):
         context = context or {}
         kind = context.get("asset_kind", "sector")
         metric = context.get("metric") or {"sector":"pe","fund":"premium_pct"}.get(kind,"pe_ttm")
         if kind == "index" and metric == "index_ranks" and context.get("index_years") in ("0","1","3","5","10"):
             return self.index_ranks(terms, requested, context)
+        if kind == "fund":
+            screen = self.load(self.state / "request-usage", "public-fund-screen.json")
+            if (screen.get("schema_version") == 1 and screen.get("kind") == "fund"
+                    and isinstance(screen.get("labels"), list) and isinstance(screen.get("facts"), list)
+                    and isinstance(screen.get("rows"), list) and len(screen["facts"]) == len(screen["rows"])):
+                return self.fund_screen(screen, metric, terms, requested, context)
         file = "fund-valuations" if kind == "fund" else "valuation-history"
         catalog = self.load(self.out / file, "catalog.json")
         target = context.get("taxonomy")
+        words = unicodedata.normalize("NFKC", context.get("query", "")).lower().split()
         category = {}
         if kind == "sector" and target:
             for s in self.load(self.site,"sector-catalog.json").get("items",[]):
@@ -910,7 +986,7 @@ class Published:
             if target and target not in (tax,display):
                 continue
             name = labels.get(code) or entity.get("name") or code
-            if context.get("query", "").casefold() not in (code+" "+name).casefold():
+            if words and not all(word in unicodedata.normalize("NFKC", name+" "+code).lower() for word in words):
                 continue
             if terms and not relevance(terms, code, name, display or tax):
                 continue

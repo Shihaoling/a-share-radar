@@ -21,6 +21,14 @@ def check(browser, width):
     rows.extend([["002000.SZ", "其他科技", "A股", date, {"pb": [1, 1, None, False]}],
                  ["002001.SZ", "缺项科技", "A股", date, {}]])
 
+    fund_reads = []
+    fund = dict(schema_version=1,kind='fund',projected_flows=True,
+        categories={'场内基金':['宽基与指数'],'场外公募':['货币型','QDII']},
+        labels=['宽基与指数','甲管理','测试300 000300.SH','元/份','volume','份',date,'货币型','乙管理','', 'QDII'],
+        rows=[['123456.SH','测试ETF',None,date,{'premium_pct':[0,0]}],
+              ['123456.OF','测试货币',None,date,{'money_annual_pct':[0,None,date]}],
+              ['001111.OF','海外份额',None,date,{}]],
+        facts=[[0,1,2,1.02,None,3,[4,1000,5,6]],[7,8,9,None,None,None,None,[10000,0]],[10,1,9]])
     def respond(route):
         u = urlsplit(route.request.url)
         path = u.path
@@ -56,6 +64,16 @@ def check(browser, width):
             return route.fulfill(json={"schema_version": 1, "items": [
                 {"kind": "index", "name": "示例", "code": "000300.SH", "as_of": date,
                  "metrics": {"pe": {"value": 20}, "pb": {"value": 1.7}}}]})
+        if path == "/data/fund-primary.json":
+            fund_reads.append("preview")
+            return route.fulfill(json=dict(fund,primary="premium_pct",rows=fund["rows"][:1],
+                facts=fund["facts"][:1],groups=[["场内基金",1,["premium_pct"]],["场外公募",2,["money_annual_pct"]]]))
+        if path == "/data/fund-screen.json":
+            fund_reads.append("full")
+            return route.fulfill(json=fund)
+        if path == "/data/fund-valuations/liquidity.json":
+            fund_reads.append("liquidity")
+            return route.fulfill(status=503)
         if path == "/data/stock-primary.json":
             stocks.append("preview")
             return route.fulfill(json={"schema_version": 1, "kind": "stock", "primary": "pe_ttm",
@@ -119,6 +137,35 @@ def check(browser, width):
     expect(row.locator("a")).to_have_text(name)
     assert page.evaluate("GuanlanScreenContext()") == before
     assert page.url == HOST + "/valuations/?kind=index&metric=pb"
+    page.locator("#vd-tabs [data-kind=fund]").click()
+    expect(page.locator("#index-ranks")).to_be_hidden()
+    expect(page.locator("#vd-rows")).to_contain_text("测试ETF")
+    expect(page.locator("#vd-rows")).to_contain_text("1.0200 元/份")
+    expect(page.locator("#vd-rows")).to_contain_text("1,000 份")
+    assert fund_reads == ["preview"]
+    page.fill("#vd-lo", "8")
+    page.locator("#vd-presets [data-metric=money_annual_pct]").click()
+    expect(page.locator("#vd-rows")).to_contain_text("123456.OF")
+    expect(page.locator("#vd-rows")).to_contain_text("0.0000 %")
+    expect(page.locator("#vd-rows")).to_contain_text("每万份")
+    screen = page.evaluate("GuanlanScreenContext()")
+    assert screen["family"] == "货币型" and screen["taxonomy"] == "" and screen["metric"] == "money_annual_pct"
+    expect(page.locator("#vd-plo")).to_be_hidden()
+    expect(page.locator("#vd-lo")).to_have_value("")
+    page.locator("#vd-presets [data-metric=directory]").click()
+    expect(page.locator("#vd-rows tr")).to_have_count(3)
+    expect(page.locator("#vd-sort")).to_be_hidden()
+    expect(page.locator("#vd-chart")).to_be_hidden()
+    page.fill("#vd-search", "甲管理 ０００３００")
+    expect(page.locator("#vd-rows tr")).to_have_count(1)
+    expect(page.locator("#vd-rows")).to_contain_text("123456.SH")
+    page.fill("#vd-search", "")
+    page.select_option("#vd-family","QDII")
+    expect(page.locator("#vd-rows tr")).to_have_count(1)
+    expect(page.locator("#vd-rows")).to_contain_text("海外份额")
+    page.locator("#vd-reset").click()
+    expect(page.locator("#vd-metric")).to_have_value("premium_pct")
+    assert fund_reads == ["preview","full"]
     assert not errors, errors
     context.close()
 

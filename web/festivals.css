@@ -51,7 +51,7 @@
     linear-gradient(135deg,color-mix(in srgb,var(--fest-gilt) 24%,var(--fest-sky)),color-mix(in srgb,var(--fest-bay) 69%,var(--fest-ink)) 46%,var(--fest-sky) 77%,color-mix(in srgb,var(--fest-mist) 41%,var(--fest-ink)));
   box-shadow:0 4px 13px -6px #01274773,inset 0 -1px 6px #fae9ab3a
 }
-[data-festival] #app .sidebar .nav .glass-nav-copy svg {color:var(--fest-gilt)}
+[data-festival] #app .sidebar .nav button.active svg {color:var(--fest-gilt)}
 #app .shore:has(.festival-shore)>svg {display:none}
 #app .shore .festival-shore {position:absolute;inset:0;margin:auto;height:min(100%,238px);
   mask-image:linear-gradient(transparent,#000 19%,#000 74%,transparent)}
@@ -70,17 +70,19 @@
 
 /* A shallow drift straddles just the top rim. Two banks share one small,
    local silhouette. The loose grains rise once per visit to the input. */
-#app .search-snow {
+#app .search-snow,
+:root[data-snow-cap] #research-assistant .assistant-snow {
   position:absolute;z-index:1;inset:-10px 10px auto;height:14px;
   pointer-events:none;user-select:none;
   --snow-bank:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 14' preserveAspectRatio='none'%3E%3Cpath fill='%23b9cfe3' d='M1 10Q3 6 11 6Q19 1 29 4Q41-1 49 4Q54 3 62 6Q66 5 74 7Q91 2 100 6Q108 5 115 8L147 9Q152 11 144 11H100Q95 15 90 12Q81 10 68 11L41 12Q32 12 26 13Q19 13 16 11Q2 13 1 10Z'/%3E%3Cpath fill='%23fafdff' d='M1 10Q3 5 11 5Q16 1 28 3Q40-2 49 3Q56 2 62 5Q68 4 74 6Q90 1 100 5Q108 4 115 7Q123 6 130 8Q145 7 149 10Q119 10 103 9Q94 12 89 10Q65 8 47 10T25 11Q18 9 14 10Z'/%3E%3Cpath fill='%23e3f0fa' d='M15 8Q23 5 36 6Q28 6 25 9L18 8M64 8Q77 8 84 6Q81 8 72 9Z'/%3E%3C/svg%3E")
 }
-#app .search-snow::before,#app .search-snow::after {
+:is(#app .search-snow,:root[data-snow-cap] #research-assistant .assistant-snow)::before,
+:is(#app .search-snow,:root[data-snow-cap] #research-assistant .assistant-snow)::after {
   content:"";position:absolute;bottom:0;left:0;width:min(43%,153px);height:100%;
   background:var(--snow-bank) center / 100% 100% no-repeat;
   transform-origin:50% 70%
 }
-#app .search-snow::after {left:auto;right:1%;width:min(26%,90px);height:76%;bottom:1px;scale:-1 1}
+:is(#app .search-snow,:root[data-snow-cap] #research-assistant .assistant-snow)::after {left:auto;right:1%;width:min(26%,90px);height:76%;bottom:1px;scale:-1 1}
 #app .search-snow i {
   --lift:-9px;--drift:6px;position:absolute;top:7px;width:3px;height:3px;border-radius:50%;
   background:#fff;box-shadow:2px 1px 0 -1px #edf8ff,0 1px 1px #47566e40
@@ -653,7 +655,7 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
     --gl-clear:var(--gl-beam),var(--gl-caustic),var(--gl-chip)
   }
   :root[data-almanac] #app :is(.brand h1,.breadcrumb,.mast-wordmark,.top-actions .outline-button,#overview-jump) {color:var(--frame-text)}
-  :root[data-almanac] #app :is(.sidebar .nav.glass-nav-ready>button.active,.training-progress-link) {color:var(--frame-hue)}
+  :root[data-almanac] #app .training-progress-link {color:var(--frame-hue)}
   :root[data-almanac] #app .topbar :is(.market-search,.outline-button) {
     border-color:var(--frame-edge);background-color:color-mix(in srgb,var(--market-surface) 74%,var(--market-sky-top));
     box-shadow:inset 0 1px 1px var(--gl-bright),0 2px 5px -4px var(--frame-hue)
@@ -786,4 +788,42 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
   }
   :root[data-almanac] .io-plot text.io-positive {fill:var(--gain-ink);stroke:var(--gain-tint)}
   :root[data-almanac] .io-plot text.io-negative {fill:var(--loss-ink);stroke:var(--loss-tint)}
+}
+
+/* Local tint and a static snowbank share the workbench almanac. */
+:root #research-assistant #assistant-form {
+  position:relative;isolation:isolate;
+  --composer:var(--frame-hue,var(--market-link,var(--assistant-key)));
+  --wash:color-mix(in srgb,var(--composer) 8%,var(--assistant-sheet));
+  background:linear-gradient(132deg,var(--wash),var(--assistant-sheet) 78%);
+  border-color:color-mix(in srgb,var(--composer) 22%,var(--assistant-edge));
+  box-shadow:inset 0 1px 0 var(--assistant-rim),0 3px 10px #0b305509;
+}
+:root #research-assistant #assistant-form:focus-within {
+  border-color:color-mix(in srgb,var(--composer) 68%,var(--assistant-edge));
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--composer) 10%,transparent),inset 0 1px 0 var(--assistant-rim);
+}
+#research-assistant .assistant-form .assistant-effort {
+  --assistant-key:var(--frame-hue,var(--market-link,#19566d));
+  border-color:color-mix(in srgb,var(--assistant-key) 20%,transparent);
+}
+#research-assistant .assistant-form textarea {
+  padding:9px 10px;margin:5px 0 6px;border-radius:11px;
+  background:color-mix(in srgb,var(--assistant-sheet) 75%,var(--assistant-base));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--composer) 13%,transparent);
+}
+#research-assistant .assistant-form-bar #assistant-send {
+  background:linear-gradient(145deg,color-mix(in srgb,var(--composer) 74%,#233349),color-mix(in srgb,var(--composer) 60%,#142338));
+  color:#fff;border-radius:12px;
+}
+:root:is([data-market-theme=night],[data-market-theme=dusk]) #research-assistant .assistant-form-bar #assistant-send {
+  background:color-mix(in srgb,var(--composer) 85%,white);color:#102439;
+}
+:root[data-snow-cap] #research-assistant .assistant-snow {display:block;inset:-10px 9px auto;height:13px;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-snow-cap] #research-assistant .assistant-snow {animation:assistant-snow-settle .44s cubic-bezier(.23,.78,.2,1) both}
+  @keyframes assistant-snow-settle{from{opacity:.3;transform:translateY(-4px) scaleY(.5)}to{opacity:1;transform:none}}
+}
+@media(forced-colors:active),(prefers-contrast:more),print,(max-height:520px){
+  :root[data-snow-cap] #research-assistant .assistant-snow {display:none}
 }

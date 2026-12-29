@@ -89,7 +89,7 @@ window.GuanlanValuations = (() => {
     const text=value!==0&&Math.abs(value)<.01?value.toLocaleString('zh-CN',{maximumSignificantDigits:3}):formats.format(value);
     return text+(unit?' '+unit:'');
   }
-  function flowLine(kind,raw,quote,visibleDay,bar,compact=false){
+  function flowLine(kind,raw,quote,visibleDay,bar,compact=false,projected){
     const code=codeOf(raw), node=el('small',null,'val-inline-flow');
     const cash=kind==='fund'&&code.endsWith('.OF');
     const datedIndex=kind==='index'&&Boolean(visibleDay);
@@ -99,7 +99,7 @@ window.GuanlanValuations = (() => {
     const url=kind==='index'?'/data/index-liquidity.json':kind==='sector'?'/data/workspace-liquidity.json':full;
     const cached=store.get(url)?.value?.items?.[kind+':'+code]||{};
     // A cancelled read on navigation is not an absent index/sector file.
-    const close=read(url).catch(()=>url!==full&&!leaving&&!window.GuanlanLeaving?.()?read(full):null)
+    const close=projected?Promise.resolve(projected):read(url).catch(()=>url!==full&&!leaving&&!window.GuanlanLeaving?.()?read(full):null)
       .then(p=>p?.items?.[kind+':'+code]||cached).catch(()=>cached);
     function paint(row,live){
       const expected=kind==='fund'&&!cash&&window.GuanlanMainlandDay?.();
@@ -132,6 +132,7 @@ window.GuanlanValuations = (() => {
     }
     if(kind==='fund'&&!cash){
       node.dataset.etfFlow=code;
+      watchFunds();
       const liveUrl='/data/etf-liquidity.json';
       const lastLive=()=>store.get(liveUrl)?.value?.items?.[code];
       paint(cached,lastLive());
@@ -177,14 +178,22 @@ window.GuanlanValuations = (() => {
   function refreshListedEtfs(){
     if(!document.hidden&&inCnMarketHours())document.querySelectorAll('[data-etf-flow]').forEach(n=>n.refreshEtfFlow?.());
   }
-  function watch(fn,ms){
-    let id=document.hidden?0:setInterval(fn,ms);
+  function watch(selector,fn,ms){
+    let id;
+    const stop=()=>{if(id)clearInterval(id);id=0;};
+    const tick=()=>{
+      if(document.hidden||!document.querySelector(selector))stop();
+      else fn();
+    };
+    function start(){if(!id&&!document.hidden)id=setInterval(tick,ms);}
     document.addEventListener('visibilitychange',()=>{
-      clearInterval(id);
-      if(!document.hidden){id=setInterval(fn,ms);fn();}
+      if(document.hidden)stop();
+      else if(document.querySelector(selector)){start();fn();}
     });
+    start.resume=()=>{if(!id&&!document.hidden&&document.querySelector(selector)){start();fn();}};
+    return start;
   }
-  watch(refreshListedEtfs,30000);
+  const watchFunds=watch('[data-etf-flow]',refreshListedEtfs,30000);
   let chartReader;
   function loadHistory(){
     if(!chartReader)chartReader=new Promise((resolve,reject)=>{
@@ -307,7 +316,7 @@ window.GuanlanValuations = (() => {
       if(s&&!s.waiting)void refreshCapital(host,s,s.kind,s.code);
     });
   }
-  watch(refreshVisibleCapital,60000);
+  const watchCapital=watch('[data-capital-host]',refreshVisibleCapital,60000);
   // An offscreen index card has three independent data sources. Avoid
   // competing for bandwidth with the visible quote and minute cash flow.
   function arrive(entries){
@@ -330,7 +339,7 @@ window.GuanlanValuations = (() => {
     let s=mounted.get(host);
     if(s?.id!==id) {
       const head=el('header',null,'val-heading'), chart=el('section',null,'val-valuation'), flow=el('section'), body=el('div',null,'val-body');
-      const link=el('a','估值筛选 ↗');link.href='/valuations/';
+      const link=el('a','估值筛选 ↗');link.href='/#valuations';
       head.append(el('h2',host.hasAttribute?.('data-lazy-study')&&name?name+'研究':'标的研究'),link);
       const star=window.GuanlanFavorites?.button(kind,code,name||code);if(star)head.append(star);
       const capital=el('section',null,'val-capital');
@@ -362,6 +371,7 @@ window.GuanlanValuations = (() => {
       }
       return;
     }
+    watchCapital();
     void refreshCapital(host,s,kind,code);
     const sig=JSON.stringify(s.live||{});
     if(sig!==s.liveSig){s.liveSig=sig;renderLiquidity(s.flow,s.packet,s.live,kind,code);}
@@ -413,5 +423,6 @@ window.GuanlanValuations = (() => {
       s.loaded=Date.now()+12000;
     }).finally(()=>{s.loading=false;});
   }
-  return {mount,detail,daily,fundCard,fmt,flowLine,inCnMarketHours,labels,read,codeOf,loadHistory};
+  function resumeFlows(){watchFunds.resume();watchCapital.resume();}
+  return {resumeFlows,mount,detail,daily,fundCard,fmt,flowLine,inCnMarketHours,labels,read,codeOf,loadHistory};
 })();

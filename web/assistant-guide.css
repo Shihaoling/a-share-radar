@@ -40,13 +40,13 @@
 .ag-reader .cy-head [hidden]{display:none!important}
 .ag-reader .cy-status{align-items:center;flex-wrap:wrap;gap:5px 10px}
 .ag-reader .ag-selected,.ag-mark{
-  outline:2px solid #17a8c7!important;outline-offset:3px;
-  box-shadow:0 0 0 6px #2cbcd021!important;border-radius:10px;scroll-margin:76px 12px;
+  outline:2px solid var(--market-link,#17a8c7)!important;outline-offset:3px;
+  box-shadow:0 0 0 6px color-mix(in srgb,var(--market-link,#17a8c7) 12%,transparent)!important;border-radius:10px;scroll-margin:76px 12px;
 }
 @media(prefers-reduced-motion:no-preference){
   .ag-mark,.ag-reader .ag-selected{animation:ag-locate .5s ease-out}
   .ag-strip{animation:ag-light .18s ease-out}
-  @keyframes ag-locate{from{outline-offset:10px;outline-color:#2ab4c923}to{outline-offset:3px;outline-color:#17a8c7}}
+  @keyframes ag-locate{from{outline-offset:8px}to{outline-offset:3px}}
 }
 @media(max-width:600px){
   #research-assistant button.ag-open{min-height:38px}
@@ -67,8 +67,9 @@
 /* The preview stays on the real control, including in a scrolling dialog. */
 .ag-sliding {scroll-behavior:auto!important;scroll-snap-type:none!important;overflow-anchor:none}
 .ag-preview {
-  outline:2px solid #0bacbb!important;outline-offset:2px;
-  box-shadow:0 0 0 6px #21c3cd32,inset 0 0 0 90px #3bceda23!important;
+  --ag-halo:color-mix(in srgb,var(--market-link,#0bacbb) 14%,transparent);
+  outline:2px solid var(--market-link,#0bacbb)!important;outline-offset:2px;
+  box-shadow:0 0 0 6px var(--ag-halo),inset 0 0 0 90px var(--ag-halo)!important;
 }
 #research-assistant button.ag-open.ag-preview {opacity:1}
 /* Keep the focus ring inside clipped metric grids and snapping rails. */
@@ -82,7 +83,7 @@
   border-right-color:transparent;background:none;
 }
 :is([data-market-theme=night],[data-market-theme=dusk]) :is(.ag-preview,.ag-mark) {
-  outline-color:#66e9e4!important;
+  outline-color:var(--market-link,#66e9e4)!important;
 }
 @media(prefers-reduced-motion:no-preference){
   .ag-preview {animation:ag-press .22s ease-out}
@@ -156,4 +157,9 @@ html.ag-guiding dialog.ag-host[open] {
   html.ag-guiding #research-assistant .assistant-form-bar>span,
   html.ag-guiding #research-assistant #assistant-page-context {display:none}
   html.ag-guiding #research-assistant .assistant-form-bar .assistant-search-mode {display:none}
+}
+
+@media(max-width:1179px){
+  html.ag-guiding #research-assistant .assistant-form textarea {margin:2px 0 3px;padding-inline:8px}
+  html.ag-guiding #research-assistant .assistant-snow {inset:-8px 10px auto;height:10px}
 }

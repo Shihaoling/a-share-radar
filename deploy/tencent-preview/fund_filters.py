@@ -1,5 +1,6 @@
 """Public, compact screener attributes. Join by the full share-class identifier."""
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import json
 import math
 import re
@@ -7,7 +8,7 @@ import re
 from public_snapshot_db import file_version
 
 DIRECTORIES = ("request-usage/public-funds.json", "request-usage/public-otc-funds.json",
-               "quote-output/money-fund-yields.json")
+               "quote-output/money-fund-yields.json", "quote-output/fund-valuations/liquidity.json")
 CATEGORIES = {"index":"宽基与指数","sector":"行业主题","bond":"债券型","cash":"货币型","reit":"REITs",
               "overseas":"跨境","commodity":"商品","strategy":"策略","active":"主动管理","mixed":"混合型",
               "other":"其他场内基金"}
@@ -30,14 +31,16 @@ def number(value):
     return type(value) in (float,int) and math.isfinite(value)
 
 
-def dated(value):
+def dated(value, through):
     try:
-        return date.fromisoformat(value).isoformat()==value
+        return date.fromisoformat(value).isoformat()==value and value <= through
     except (TypeError,ValueError):
         return False
 
 
-def attributes(state, screen, catalog):
+def attributes(state, screen, catalog, *, through=None):
+    through = through or datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+
     def read(index):
         path = state / DIRECTORIES[index]
         if not path.exists():
@@ -61,6 +64,10 @@ def attributes(state, screen, catalog):
                 group = next((CATEGORIES[t] for t in tags if t in CATEGORIES),"")
             benchmark = " ".join(filter(None,(text(fund.get("index_name")),text(fund.get("index_code")))))
             directory[code] = (group or "其他",text(fund.get("manager")),benchmark)
+    # One dated figure per share class replaces the separate, multi-megabyte
+    # liquidity download in the screener. Detail pages keep the full record.
+    liquidity = read(3)
+    flows = liquidity.get("items") if liquidity.get("schema_version")==1 else None
     cash = read(2)
     returns = cash.get("items",{}) if cash.get("schema")==1 and cash.get("source")=="csrc_eid" else {}
     navs = {r["code"]:r["metrics"].get("unit_nav") for r in catalog["items"] if r.get("kind")=="fund"}
@@ -76,10 +83,33 @@ def attributes(state, screen, catalog):
         item = [label(group),label(manager),label(benchmark)]
         nav = navs.get(code) or {}
         # Per-share NAV is a dated reference only. Never rank fund prices by it.
-        if number(nav.get("value")) and nav["value"]>0 and dated(nav.get("as_of")):
+        if number(nav.get("value")) and nav["value"]>0 and dated(nav.get("as_of"), through):
             item.extend([nav["value"],None if nav["as_of"]==day else nav["as_of"],label(text(nav.get("unit")))])
-        facts.append(item)
+        if isinstance(flows,dict):
+            row = flows.get("fund:"+code) or {}
+            fields = ("float_shares","net_assets") if code.endswith(".OF") else ("volume","amount","float_shares")
+            for key in fields:
+                figure = row.get(key)
+                if not isinstance(figure,dict) or not number(figure.get("value")) or figure["value"]<0:
+                    continue
+                if not dated(figure.get("as_of"), through) or not text(figure.get("unit")):
+                    continue
+                item.extend([None]*(6-len(item)))
+                item.append([label(key),figure["value"],label(text(figure["unit"])),label(figure["as_of"])])
+                break
         income = returns.get(code) or {}
-        if group=="货币型" and dated(income.get("day")) and number(income.get("annual_pct")):
-            cells["money_annual_pct"] = [income["annual_pct"],None,income["day"]]
-    return dict(screen, labels=list(labels), facts=facts, categories={k:sorted(v) for k,v in types.items()})
+        if group=="货币型" and dated(income.get("day"), through):
+            annual = number(income.get("annual_pct"))
+            if annual:
+                cells["money_annual_pct"] = [income["annual_pct"],None,income["day"]]
+            if income.get("shares") in (100,10000,1000000) and number(income.get("income")):
+                # An issuer may publish just the realized income. Retain its
+                # basis and date without manufacturing an annualized return.
+                item.extend([None]*(7-len(item)))
+                row = [income["shares"],income["income"]]
+                if not annual:
+                    row.append(income["day"])
+                item.append(row)
+        facts.append(item)
+    return dict(screen, labels=list(labels), facts=facts, projected_flows=isinstance(flows,dict),
+                categories={k:sorted(v) for k,v in types.items()})

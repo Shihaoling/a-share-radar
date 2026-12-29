@@ -70,7 +70,7 @@
 })();
 
 // The illustrated almanac is independent of chart and feed availability.
-import('/festivals.js?v=1e7c809744c94ee1').catch(()=>{});
+import('/festivals.js?v=f66ae4d8a2d033c4').catch(()=>{});
 
 // Upgrade both an already-rendered overview and subsequent chart swaps.
 // The cash reader and its styles are only needed on the six mainland plots.

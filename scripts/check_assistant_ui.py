@@ -331,6 +331,12 @@ async def visible_guide(page,target):
           node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
       };
       if(!dock||dock.inert||!field||field.disabled||!hit(field)||!hit(document.querySelector('#assistant-send')))return false;
+      const lens=dock.querySelector('#assistant-effort .glass-nav-lens');
+      if(lens?.offsetWidth){
+        const a=lens.getBoundingClientRect();
+        const b=dock.querySelector('#assistant-effort [aria-pressed="true"]').getBoundingClientRect();
+        if(a.bottom>field.getBoundingClientRect().top||['x','y','width','height'].some(k=>Math.abs(a[k]-b[k])>1.5))return false;
+      }
       const thread=document.querySelector('#assistant-thread');
       if(!hit(thread)||thread.clientHeight<20)return false;
       const mark=document.querySelector(selector);
@@ -518,7 +524,7 @@ async def guided_motion(browser,url,width,at=None):
         await page.evaluate("scrollTo({top:0,behavior:'instant'})")
         await page.locator("#assistant-toggle").click()
         await page.fill("#assistant-input",question)
-        await page.evaluate("interrupt=>window.guideProbe={interrupt,events:[],positions:[]}",interrupt)
+        await page.evaluate("interrupt=>window.guideProbe={interrupt,events:[],positions:[],dock:[]}",interrupt)
         await page.locator("#assistant-send").click()
 
     async def finish():
@@ -548,6 +554,10 @@ async def guided_motion(browser,url,width,at=None):
             if(!run)return;
             const dock=document.querySelector('#assistant-dock');
             if(!dock||dock.inert||!dock.getClientRects().length)run.lostDock=true;
+            else if(run.dock.length<110){
+              const {left,top,width,height}=dock.getBoundingClientRect();
+              run.dock.push([left,top,width,height].map(Math.round));
+            }
             // Count only the initial trip. Later one-off layout corrections
             // between scope, category and metric must not pass as a glide.
             if(run.events.length<2 && run.positions.at(-1)!==scrollY)run.positions.push(scrollY);
@@ -571,6 +581,11 @@ async def guided_motion(browser,url,width,at=None):
         trace=await finish()
         assert trace["events"]==["preview open"]+[event for key,click in zip(controls,clicks)
                                                    for event in ("preview "+key,click)],trace
+        # At compact widths the same chat surface travels to the bottom.
+        # Confirm intermediate rectangles are actually painted, not just the
+        # expected final CSS class or an animation object.
+        if width < 1180:
+            assert len(set(map(tuple,trace["dock"])))>=4,trace
         positions=trace["positions"]
         assert len({y for y in positions if 0<y<positions[-1]})>=3,trace
 
@@ -590,6 +605,27 @@ async def guided_motion(browser,url,width,at=None):
         await start()
         quiet=await finish()
         assert quiet["events"]==clicks,quiet
+        assert await page.evaluate("""() => {
+          const el=document.querySelector('#assistant-input');
+          const hidden=flag=>{
+            if(flag)Object.defineProperty(document,'hidden',{value:true,configurable:true});
+            else delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+          };
+          el.focus({preventScroll:true});
+          el.value='保留这段草稿';
+          el.setSelectionRange(1,4,'backward');
+          hidden(true);
+          const stopped=el!==document.activeElement||matchMedia('(pointer:coarse)').matches;
+          hidden(false);
+          const kept=el===document.activeElement&&el.selectionStart===1&&el.selectionEnd===4&&el.value==='保留这段草稿';
+          el.dispatchEvent(new CompositionEvent('compositionstart'));
+          hidden(true);
+          const composing=el===document.activeElement;
+          hidden(false);
+          el.dispatchEvent(new CompositionEvent('compositionend'));
+          return kept&&stopped&&composing;
+        }""")
         assert asks==[question]*3 and not errors,(asks,errors)
         print(f"{width}px · passed · assistant preview, scroll frames, selection, return, interruption and reduced motion")
     finally:

@@ -4,8 +4,7 @@
 #app .news-workspace{min-width:0}
 #app .news-workspace .news-sections{display:flex;margin:0 0 16px;padding:4px;gap:2px}
 #app .news-workspace .news-sections button{padding:9px 13px;min-height:36px}
-#app .news-editor-desk{grid-template-columns:minmax(0,1.22fr) minmax(300px,1fr);align-items:stretch;gap:var(--workspace-gap,16px);margin-bottom:18px}
-#app .news-editor-desk:has(details[open]){align-items:start}
+#app .news-editor-desk{grid-template-columns:minmax(0,1.22fr) minmax(300px,1fr);align-items:start;gap:var(--workspace-gap,16px);margin-bottom:18px}
 #app .news-workspace .news-digest{padding:18px 22px}
 #app .news-workspace .digest-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 12px;margin:0 0 10px}
 #app .news-workspace .digest-heading h3{font-size:17px;font-weight:660;line-height:1.45;margin:0}
@@ -21,7 +20,7 @@
 #app .news-workspace .digest-global li::marker{color:var(--workspace-accent)}
 #app .news-workspace .digest-global li summary{font-size:12px;color:var(--workspace-accent)}
 #app .news-workspace .digest-columns{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding:8px 0 0;margin:6px 0 0}
-#app .news-workspace .digest-column[open]{grid-column:1/-1}
+
 #app .news-workspace .digest-column>summary{font-size:13px;cursor:pointer;padding:3px 0}
 #app .news-workspace :is(.digest-watch,.digest-coverage){margin:8px 0 0;font-size:12px;color:var(--muted);padding:0}
 #app .news-workspace :is(.digest-coverage,.digest-watch)>summary{cursor:pointer;min-height:22px;line-height:22px;color:var(--muted)}
@@ -641,7 +640,7 @@ html:has(.read-pair[open]) {overflow:hidden}
 #app .news-workspace .digest-heading h3 {font-size:17px;letter-spacing:.02em}
 #app .news-workspace .digest-lead {font-size:15px;line-height:1.78;font-weight:500;text-wrap:pretty}
 #app .news-workspace .digest-columns {gap:7px 14px}
-#app .news-workspace .digest-column:not([open])>summary {background:color-mix(in srgb,currentColor 6%,transparent);border-radius:9px;padding:7px 9px}
+
 #app .news-workspace .digest-watch,#app .news-workspace .digest-coverage {line-height:1.5}
 #app .news-workspace .digest-global {border-radius:11px}
 #app .news-workspace .digest-global>summary {min-height:39px;align-items:center}
@@ -677,7 +676,7 @@ html:has(.read-pair[open]) {overflow:hidden}
  #app .news-workspace .digest-heading h3 {font-size:16px}
  #app .news-workspace .digest-lead {font-size:14px;line-height:1.7}
  #app .news-workspace .digest-columns {gap:7px}
- #app .news-workspace .digest-column:not([open])>summary {font-size:12px;padding:7px}
+
  #app .news-workspace .news-editor-desk .news-digest>.digest-coverage:not([open]),
  #app .news-workspace .news-editor-desk .news-digest>.digest-watch:not([open]) {grid-column:1/-1;grid-row:auto;text-align:left}
  #app .news-workspace .digest-coverage>summary {text-wrap:pretty;font-size:11.5px}
@@ -799,4 +798,55 @@ html:has(.read-pair[open]) {overflow:hidden}
 }
 @media(max-width:350px){
  #app .board-tools .segmented:first-child button {font-size:11px;padding-inline:2px}
+}
+
+/* Short, local reveals. Use the underlying panel as the glass tint, so no
+   backdrop capture has to run while the reader scrolls. */
+#app .news-workspace .digest-columns {
+  grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px;
+  border-top:0;padding-top:4px;margin:9px 0 10px
+}
+#app .news-workspace .digest-column {
+  --signal:var(--up,#c9464b);
+  box-sizing:border-box;min-width:0;align-self:start;overflow:clip;
+  border:1px solid color-mix(in srgb,var(--signal) 20%,var(--workspace-edge,var(--line)));
+  border-radius:15px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--signal) 9%,transparent),transparent 78%),
+    linear-gradient(165deg,#ffffff1f,transparent 68%),color-mix(in srgb,var(--market-surface) 64%,transparent);
+  box-shadow:inset 0 1px #ffffff45,0 3px 10px #10305005;
+}
+#app .news-workspace .digest-column[data-tone=down]{--signal:var(--down,#178168)}
+#app .news-workspace .digest-column>summary {
+  display:flex;align-items:center;gap:7px;min-height:43px;padding:9px 14px;
+  margin:0;list-style:none;color:var(--signal);cursor:pointer;position:relative;
+  font-size:14px;font-weight:650;line-height:1.55;border-radius:14px;isolation:isolate
+}
+#app .news-workspace .digest-column>summary::-webkit-details-marker{display:none}
+#app .news-workspace .digest-column>summary:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+#app .news-workspace .digest-column>summary small{
+  font-weight:550;font-size:11px;padding:1px 7px;border-radius:12px;white-space:nowrap;
+  background:color-mix(in srgb,currentColor 9%,transparent)
+}
+#app .news-workspace .digest-column>summary::after{
+  content:"";margin-left:auto;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg)
+}
+#app .news-workspace .digest-column[open]:not([data-closing])>summary::after{transform:translateY(2px) rotate(225deg)}
+#app .news-workspace .digest-pane {padding:0 14px 4px;overflow-wrap:anywhere}
+#app .news-workspace .digest-pane .digest-point{
+  border-top:1px solid color-mix(in srgb,var(--signal) 12%,transparent);padding:9px 0 11px
+}
+#app .news-workspace .digest-pane .digest-point>p{margin:0 0 5px;font-size:14px;line-height:1.75;text-wrap:pretty}
+#app .news-workspace .digest-pane .digest-sectors {display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+@media(max-width:640px){
+  #app .news-workspace .digest-columns {grid-template-columns:minmax(0,1fr);gap:7px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #app .news-workspace .digest-column>summary::after{transition:transform .24s cubic-bezier(.22,.8,.25,1)}
+  #app .news-workspace .digest-column[open][data-moving]>summary::before{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+    background:linear-gradient(115deg,transparent 25%,#ffffff2b 48%,transparent 70%);
+    animation:digest-shine .27s ease-out
+  }
+  @keyframes digest-shine {from{transform:translateX(-66%);opacity:0}45%{opacity:1}to{transform:translateX(70%);opacity:0}}
 }

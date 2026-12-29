@@ -30,7 +30,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=7bc98ea76c61f8de';
+    css.href='/festivals.css?v=a143382210348277';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -204,6 +204,7 @@ function show(fest){
   const was=active;
   active=fest;day=daylight();showingSample=!!sample;
   syncFrame(fest);
+  root.toggleAttribute('data-snow-cap',snowySearch(fest,root.dataset.almanac));
   if(fest){
     color(root,fest);
     root.dataset.festival=fest.id;

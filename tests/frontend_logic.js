@@ -1,11 +1,12 @@
 // No browser or third-party dependency: exercise display invariants using a small DOM double.
 function runFrontendChecks(source) {
   class TestNode {
-    constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.events = {}; }
+    constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.events = {}; this.style = {}; }
     append(...children) { this.children.push(...children); }
     get firstChild() { return this.children[0] ?? null; }
     insertBefore(child, before) { this.children.splice(this.children.indexOf(before), 0, child); }
     setAttribute(key, value) { this.attrs[key] = value; }
+    removeAttribute(key) { delete this.attrs[key]; }
     addEventListener(name, fn) { this.events[name] = fn; }
     replaceChildren(...children) { this.children = children; }
     remove() {}
@@ -20,7 +21,7 @@ function runFrontendChecks(source) {
     querySelector: () => root, getElementById: () => null};
   const fakeFetch = () => ({then() { return this; }, catch() { return this; }});
   const bootstrapRemoved = source.replace(/^refresh\(\);$/m, '');
-  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', bootstrapRemoved + '\nreturn {indexMarket,newerSessions,restoredTrend,publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
+  const loadDisplay = new Function('Node', 'document', 'localStorage', 'window', 'location', 'history', 'setInterval', 'fetch', 'Date', 'setTimeout', bootstrapRemoved + '\nreturn {indexMarket,newerSessions,restoredTrend,publications,indexPages,observeIndexRail,sectorComparison,marketBreadth,leadersPanel,sourceCoverage,overview,economicCalendar,heatmap,newsPage,newsSummaryCard,newsItem,trendPanel,chart,relayIntraday,statCard,intradayFor,displayQuote,sectorQuote,stockRankLabel,normalizeDashboard,quantItem,metricHelp,industryRelations,sentimentLabel,newsTone,requestSnapshot,validateSnapshot,openMetricHelp,fundsPanel,fundPremium,researchHelp,sectorNewsSummary,newsBoardChange,weekendCommentary,newsSectorPanel,announcementMatches,announcementPanel,newsPageView,trendRoom,trendFeed,trendView,render,state,baseData,pages};');
   function startDisplay(document, getNow = Date.now) {
     class DisplayDate extends Date {
       constructor(...args) { super(...(args.length ? args : [getNow()])); }
@@ -28,7 +29,7 @@ function runFrontendChecks(source) {
     }
     return loadDisplay(
       TestNode, document, {getItem() {return null;}, setItem() {}}, {addEventListener() {}, scrollTo() {}, dispatchEvent() {}, matchMedia(){return {matches:false};}},
-      {hash: ''}, {replaceState() {}}, () => {}, fakeFetch, DisplayDate);
+      {hash: ''}, {replaceState() {}}, () => {}, fakeFetch, DisplayDate, () => 0);
   }
   const api = startDisplay(doc);
   let passed = 0;
@@ -1263,7 +1264,7 @@ async function runRefreshChecks(source) {
   }
   const program = source.replace(/^refresh\(\);$/m, '') + `
     render=()=>onRender();
-    return {refresh,refreshFeed,pollFeed,scheduledFeed,quietQuoteSession,isMorningClose,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
+    return {refresh,refreshFeed,pollFeed,scheduledFeed,publicationDelay,quietQuoteSession,isMorningClose,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
   `;
   const followups=[];
   const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout','performance',program)(
@@ -1293,7 +1294,7 @@ async function runRefreshChecks(source) {
   assert.equal(api.state.cloudNews.articles.length,0);
   assert.ok(renders>1);
   assert.equal(requests.filter(r=>r.file==='workspace-view.json').length,1);
-  assert.equal(requests.filter(r=>r.file==='live-quotes.json').length,1);
+  assert.equal(requests.filter(r=>r.file==='live-quotes.json').length,0,'plain news should not subscribe to quote ticks');
   assert.ok(requests.filter(r=>r.file==='workspace-view.json'||r.file==='cloud-news.json').every(r=>r.options.signal instanceof AbortSignal));
   release(json({...api.baseData(),generated_at:yesterday+'T12:00:00+08:00',market:[{id:'index'}],
     news:[{id:old.id,title:'旧版标题',published_at:old.published_at}]}));
@@ -1315,13 +1316,15 @@ async function runRefreshChecks(source) {
   // releases the throttle on the first scheduled poll after the local session opens.
   const quoteSpec=api.feeds.find(feed=>feed.key==='liveQuotes');
   assert.equal(quoteSpec.interval,10000);
-  const liveTask=api.publications.get(quoteSpec.key);
+  api.newsPageView.section='news-sectors';
   const stamp=time=>Date.parse(today+'T'+time+'+08:00');
   const quiet={source:'sxdata_relay',schema_version:1,trade_date:today,market:[],sectors:[],
       generated_at:today+'T11:30:00+08:00',collector:{session:'midday_break'}};
-  liveTask.retryAt=0;
   replies.set('live-quotes.json',json(quiet,200,{ETag:'lunch'}));
-  await api.refreshFeed(quoteSpec);
+  await api.pollFeed(quoteSpec);
+  const liveTask=api.publications.get(quoteSpec.key);
+  assert.ok(liveTask,'sector sentiment needs the live market feed');
+  assert.equal(requests.filter(r=>r.file==='live-quotes.json').length,1);
   liveTask.lastStartedAt=stamp('12:58:00');
   const beforeLunchPoll=requests.length;
   await api.pollFeed(quoteSpec,stamp('12:59:54'));
@@ -1330,6 +1333,7 @@ async function runRefreshChecks(source) {
   assert.equal(requests.length,beforeLunchPoll+1);
   await api.refreshFeed(quoteSpec);
   assert.equal(requests.length,beforeLunchPoll+2);
+  api.newsPageView.section='news';
   const quoteAt=(phase,trade_date=today)=>({...quiet,trade_date,collector:{session:phase}});
   const morning={session:'midday_break',market:['11:29:27','11:30:00'].map(t=>({quote_timestamp:today+'T'+t+'+08:00',quote_date:today}))};
   for(const [at,expected] of [['11:29:59',false],['11:30:00',true],['12:59:59',true],['13:00:00',false],['15:10:00',false]]){
@@ -1383,6 +1387,10 @@ async function runRefreshChecks(source) {
     if(requests.length!==calls){retryLater.lastStartedAt=time;expected.push(second);}
   }
   assert.deepEqual(expected,[44,104]);
+  retryLater.lastStartedAt=stamp('13:00:39');
+  assert.equal(api.publicationDelay(daily,1000,stamp('13:00:41'),true),3000);
+  retryLater.lastStartedAt=stamp('13:00:44');
+  assert.equal(api.publicationDelay(daily,1000,stamp('13:00:44'),true),57000);
   assert.equal(requests.length-initialCount,2);
   if(previousTask)api.publications.set(daily.key,previousTask);else api.publications.delete(daily.key);
   api.state.page=previousPage;

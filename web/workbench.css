@@ -84,17 +84,16 @@
 #app .brand h1 {font-size:22px;line-height:1.15;letter-spacing:.21em;color:var(--ink)}
 #app .brand small {font-size:10px;line-height:1;color:var(--nav-secondary);letter-spacing:.29em;margin-top:6px}
 #app .nav :is(button,.nav-external) {font:inherit;line-height:1.45;gap:13px;border-radius:12px;text-decoration:none;font-weight:500;color:var(--nav-ink)}
-#app .nav :is(.active,.glass-nav-copy) {color:white}
-#app .nav.glass-nav-ready>button.active {color:var(--workspace-accent)}
+#app .nav.glass-nav-ready>button.active {color:white}
 #app .nav .nav-external {padding:13px 15px}
-#app .nav :is(button:not(.active,.glass-nav-copy),.nav-external):is(:hover,:focus-visible) {background:var(--nav-hover);color:var(--ink)}
+#app .nav :is(button:not(.active),.nav-external):is(:hover,:focus-visible) {background:var(--nav-hover);color:var(--ink)}
 #app .nav .glass-nav-lens {
   --glass-lens-rim:#9ad9ff70;--glass-lens-shine:#effcff93;
   background:radial-gradient(ellipse at var(--glass-light-x,50%) -42%,#e3ffff96,transparent 50%),
     linear-gradient(130deg,#347ca5 0%,#1e537f 30%,#174879 66%,#237c98);
   box-shadow:0 5px 13px -6px #0c32527a,inset 0 -1px 6px #83e6f849
 }
-#app .nav .glass-nav-copy svg {color:#bbf9ff}
+#app .nav button.active svg {color:#bbf9ff}
 #app .side-label,#app .side-caption {color:var(--nav-secondary);font-size:12px}
 #app .side-status,#app .training-progress-link {font-size:12px}
 #app .training-progress-link {color:var(--nav-link)}

@@ -1,13 +1,31 @@
 'use strict';
-(() => {
-  const V=window.GuanlanValuations, $=id=>document.getElementById('vd-'+id);
+window.GuanlanMountScreen = host => {
+  const V=window.GuanlanValuations, $=id=>host.querySelector('#vd-'+id);
   const kinds={sector:'板块',index:'指数',stock:'股票',fund:'基金'};
   const keys={sector:['pe','pb','sample_pe_ttm','sample_pb','sample_dv_ttm','member_market_cap','market_cap'],
     index:['pe_ttm','pe','weighted_dv_ttm','disclosed_yield','sample_dv_ttm','pb','market_cap'],stock:['pe_ttm','pb','ps_ttm','dv_ttm','market_cap'],
-    fund:['premium_pct','holding_pe_ttm','holding_dv_ttm','benchmark_pe_ttm','benchmark_disclosed_yield','benchmark_dv_ttm','benchmark_pe','benchmark_sample_pe_ttm','holding_pb','benchmark_pb']};
+    fund:['premium_pct','money_annual_pct','holding_pe_ttm','holding_dv_ttm','benchmark_pe_ttm','benchmark_disclosed_yield','benchmark_dv_ttm','benchmark_pe','benchmark_sample_pe_ttm','holding_pb','benchmark_pb']};
   const isYield=k=>k.endsWith('dv_ttm')||k.endsWith('yield');
-  const unit=k=>isYield(k)||['premium_pct','turnover_rate'].includes(k)?'%':k==='unit_nav'?'元':k.endsWith('market_cap')?'亿元':'倍';
-  const names=V.labels, packets={},requests={};
+  const unit=k=>isYield(k)||['premium_pct','turnover_rate','money_annual_pct'].includes(k)?'%':k==='unit_nav'?'元':k.endsWith('market_cap')?'亿元':'倍';
+  const names={...V.labels,money_annual_pct:'七日年化收益率',directory:'全部份额 · 披露资料'};
+  const packets={},requests={};
+  const basis=shares=>'每'+({100:'百',10000:'万',1000000:'百万'})[shares]+'份';
+  const numberText=(v,k)=>k==='money_annual_pct'&&Number.isFinite(v)?v.toFixed(4)+' %':V.fmt(v,unit(k),k);
+  const norms=s=>String(s||'').normalize('NFKC').toLowerCase().trim();
+  const knownText=s=>s.search??=norms([s.name,s.code,s.manager,s.benchmark,s.family].filter(Boolean).join(' '));
+  const categoryMenu=(items,tax,prior)=>{
+    const current=packets[kind],categories=current.categories;
+    const families=new Set();
+    if(categories){
+      for(const [market,names] of Object.entries(categories)){
+        if((!tax||market===tax)&&Array.isArray(names))for(const n of names)if(n)families.add(n);
+      }
+    }else for(const s of items)if(s.family&&matchesGroup(s,tax))families.add(s.family);
+    const menu=$('family');
+    menu.replaceChildren(option('全部类别',''),...[...families].sort((a,b)=>a.localeCompare(b,'zh-CN')).map(n=>option(n,n)));
+    menu.parentElement.hidden=!families.size;
+    if(families.has(prior))menu.value=prior;
+  };
   let kind='sector', page=0, bins=[], selectedBin=null;
   const size=25;
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
@@ -44,7 +62,9 @@
       return p;
     }
     if(p.kind!==k||!Array.isArray(p.rows)||!p.rows.length)throw Error('screen rows');
-    return {items:p.rows.map(([code,name,taxonomy,as_of,cells])=>{
+    const funds=k==='fund'&&Array.isArray(p.labels)&&Array.isArray(p.facts)&&p.facts.length===p.rows.length;
+    const text=i=>Number.isInteger(i)&&typeof p.labels[i]==='string'?p.labels[i]:'';
+    return {categories:funds?p.categories:null,items:p.rows.map(([code,name,taxonomy,as_of,cells],i)=>{
       if(typeof code!=='string'||!code||!cells||typeof cells!=='object'||Array.isArray(cells))throw Error('screen row');
       const metrics=Object.create(null);
       for(const key of keys[k]){
@@ -53,26 +73,41 @@
         if(!Array.isArray(c)||c.length<2||!Number.isFinite(c[0])||c[1]!==null&&!Number.isFinite(c[1]))throw Error('screen cell');
         metrics[key]={value:c[0],percentile:c[1],as_of:c[2]||as_of,cross_section_comparable:c[3]!==false};
       }
-      return {kind:k,code,name,taxonomy,as_of,metrics};
+      const row={kind:k,code,name,taxonomy,as_of,metrics};
+      if(funds&&Array.isArray(p.facts[i])){
+        const [category,manager,benchmark,value,date,currency,flow,income]=p.facts[i];
+        if(p.projected_flows===true){
+          row.flow={};
+          const field=Array.isArray(flow)&&text(flow[0]);
+          if(['volume','amount','float_shares','net_assets'].includes(field)&&Number.isFinite(flow[1])&&text(flow[3])){
+            row.flow[field]={value:flow[1],unit:text(flow[2]),as_of:text(flow[3])};
+          }
+        }
+        if(Array.isArray(income)&&[100,10000,1000000].includes(income[0])&&Number.isFinite(income[1]))row.income=income;
+        row.family=text(category);row.manager=text(manager);row.benchmark=text(benchmark);
+        if(Number.isFinite(value)&&value>0)row.nav={value,as_of:date||as_of,unit:text(currency)};
+      }
+      return row;
     })};
   }
   function load(k,force){
     if(requests[k])return requests[k];
+    if(!force&&packets[k]&&!packets[k].primary&&Date.now()<packets[k].until)return Promise.resolve(packets[k]);
     const url='/data/'+(k==='fund'?'fund-screen':k+'-valuations')+'.json';
     const full='/data/'+(k==='fund'?'fund-valuations':'valuation-history')+'/catalog.json';
     requests[k]=V.read(url,force).then(p=>unpack(k,p)).catch(async error=>{
-      if(window.GuanlanLeaving?.()||kind!==k)throw error;
+      if(window.GuanlanLeaving?.()||!host.isConnected||kind!==k)throw error;
       const p=await V.read(full,force);
       if(p?.schema_version!==1||!Array.isArray(p.items))throw Error('screen catalog');
       const items=p.items.filter(s=>s?.kind===k&&s.code&&s.metrics);
       if(!items.length)throw Error('empty screen');
       return {items};
-    }).finally(()=>{delete requests[k];});
+    }).then(result=>{result.until=Date.now()+180000;return result;}).finally(()=>{delete requests[k];});
     return requests[k];
   }
   async function firstRead(k,initial,saved,force){
     const primary=k==='fund'?'premium_pct':k==='stock'?'pe_ttm':null;
-    if(primary&&(!initial||initial===primary)&&!saved?.search&&!/\.SI$/.test(saved?.tax||'')&&(!packets[k]||packets[k].primary)){
+    if(primary&&(!initial||initial===primary)&&!saved?.search&&!saved?.family&&!/\.SI$/.test(saved?.tax||'')&&(!packets[k]||packets[k].primary)){
       try{
         const p=await V.read('/data/'+k+'-primary.json',force);
         if(p.primary!==primary||!Array.isArray(p.groups)||!p.groups.length||p.groups.some(([name,total,options])=>
@@ -94,7 +129,13 @@
   }
   function range(id){return $(id).value===''?null:$(id).valueAsNumber;}
   function inRange(value,low,high){return (low===null||Number.isFinite(value)&&value>=low)&&(high===null||Number.isFinite(value)&&value<=high);}
-  function clear(){searchTerm='';document.body.style.minHeight='';for(const id of ['lo','hi','plo','phi','search'])$(id).value='';$('tax').value='';selectedBin=null;page=0;}
+  const numeric=['lo','hi','plo','phi'];
+  function resetRange(){for(const id of numeric)$(id).value='';selectedBin=null;page=0;}
+  function clear(){
+    clearTimeout(delay);searchTerm='';document.body.style.minHeight='';
+    for(const id of ['search','tax','family'])$(id).value='';
+    resetRange();
+  }
   function setOptions(initial){
     const packet=packets[kind];
     const all=packet.items.filter(s=>s.kind===kind);
@@ -109,6 +150,7 @@
       for(const {id,name} of [...members.groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')))block.append(option(name,id));
       $('tax').append(block);
     }
+    if(kind==='fund')categoryMenu(all,'');
     metricOptions(all);
     const summary=$('sectors');summary.replaceChildren();summary.hidden=kind!=='sector';
     if(kind!=='sector')return;
@@ -126,19 +168,41 @@
       summary.append(b);
     }
   }
+  // Index the available metrics once per full fund packet. Rebuilding the
+  // category picker must not scan every metric on every share class again.
+  function fundMetrics(packet,tax,family,known){
+    const groups=packet.metricGroups??=new Map();
+    if(!groups.size)for(const row of packet.items){
+      const market=grouped(row), name=row.family||'';
+      if(!groups.has(market))groups.set(market,new Map());
+      const families=groups.get(market);
+      if(!families.has(name))families.set(name,new Set());
+      const keys=families.get(name);
+      for(const key in row.metrics){
+        const m=row.metrics[key];
+        if(Number.isFinite(m?.value)&&m.cross_section_comparable!==false)keys.add(key);
+      }
+    }
+    for(const [market,families] of groups){
+      if(tax&&tax!==market)continue;
+      for(const [name,keys] of families)if(!family||name===family)for(const key of keys)known.add(key);
+    }
+  }
   function metricOptions(all,prior){
-    const tax=$('tax').value, known=new Set();
+    const tax=$('tax').value,family=kind==='fund'&&$('family').value,known=new Set();
     const groups=packets[kind].groups;
     if(groups){
       for(const [name,,options]of groups)if(!tax||tax===name||swFilter(tax)&&name==='A股')for(const option of options)known.add(option);
-    }else for(const s of all){
+    }else if(kind==='fund')fundMetrics(packets[kind],tax,family,known);
+    else for(const s of all){
       if(s.kind!==kind||!matchesGroup(s,tax))continue;
       for(const [key,m] of Object.entries(s.metrics||{}))if(Number.isFinite(m.value)&&m.cross_section_comparable!==false)known.add(key);
     }
     const options=keys[kind].filter(k=>known.has(k));
+    if(kind==='fund')options.push('directory');
     $('metric').replaceChildren(...options.map(k=>option(names[k]||k,k)));
     if(options.includes(prior))$('metric').value=prior;
-    else if(prior){for(const id of ['lo','hi'])$(id).value='';}
+    else if(prior)resetRange();
   }
   function chart(rows,key){
     const values=rows.map(r=>r.m.value).sort((a,b)=>a-b), n=values.length;
@@ -146,18 +210,18 @@
     $('scope').textContent=n?n.toLocaleString()+' 个有效值':'';
     $('chart').replaceChildren();bins=[];
     let note=n?'点击柱形可查看该区间的标的。':'当前条件下没有可绘制的样本。';
-    if(key==='unit_nav')note+=' 单位净值用于观察份额价值，历史分位只反映净值水平。';
+    if(key==='money_annual_pct')note+=' 七日年化按最近披露值统计，不代表未来收益。';
     $('history-label').textContent=kind==='index'?'月末分位':'历史分位';
     if(kind==='index')note+=' 筛选表按此前最多 13 个月的月末样本计算分位。';
     $('chart-note').textContent=note;
     if(!n)return;
     const thresholds=key.includes('pe')&&key!=='premium_pct'?[10,15,20,30,50,80]:
       key.includes('pb')?[.5,1,2,3,5,10]:key==='premium_pct'?[-3,-1,-.2,.2,1,3]:
-      isYield(key)?[.5,1,2,3,5,8]:key==='unit_nav'?[.5,1,1.5,2,3,5]:
+      isYield(key)?[.5,1,2,3,5,8]:key==='money_annual_pct'?[.5,1,1.2,1.4,1.6,2]:
       key.includes('market_cap')?[100,500,1000,5000,10000,50000]:[.5,1,2,4,8,16];
     const cuts=thresholds.filter(x=>x>=values[0]&&x<values[n-1]);
     const mid=Math.floor(n/2),median=n%2?values[mid]:(values[mid-1]+values[mid])/2;
-    $('scope').textContent=n.toLocaleString()+' 个有效值 · 中位数 '+V.fmt(median,unit(key),key);
+    $('scope').textContent=n.toLocaleString()+' 个有效值 · 中位数 '+numberText(median,key);
     let low=-Infinity;
     for(const high of [...cuts,Infinity]){bins.push({low,high,count:0});low=high;}
     for(const v of values)bins.find(b=>v<=b.high).count++;
@@ -172,38 +236,132 @@
       btn.onclick=()=>{selectedBin=selectedBin===i?null:i;page=0;render();};$('chart').append(btn);
     }
   }
+  function controls(key){
+    const fund=kind==='fund',directory=key==='directory',income=key==='money_annual_pct';
+    const history=!directory&&!income;
+    const family=fund?$('family').value:'';
+    host.classList.toggle('vd-directory',directory);
+    $('metric-label').textContent=fund?'指标与资料':'估值指标';
+    $('tax-label').textContent=fund?'交易场所':'分类';
+    $('query-label').textContent=fund?'搜索基金':'名称或代码';
+    $('search').placeholder=fund?'名称、代码、管理人或跟踪指数':'输入名称或代码';
+    $('presets').hidden=!fund;
+    if(fund){
+      const active=key.startsWith('holding_')?'holding_pe_ttm':key.startsWith('benchmark_')?'benchmark_pe_ttm':key;
+      for(const button of $('presets').children)button.setAttribute('aria-pressed',String(button.dataset.metric===active));
+    }
+    for(const id of numeric){
+      const hide=directory||!history&&id.startsWith('p');
+      $(id).parentElement.hidden=hide;
+      if(hide)$(id).value='';
+    }
+    $('sort').parentElement.hidden=directory;
+    $('sort').querySelector('option[value="pct"]').disabled=!history;
+    if(!history&&$('sort').value==='pct')$('sort').value='low';
+    $('all').hidden=true;
+    $('chart').hidden=directory;
+    $('date-label').textContent=directory?'披露日期':income?'收益日期':'数据日期';
+    return family;
+  }
+  let table;
   function render(){
     const packet=packets[kind];if(!packet||selecting)return;
-    const key=$('metric').value, term=searchTerm.trim().toLowerCase(), tax=$('tax').value;
+    const key=$('metric').value, term=norms(searchTerm), tax=$('tax').value;
+    const family=controls(key),directory=key==='directory';
     if(kind==='sector')for(const b of $('sectors').children)b.setAttribute('aria-pressed',String(b.dataset.tax===tax&&b.dataset.key===key));
-    if(packet.primary&&(term||swFilter(tax)||key&&key!==packet.primary)){expand();return;}
+    if(packet.primary&&(term||family||swFilter(tax)||key&&key!==packet.primary)){expand();return;}
     const lo=range('lo'),hi=range('hi'),plo=range('plo'),phi=range('phi');
     const invalid=(lo!==null&&hi!==null&&lo>hi)||(plo!==null&&phi!==null&&plo>phi)||[plo,phi].some(x=>x!==null&&(x<0||x>100));
-    const list=packet.items.filter(s=>s.kind===kind&&matchesGroup(s,tax)&&(!term||(s.name+' '+s.code).toLowerCase().includes(term)));
+    const words=term.split(/\s+/);
     const rows=[];
-    for(const s of list){const m=s.metrics?.[key];if(!invalid&&m?.cross_section_comparable!==false&&Number.isFinite(m?.value)&&inRange(m.value,lo,hi)&&inRange(m.percentile,plo,phi))rows.push({s,m});}
-    chart(rows,key);
+    let total=0,available=0;
+    for(const s of packet.items){
+      if(s.kind!==kind||!matchesGroup(s,tax)||family&&s.family!==family)continue;
+      if(term&&!words.every(word=>knownText(s).includes(word)))continue;
+      total++;
+      if(directory){
+        if(s.nav)available++;
+        rows.push({s,m:s.nav||{}});
+      }else{
+        const m=s.metrics?.[key];
+        if(!Number.isFinite(m?.value))continue;
+        available++;
+        if(m.cross_section_comparable===false)continue;
+        if(!invalid&&inRange(m.value,lo,hi)&&inRange(m.percentile,plo,phi))rows.push({s,m});
+      }
+    }
+    if(packet.groups)total=packet.groups.reduce((n,[label,count])=>n+(!tax||tax===label?count:0),0);
+    if(directory){
+      bins=[];$('chart').replaceChildren();
+      $('chart-title').textContent=(family||tax||'全部基金')+' · 披露资料';
+      $('scope').textContent=total.toLocaleString()+' 份 · '+available.toLocaleString()+' 份有单位净值';
+      $('chart-note').textContent='含暂无估值的份额，按基金代码排列。单位净值只作参考，币种和日期以各份额披露为准。';
+    }else{
+      chart(rows,key);
+      if(family)$('chart-title').textContent=family+' · '+(names[key]||'估值')+'分布';
+      $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+total.toLocaleString()+' 个标的披露此指标。';
+      if(kind==='fund'&&total>available){
+        $('all').hidden=false;
+        $('all').textContent='查看'+(term?'匹配的':'全部')+' '+total.toLocaleString()+' 份（含未披露）';
+      }
+    }
     if(!bins[selectedBin])selectedBin=null;
-    const available=list.filter(s=>Number.isFinite(s.metrics?.[key]?.value)).length;
-    const total=packet.groups?packet.groups.reduce((n,[label,count])=>n+(!tax||tax===label?count:0),0):list.length;
-    $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+total.toLocaleString()+' 个标的披露此指标。';
     const bin=bins[selectedBin], matched=bin?rows.filter(r=>r.m.value>bin.low&&r.m.value<=bin.high):rows;
     const sort=$('sort').value;
-    matched.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
-    const pages=Math.max(1,Math.ceil(matched.length/size));page=Math.max(0,Math.min(page,pages-1));
+    if(directory)matched.sort((a,b)=>a.s.code<b.s.code?-1:a.s.code>b.s.code?1:0);
+    else matched.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
     $('count').textContent=invalid?'请检查上下限，历史分位范围为 0–100%':'筛选结果 · '+matched.length.toLocaleString()+' 个';
-    $('value-title').textContent=names[key]||'当前值';$('rows').replaceChildren();
+    $('value-title').textContent=directory?'单位净值（参考）':names[key]||'当前值';
+    if(directory||key==='money_annual_pct')$('history-label').textContent=directory?'七日年化':'已实现收益';
+    table={matched,key,directory};
+    drawPage();
+  }
+  function drawPage(){
+    if(!table)return;
+    const {matched,key,directory}=table;
+    const pages=Math.max(1,Math.ceil(matched.length/size));page=Math.max(0,Math.min(page,pages-1));
+    const body=document.createDocumentFragment();
     for(const {s,m} of matched.slice(page*size,(page+1)*size)){
       const tr=node('tr'), identity=node('td'),link=node('a',s.name||s.code), fav=node('td');
-      link.href=window.GuanlanFavorites.destination(s);identity.append(link,node('small',s.code),V.flowLine(kind,s.code));
+      link.href=window.GuanlanFavorites.destination(s);identity.append(link,node('small',s.code));
       const star=window.GuanlanFavorites?.button(kind,s.code,s.name,{compact:true});if(star)fav.append(star);
-      const rank=node('td',V.fmt(m.percentile,'%'));
-      if(Number.isFinite(m.percentile)){const meter=node('meter');meter.min=0;meter.max=100;meter.value=m.percentile;meter.setAttribute('aria-label','历史分位');rank.append(meter);}
       const group=members&&kind==='stock'?members.assets.get(s.code):null;
-      const category=node('td',grouped(s));
+      const category=node('td',s.family||grouped(s));
       if(group)category.append(node('small',group.name));
-      tr.append(identity,category,node('td',V.fmt(m.value,unit(key),key)),rank,node('td',m.as_of||s.as_of||'—'),fav);$('rows').append(tr);
+      if(s.family)category.append(node('small',grouped(s)));
+      if(s.manager)identity.append(node('small',s.manager));
+      if(s.benchmark)identity.append(node('small','跟踪 '+s.benchmark));
+      if(!directory)identity.append(V.flowLine(kind,s.code,null,null,null,false,s.flow));
+      const nav=s.nav,annual=s.metrics.money_annual_pct;
+      const navText=nav?V.fmt(nav.value,nav.unit||'披露币种/份'):'—';
+      const cell=node('td',directory?navText:numberText(m.value,key));
+      const rank=node('td');
+      if(directory){
+        rank.textContent=numberText(annual?.value,'money_annual_pct');
+        if(s.income)rank.append(node('small',basis(s.income[0])+' '+s.income[1].toFixed(4)+' 元'));
+        const stamp=annual?.as_of||s.income?.[2];
+        if(stamp)rank.append(node('small',stamp));
+      }else if(key==='money_annual_pct'){
+        if(s.income){
+          const [shares,amount]=s.income;
+          rank.textContent=amount.toFixed(4)+' 元';
+          rank.append(node('small',basis(shares)));
+        }else rank.textContent='—';
+        if(nav)cell.append(node('small','净值 '+navText),node('small',nav.as_of));
+      }else{
+        rank.textContent=V.fmt(m.percentile,'%');
+        if(Number.isFinite(m.percentile)){
+          const meter=node('meter');meter.min=0;meter.max=100;meter.value=m.percentile;meter.setAttribute('aria-label','历史分位');rank.append(meter);
+        }
+        if(nav)cell.append(node('small','净值 '+navText),node('small',nav.as_of));
+      }
+      const date=directory?nav?.as_of:m.as_of||s.as_of;
+      cell.dataset.caption=$('value-title').textContent;
+      rank.dataset.caption=$('history-label').textContent;
+      tr.append(identity,category,cell,rank,node('td',date||'—'),fav);
+      body.append(tr);
     }
+    $('rows').replaceChildren(body);
     $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page<=0;$('next').disabled=page>=pages-1;
   }
   let selection=0,expanding=0,selecting=false;
@@ -213,7 +371,7 @@
     return values;
   }
   function pending(){
-    $('rows').replaceChildren();$('chart').replaceChildren();
+    table=null;$('all').hidden=true;$('rows').replaceChildren();$('chart').replaceChildren();
     $('chart-title').textContent=kinds[kind]+'估值分布';$('scope').textContent='';
     $('chart-note').textContent='';$('count').textContent='正在读取'+kinds[kind]+'目录…';
     $('page').textContent='';$('prev').disabled=$('next').disabled=true;
@@ -226,7 +384,7 @@
   // Search or a different metric needs all names, even those without a value.
   async function expand(force=false){
     const token=selection,k=kind;
-    if(window.scrollY&&!document.body.style.minHeight)document.body.style.minHeight='calc(100dvh + '+Math.ceil(window.scrollY)+'px)';
+    if(host.isConnected&&window.scrollY&&!document.body.style.minHeight)document.body.style.minHeight='calc(100dvh + '+Math.ceil(window.scrollY)+'px)';
     pending();
     if(expanding===token)return;
     expanding=token;
@@ -238,17 +396,18 @@
       packets[k]=full;
       setOptions();restore(latest);render();
     }catch{
-      if(selection===token&&(searchTerm||swFilter($('tax').value)||$('metric').value!==packets[k]?.primary))unavailable(()=>expand(true));
+      if(selection===token&&(searchTerm||$('family').value||swFilter($('tax').value)||$('metric').value!==packets[k]?.primary))unavailable(()=>expand(true));
     }finally{
       if(expanding===token)expanding=0;
       if(selection===token&&!searchTerm)document.body.style.minHeight='';
     }
   }
-  const fields=['tax','lo','hi','plo','phi','search','sort'];
+  const fields=['tax','family','lo','hi','plo','phi','search','sort'];
   function restore(s){
     if(!s)return;
     for(const id of fields){
       if(id==='search'&&composing)continue;
+      if(id==='family'&&kind==='fund')categoryMenu(packets[kind].items,$('tax').value,s.family);
       const el=$(id),value=s[id];
       if(typeof value==='string'&&(!el.options||[...el.options].some(o=>o.value===value)))el.value=value;
     }
@@ -260,6 +419,13 @@
   async function choose(k,initialMetric,saved,force=false){
     const token=++selection;
     selecting=true;kind=k;clear();$('sectors').hidden=true;
+    host.dataset.kind=k;
+    window.GuanlanIndexRanks?.show?.(k==='index'||k==='sector',force);
+    $('family').parentElement.hidden=true;
+    $('presets').hidden=k!=='fund';
+    for(const b of $('presets').children)b.disabled=true;
+    $('reset').disabled=true;
+    controls(initialMetric||'');
     for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.dataset.kind===k));
     pending();
     $('metric').replaceChildren();$('tax').replaceChildren();
@@ -268,6 +434,9 @@
       if(token!==selection)return;
       if(k==='index'&&indexNames.size)packet.items=packet.items.map(s=>({...s,name:indexNames.get(s.code)||s.name}));
       selecting=false;packets[k]=packet;setOptions(initialMetric);
+      $('reset').disabled=false;
+      for(const b of $('presets').children)b.disabled=false;
+      if(!saved&&k==='fund'&&initialMetric==='money_annual_pct')$('family').value='货币型';
       if(initialMetric&&[...$('metric').options].some(o=>o.value===initialMetric))$('metric').value=initialMetric;
       if(!searchTerm)restore(saved);
       render();}
@@ -281,46 +450,88 @@
     const b=node('button',title);b.type='button';b.dataset.kind=k;
     b.onclick=()=>{if(k!==kind||!selecting&&!packets[k]&&!requests[k])choose(k);};$('tabs').append(b);
   }
-  for(const id of ['metric','tax','lo','hi','plo','phi','sort'])$(id).addEventListener('input',e=>{if(e.isComposing)return;
-    if(id==='tax'){
+  for(const id of ['metric','tax','family',...numeric,'sort'])$(id).addEventListener('input',e=>{
+    if(e.isComposing||selecting)return;
+    clearTimeout(delay);
+    if(id==='tax'||id==='family'){
       const packet=packets[kind],tax=$('tax').value,key=$('metric').value;
+      if(!packet)return;
+      if(id==='tax'&&kind==='fund')categoryMenu(packet.items,tax,$('family').value);
       const chooseSample=kind==='sector'&&tax&&tax!=='申万一级';
-      const prefer=chooseSample?({pe:'sample_pe_ttm',pb:'sample_pb',market_cap:'member_market_cap'})[key]:
-       tax==='申万一级'?({sample_pe_ttm:'pe',sample_pb:'pb',member_market_cap:'market_cap'})[key]:null;
-      if(packet)metricOptions(packet.items,prefer||key);
-      if($('metric').value!==key)for(const f of ['lo','hi','plo','phi'])$(f).value='';
+      let prefer=chooseSample?({pe:'sample_pe_ttm',pb:'sample_pb',market_cap:'member_market_cap'})[key]:
+        tax==='申万一级'?({sample_pe_ttm:'pe',sample_pb:'pb',member_market_cap:'market_cap'})[key]:null;
+      if(kind==='fund'&&id==='family'&&key!=='directory'){
+        const family=$('family').value;
+        if(family==='货币型')prefer='money_annual_pct';
+        else if(['QDII','REITs'].includes(family))prefer='directory';
+        else if(key==='money_annual_pct')prefer='premium_pct';
+      }
+      metricOptions(packet.items,prefer||key);
+      if($('metric').value!==key)resetRange();
+    }else if(id==='metric')resetRange();
+    page=0;selectedBin=null;render();
+  });
+  function preset(key,keep=false){
+    if(!packets.fund||kind!=='fund'||selecting)return;
+    clearTimeout(delay);
+    resetRange();
+    if(!keep){
+      $('tax').value=key==='premium_pct'?'场内基金':'';
+      categoryMenu(packets.fund.items,$('tax').value,key==='money_annual_pct'?'货币型':'');
     }
-    page=0;selectedBin=null;render();});
+    metricOptions(packets.fund.items,key);
+    render();
+  }
+  for(const b of $('presets').children)b.onclick=()=>preset(b.dataset.metric);
+  $('all').onclick=()=>preset('directory',true);
   const search=$('search');
-  let searchTerm='',composing=false;
+  let searchTerm='',composing=false,delay;
   function filterSearch(){
     if(searchTerm===search.value)return;
     searchTerm=search.value;
     if(searchTerm)document.body.style.minHeight='calc(100dvh + '+Math.ceil(window.scrollY)+'px)';
-    page=0;selectedBin=null;render();
+    page=0;selectedBin=null;
+    clearTimeout(delay);
+    if(kind==='fund'&&searchTerm)delay=setTimeout(render,125);
+    else render();
     if(!searchTerm)document.body.style.minHeight='';
   }
-  search.addEventListener('compositionstart',()=>{composing=true;});
+  search.addEventListener('compositionstart',()=>{composing=true;clearTimeout(delay);});
   search.addEventListener('compositionend',()=>{composing=false;filterSearch();});
   search.addEventListener('input',e=>{if(!composing&&!e.isComposing)filterSearch();});
-  $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
+  function turn(step){
+    page+=step;drawPage();
+    const top=$('count');
+    if(top.getBoundingClientRect().top<0)top.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+  $('prev').onclick=()=>turn(-1);$('next').onclick=()=>turn(1);
   $('reset').onclick=()=>{clear();if(packets[kind])setOptions();$('sort').selectedIndex=0;render();};
   window.GuanlanScreenContext=()=>{
     const indices=window.GuanlanIndexRanks?.context();
     if(indices)return indices;
     const chosen=bins[selectedBin];
-    return {page:'valuations',asset_kind:kind,metric:$('metric').value,taxonomy:$('tax').value?titleFor($('tax').value):'',query:$('search').value.trim(),
+    return {page:'valuations',asset_kind:kind,metric:$('metric').value,taxonomy:swFilter($('tax').value)?.name||$('tax').value,
+      family:kind==='fund'?$('family').value:'',query:searchTerm.trim(),offset:page*size,
       lo:range('lo'),hi:range('hi'),plo:range('plo'),phi:range('phi'),bin_min:chosen?.low,bin_max:chosen?.high,sort:$('sort').value};
   };
-  const query=new URLSearchParams(location.search),initial=query.get('kind');
+  let lastRoute;
   // Keep filters on the existing history entry. No saved search in the URL,
   // persistent storage or a new tab.
   window.addEventListener('guanlan:save-view',event=>{
-    if(!event.detail||!packets[kind])return;
+    if(!host.isConnected||!event.detail||!packets[kind])return;
     event.detail.valuation=filters();
   });
-  const reading=window.GuanlanNavigation?.reading?.();
-  const saved=reading?.route===location.pathname+location.search+location.hash&&reading.valuation;
-  if(saved&&Object.hasOwn(kinds,saved.kind))choose(saved.kind,saved.metric,saved);
-  else choose(Object.hasOwn(kinds,initial)?initial:'sector',query.get('metric'));
-})();
+  window.GuanlanUpdateScreen=(force=false)=>{
+    const route=location.pathname+location.search+location.hash;
+    if(!force&&route===lastRoute){V.resumeFlows?.();return;}
+    const stay=route===lastRoute;
+    lastRoute=route;
+    const reading=window.GuanlanNavigation?.reading?.();
+    const saved=stay?filters():reading?.route===route&&reading.valuation;
+    if(saved&&Object.hasOwn(kinds,saved.kind))return choose(saved.kind,saved.metric,saved,force);
+    const query=new URLSearchParams(location.search),initial=query.get('kind');
+    return choose(Object.hasOwn(kinds,initial)?initial:'sector',query.get('metric'),null,force);
+  };
+  window.GuanlanUpdateScreen();
+};
+if(document.querySelector('main.vd-root'))window.GuanlanMountScreen(document.querySelector('main.vd-root'));

@@ -87,12 +87,20 @@ class FeedTests(unittest.TestCase):
         self.put("request-usage/public-otc-funds",dict(funds=[dict(code="123456.OF",manager="乙",category="货币型")]))
         versions = fund_filters.versions(self.state)
         self.put("quote-output/money-fund-yields",dict(schema=1,source="csrc_eid",items={
-            "123456.OF":dict(day=self.now,annual_pct=0),"123456.SH":dict(day=self.now,annual_pct=100)}))
+            "123456.OF":dict(day=self.now,annual_pct=0,shares=10000,income=0),"123456.SH":dict(day=self.now,annual_pct=100)}))
         self.assertNotEqual(versions,fund_filters.versions(self.state))
+        cash_versions = fund_filters.versions(self.state)
+        self.put("quote-output/fund-valuations/liquidity",dict(schema_version=1,items={
+            "fund:123456.OF":dict(float_shares=dict(value=123,unit="份",as_of=self.now)),
+            "fund:123456.SH":dict(volume=dict(value=0,unit="份",as_of=self.now))}))
+        self.assertNotEqual(cash_versions,fund_filters.versions(self.state))
         a = dict(kind="fund",code="123456.OF",metrics={"unit_nav":dict(value=1,as_of=self.now)})
         b = dict(kind="fund",code="123456.SH",metrics={"premium_pct":dict(value=0,as_of=self.now)})
         packet = dict(schema_version=1,items=[a,b])
-        screen = fund_filters.attributes(self.state,request_usage.valuation_screen(packet,"fund"),packet)
+        screen = fund_filters.attributes(self.state,request_usage.valuation_screen(packet,"fund"),packet,through=self.now)
+        future = fund_filters.attributes(self.state,request_usage.valuation_screen(packet,"fund"),packet,through="2026-12-28")
+        self.assertEqual(future["rows"][0][4],{})
+        self.assertEqual(len(future["facts"][0]),3)
         self.assertEqual(screen["rows"][0][4],{"money_annual_pct":[0,None,self.now]})
         self.assertEqual(screen["facts"][0][3],1)
         primary = request_usage.primary_screen(screen,"fund")
@@ -100,6 +108,17 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(set(primary["rows"][0][4]),{"premium_pct"})
         self.assertEqual(primary["labels"][primary["facts"][0][1]],"甲")
         self.assertEqual(primary["categories"]["场外公募"],["货币型"])
+        self.assertTrue(primary["projected_flows"])
+        self.assertEqual(screen["facts"][0][7],[10000,0])
+        self.assertEqual(screen["facts"][0][6][1],123)
+        self.assertEqual(primary["facts"][0][6][1],0)
+        self.assertEqual(primary["labels"][primary["facts"][0][6][0]],"volume")
+        self.assertIsNone(primary["facts"][0][3])
+        self.put("quote-output/money-fund-yields",dict(schema=1,source="csrc_eid",items={
+            "123456.OF":dict(day=self.now,annual_pct=None,shares=10000,income=0)}))
+        partial = fund_filters.attributes(self.state,request_usage.valuation_screen(packet,"fund"),packet,through=self.now)
+        self.assertEqual(partial["facts"][0][7],[10000,0,self.now])
+        self.assertNotIn("money_annual_pct",partial["rows"][0][4])
 
     def test_precise_success_clock_is_not_advanced_on_timeout(self):
         from pipeline import data_service as gate
