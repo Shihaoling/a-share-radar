@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys,"path",[str(ROOT / "deploy/tencent-preview"),*sys.path]):
+    import company_announcements as disclosures
     import relay_common
     import fund_filters
     import request_usage
@@ -58,6 +59,70 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(self.rows("09:09")["资讯窗口"]["status"],"missing")
         self.assertEqual(self.rows("09:09")["基金估值目录"]["expected"],"2026-12-28")
         self.assertEqual(self.rows("22:12")["基金估值目录"]["expected"],self.now)
+
+    def test_announcement_clock_excludes_summary_rewrites_and_prior_day_backfills(self):
+        path = self.state/"quote-output/company-announcements.json"
+        path.parent.mkdir()
+        at = datetime.fromisoformat(self.now+"T09:40:00+08:00")
+        later = at.replace(minute=59)
+        saved = {"2026-12-28":{"rows":[{"id":"prior","date":"2026-12-28"}],"checked_at":later.timestamp()},
+                 self.now:{"rows":[],"checked_at":at.timestamp(),"head_checked_at":at.timestamp()}}
+        disclosures.publish_announcements(path,saved,"2026-12-28",later)
+        packet = json.loads(path.read_bytes())
+        self.assertEqual(packet["generated_at"],later.isoformat())
+        self.assertEqual(packet["collection_checked_at"],at.isoformat())
+        self.assertEqual(self.rows("10:00")["公告采集"]["status"],"late")
+        del saved[self.now]["head_checked_at"]
+        disclosures.publish_announcements(path,saved,"2026-12-28",later)
+        self.assertEqual(self.rows("10:00")["公告采集"]["status"],"missing")
+
+    def test_announcement_transport_error_keeps_receipt_but_a_valid_empty_poll_advances(self):
+        public = self.state/"quote-output/company-announcements.json"
+        public.parent.mkdir()
+        private = self.state/"internal.json"
+        at = datetime.fromisoformat(self.now+"T09:40:00+08:00")
+        later = at.replace(minute=59)
+        with patch.object(disclosures,"primary_token",return_value="unused"), patch.object(disclosures,"relay_client") as client:
+            request = client.return_value.__enter__.return_value.request
+            request.return_value = []
+            disclosures.collect_announcements(private,public,None,at,quick=True)
+            before = public.read_bytes(),private.read_bytes()
+            request.side_effect = disclosures._Failure("timeout")
+            disclosures.collect_announcements(private,public,None,later,quick=True)
+            self.assertEqual((public.read_bytes(),private.read_bytes()),before)
+            self.assertEqual(self.rows("10:00")["公告采集"]["status"],"late")
+            request.side_effect = None
+            disclosures.collect_announcements(private,public,None,later,quick=True)
+            self.assertEqual(self.rows("10:00")["公告采集"]["status"],"ready")
+            self.assertEqual(json.loads(public.read_bytes())["announcement_count"],0)
+
+    def test_announcement_pagination_recovers_gaps_without_losing_a_good_head(self):
+        public = self.state/"quote-output/company-announcements.json"
+        public.parent.mkdir()
+        private = self.state/"internal.json"
+        at = datetime.fromisoformat(self.now+"T09:40:00+08:00")
+        old = {"id":"old","title":"已有公告","date":self.now}
+        new = {"id":"new","title":"新公告","date":self.now}
+        private.write_text(json.dumps({self.now:dict(rows=[old],checked_at=at.timestamp(),complete=True)}))
+        with patch.object(disclosures,"primary_token",return_value="unused"), patch.object(disclosures,"relay_client") as client, \
+             patch.object(disclosures,"PAGE_SIZE",1), patch.object(disclosures,"normalized",side_effect=lambda row,day:row), \
+             patch.object(disclosures,"collection_days",return_value=[at.date()]):
+            request = client.return_value.__enter__.return_value.request
+            request.return_value = [old]
+            disclosures.collect_announcements(private,public,None,at,quick=True)
+            self.assertTrue(json.loads(public.read_bytes())["collection_complete"])
+            request.return_value = [new]
+            disclosures.collect_announcements(private,public,None,at,quick=True)
+            self.assertFalse(json.loads(public.read_bytes())["collection_complete"])
+            request.side_effect = [[new],disclosures._Failure("timeout")]
+            disclosures.collect_announcements(private,public,None,at)
+            packet = json.loads(public.read_bytes())
+            self.assertFalse(packet["collection_complete"])
+            self.assertEqual({row["id"] for row in packet["announcements"]},{"old","new"})
+            self.assertEqual(packet["collection_checked_at"],at.isoformat())
+            request.side_effect = [[new],[old],[]]
+            disclosures.collect_announcements(private,public,None,at)
+            self.assertTrue(json.loads(public.read_bytes())["collection_complete"])
 
     def test_report_checks_overnight_and_weekend_gap(self):
         file = "research-reports/collection"

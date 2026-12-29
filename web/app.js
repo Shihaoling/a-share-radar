@@ -644,7 +644,7 @@ function overviewQuoteClock(d){
  if(state.demo||state.page!=='overview'){
   if(relayOnly&&!state.demo&&state.page==='news'&&newsPageView.section==='news')return publishedNewsClock(d.news);
   const stamp=state.page==='reports'?state.reportIndex?.generated_at:state.page==='trend'?state.trends?.generated_at:
-   relayOnly&&state.page==='news'?(newsPageView.section==='news-announcements'?state.companyAnnouncements?.generated_at:
+   relayOnly&&state.page==='news'?(newsPageView.section==='news-announcements'?state.companyAnnouncements?.collection_checked_at:
     newsPageView.section==='news-policy'?state.policyWatch?.generated_at:null):
    relayOnly&&state.page==='sectors'?d.sectors.map(row=>row.live_quote?.quote_timestamp||row.quote_timestamp||row.daily_quote?.quote_timestamp).filter(Boolean).sort().at(-1):
    relayOnly&&state.page==='settings'?state.connectedSources?.as_of:relayOnly&&!state.demo?null:d.generated_at;

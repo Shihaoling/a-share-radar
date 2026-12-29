@@ -121,7 +121,8 @@ class FeedFreshness:
                 live(label,[packet.get(k) for k,(_,m) in INDICES.items() if m==market],240,opened,1)
         news = self.read("request-usage/public-news",lambda p:instant(p["collector"]["latest_checked_end"]))
         live("资讯窗口",[news],360 if active else 600,start)
-        notices = self.read("quote-output/company-announcements",lambda p:instant(p["generated_at"]))
+        # A model can republish these files after the source has gone silent.
+        notices = self.read("quote-output/company-announcements",lambda p:instant(p["collection_checked_at"]))
         live("公告采集",[notices],240 if active else 720,start)
 
         # Allow the evening reconciliation to complete. Do not demand a new

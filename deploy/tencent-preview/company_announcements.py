@@ -86,7 +86,9 @@ def fetch_day(day, request, *, pages=MAX_PAGES):
             rows = request({"ann_date":day.strftime("%Y%m%d"),"limit":PAGE_SIZE,"offset":page*PAGE_SIZE})
         except _Failure as error:
             print(f"announcements {day}: {error.code}",flush=True)
-            return list(items.values()),False
+            # No first page is different from an empty, successful query.
+            # Later failures still leave useful new rows for the timeline.
+            return (list(items.values()) if page else None),False
         signature = sha256(json.dumps(rows,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
         if signature in seen:
             break
@@ -212,6 +214,9 @@ def publish_announcements(path, sessions, latest, now):
     start = (now.date()-timedelta(days=now.weekday())).isoformat()
     week_rows = []
     prior = None
+    # Rebuilding a digest or backfilling another date must not advance this
+    # timestamp. The newest day with a row may be older than the last poll.
+    head = max((s.get("head_checked_at",0) for s in sessions.values()),default=0)
     for day, saved in sorted(sessions.items(),reverse=True):
         checked = datetime.fromtimestamp(saved["checked_at"],now.tzinfo)
         packet = make_public(sessions,day,checked)
@@ -233,7 +238,8 @@ def publish_announcements(path, sessions, latest, now):
         current["digest"] = prior["digest"]
         references = {ref for item in prior["digest"]["items"] for ref in item["ids"]}
         current["digest_announcements"] = [row for row in prior["announcements"] if row["id"] in references]
-    publish(path,{**current,"days":days,"today":today,"week_start":start})
+    publish(path,{**current,"days":days,"today":today,"week_start":start,
+                  "collection_checked_at":datetime.fromtimestamp(head,now.tzinfo).isoformat() if head else None})
 
 
 def announcement_evidence(sessions, days, prefix, *, limit=8):
@@ -310,26 +316,38 @@ def collect_announcements(private, public, credentials, now, *, quick=False, boo
                 if attempt>=2 or error.code not in {"shared_spacing","relay_busy","local_rate_limit"} or error.retry_seconds>25:
                     raise
                 time.sleep(max(1,error.retry_seconds))
+    checked = set()
     for day in ([now.date()] if quick else collection_days(now,sessions,book)):
         key = day.isoformat()
         old = sessions.get(key,{})
         rows,complete = fetch_day(day,request,pages=1 if quick else MAX_PAGES)
+        if rows is None:
+            continue
+        checked.add(key)
         merged = {row["id"]:row for row in old.get("rows",[])}
+        # A fast head fetch can extend a known full day if the two ranges
+        # overlap. A disconnected head or a failed deep walk needs a retry.
+        covered = complete or (quick and bool(old.get("complete")) and
+                               any(row["id"] in merged for row in rows))
         for row in rows:
             old_time = merged.get(row["id"],{}).get("published_at")
             merged[row["id"]] = {**row,"published_at":row.get("published_at") or old_time}
-        sessions[key] = {**old,"checked_at":now.timestamp(),"complete":complete or bool(old.get("complete")),
+        sessions[key] = {**old,"checked_at":now.timestamp(),"complete":covered,
                          "timestamp_schema":TIMESTAMP_SCHEMA if complete else old.get("timestamp_schema"),
                          "rows":sorted(merged.values(),key=lambda r:(r.get("published_at") or "",r["id"]),reverse=True)}
+        if day == now.date():
+            sessions[key]["head_checked_at"] = now.timestamp()
         publish(private,sessions)
-        print(f"announcement date {key}: {len(merged)} rows, complete={complete}",flush=True)
+        print(f"announcement date {key}: {len(merged)} rows, complete={covered}",flush=True)
+    if not checked:
+        return
     sessions = {k:v for k,v in sessions.items() if k>=(now.date()-timedelta(days=10)).isoformat()}
     day = max((k for k,v in sessions.items() if v.get("rows")),default=now.date().isoformat())
     publish(private,sessions)
     publish_announcements(public,sessions,day,now)
     if book is not None:
         book.resolve("announcement", ["announcement|"+key for key,saved in sessions.items()
-                                      if saved.get("complete")], now=now.timestamp())
+                                      if key in checked and saved.get("complete")], now=now.timestamp())
     result = sessions.get(day,{})
     print(f"announcements {day}: {len(result.get('rows',[]))} items, complete={result.get('complete',False)}",flush=True)
 
