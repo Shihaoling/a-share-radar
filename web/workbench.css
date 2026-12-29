@@ -54,15 +54,33 @@
 #app {font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
 #app .sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 #app :is(button,a,summary,input,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--workspace-accent);outline-offset:2px}
-/* The desktop rail looks through to the fixed sky. Only a sticky bar over
-   scrolling content needs an opaque, viewport-aligned copy of that sky. */
+/* The transparent rail looks through to the page. Match the top of the
+   scene in controls that stay on screen while the reader scrolls. */
 @property --sky-tone {syntax:"<color>";inherits:false;initial-value:transparent}
 :root[data-market-theme] body::before,#app .sidebar,#app .topbar {
   --sky-tone:var(--market-surface);
   --sky-veil:color-mix(in srgb,var(--sky-tone) calc(52% * var(--midlight)),transparent);
   --sky-layers:linear-gradient(var(--sky-veil),var(--sky-veil)),var(--market-backdrop)
 }
-:root[data-market-theme] body::before {background:var(--sky-layers)}
+/* Let the sky scroll away into its solid end colour. Keep it one screen
+   tall even when the page contains a long timeline or thousands of rows. */
+:root[data-market-theme] body::before {
+  position:absolute;inset:0 0 auto;height:100vh;transform:none;
+  background:linear-gradient(transparent 35%,var(--market-sky-bottom)),var(--sky-layers)
+}
+@media (forced-colors:none) {
+  /* A long card only needs a short edge shadow. Layered inset shadows over
+     a multi-screen backing are expensive on every new tile in WebKit. */
+  :root[data-market-theme] #app :is(.market-overview .panel,#quick-news-results>.panel,#report-results) {
+    box-shadow:0 2px 6px -4px var(--glass-shadow)
+  }
+}
+/* On narrow, stacked charts WebKit repeatedly paints adjoining cards as
+   the header passes over them. Isolate these surfaces without transforming
+   their fixed controls. No animation or scroll listener is needed. */
+@media(max-width:760px) {
+  #app .market-overview .panel {will-change:opacity}
+}
 /* Only the non-inherited tone changes at the light/dark boundary. */
 @media(prefers-reduced-motion:no-preference) {
   :root[data-market-theme] body::before,#app .sidebar,#app .topbar {transition:--sky-tone .85s ease}
@@ -225,15 +243,18 @@
 #app .brief-body p {font-size:14px;line-height:1.8;color:var(--ink)}
 #app .brief-body h4 {font-size:15px}
 @media(min-width:981px) {
-  #app .shell {grid-template-columns:clamp(184px,14.2vw,220px) minmax(0,1fr)}
-  #app .sidebar {width:clamp(184px,14.2vw,220px);padding:24px 15px 20px;overflow:auto}
+  #app .shell {--workspace-rail:clamp(184px,14.2vw,220px);grid-template-columns:var(--workspace-rail) minmax(0,1fr)}
+  #app .sidebar {width:var(--workspace-rail);padding:24px 15px 20px;overflow:auto}
   #app .nav {gap:4px}
 }
 @media(min-width:761px) and (max-width:980px) {
   #app .nav .nav-external {justify-content:center;padding-inline:0}
   #app .nav .nav-external span {display:none}
 }
-@media(max-width:1140px) {
+/* Measure the space left after navigation and the research assistant.
+   A docked conversation can turn a wide desktop into a tablet-width chart. */
+#overview-indices {container:overview-indices / inline-size}
+@container overview-indices (width < 920px) {
   #overview-index-panel {grid-template-columns:minmax(0,1fr) 305px}
   #app #index-rail .stat-card {padding-inline:8px}
   #app #index-rail .stat-top {font-size:13px}
@@ -243,7 +264,7 @@
   .index-facts-row {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 #index-pages {display:none}
-@media(max-width:900px) {
+@container overview-indices (width < 800px) {
   #overview-index-panel {display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"list" "pages" "chart";gap:6px}
   #app #index-rail {display:flex;flex-direction:row;overflow-x:auto;gap:8px;min-height:0;padding:0;
     border:0;border-radius:12px;box-shadow:none;background:none;scrollbar-width:none;overscroll-behavior-x:contain;
@@ -279,9 +300,9 @@
   .index-skeleton span {width:164px;flex:none;background:var(--workspace-base)}
   #app #overview-trend .panel {min-height:402px}
 }
-@media(max-width:713px),(min-width:761px) and (max-width:826px) {#app #index-rail {--visible-indices:3}}
-@media(max-width:525px) {#app #index-rail {--visible-indices:2}}
-@media(max-width:365px) {
+@container overview-indices (width < 665px) {#app #index-rail {--visible-indices:3}}
+@container overview-indices (width < 494px) {#app #index-rail {--visible-indices:2}}
+@container overview-indices (width < 337px) {
   #app #index-rail .stat-card {padding:9px 8px}
   #app #index-rail .stat-value {font-size:14px}
   #app #index-rail .change {font-size:12px}
@@ -906,11 +927,11 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
   content:"";position:absolute;left:-1px;top:22%;bottom:22%;width:3px;border-radius:0 5px 5px 0;background:var(--coast)
 }
 #app #index-rail .spark {display:none}
-@media(min-width:1260px) {
-  #app #overview-index-panel {grid-template-columns:minmax(0,1fr) clamp(360px,28vw,442px)}
+@container overview-indices (width >= 990px) {
+  #app #overview-index-panel {grid-template-columns:minmax(0,1fr) clamp(360px,35cqw,442px)}
   #app #overview-trend .chart-meta strong {font-size:34px;letter-spacing:-.035em}
   #app #overview-trend .panel-title {font-size:18px}
-  #app #index-rail .stat-card {grid-template-columns:minmax(104px,1fr) clamp(44px,13vw - 118px,85px) 151px;padding-inline:10px;column-gap:7px}
+  #app #index-rail .stat-card {grid-template-columns:minmax(104px,1fr) clamp(44px,16cqw - 118px,85px) 151px;padding-inline:10px;column-gap:7px}
   #app #index-rail:not(:has(.spark)) .stat-card {grid-template-columns:minmax(0,1fr) 0 151px}
   #app #index-rail .val-inline-flow {grid-column:2/-1}
   #app #index-rail .spark {
@@ -922,7 +943,7 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
   #app #index-rail .down .spark {color:var(--down)}
   #app #index-rail .neutral .spark {color:var(--muted)}
 }
-@media(min-width:1260px) and (max-width:1380px) {
+@container overview-indices (990px <= width <= 1100px) {
   #app #index-rail .stat-top {font-size:13px}
 }
 #app #market-glance {
@@ -1186,11 +1207,24 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
 }
 .market-overview :is(#overview-indices,#market-glance,[data-overview-section]) {scroll-margin-top:80px}
 @media(min-width:761px){
- #app .topbar:has(#overview-jump) {position:sticky;top:0;z-index:22;
-   background:var(--sky-layers);background-size:100vw 100vh;background-position:right top}
+ /* Keep the bar in the same place without recalculating a sticky surface
+    over the full chart stack. Reserve the assistant column when guiding. */
+ #app .main-wrap:has(>.topbar #overview-jump) {--overview-bar:65px;padding-top:var(--overview-bar)}
+ #app .topbar:has(#overview-jump) {
+   position:fixed;top:0;left:var(--workspace-rail,76px);right:var(--ag-right,0px);
+   height:var(--overview-bar);z-index:22;
+   background:var(--sky-layers);background-size:100vw 100vh;background-position:right top
+ }
  html[data-tide] #app .market-search:has(input:placeholder-shown):not(:focus-within):after {
   content:"/";display:grid;place-items:center;margin:0 9px 0 0;width:22px;height:21px;border-radius:6px;flex:none;
   border:1px solid var(--line);font-size:12px;font-weight:500;color:var(--muted);background:var(--market-raised)}
+}
+@media(min-width:1180px) and (max-width:1490px) {
+ html.ag-guiding #app .topbar:has(.market-search) .clock:not(:empty) {display:none}
+ html.ag-guiding #app .topbar .market-search {margin-left:0}
+ html.ag-guiding #app .topbar {gap:12px}
+ html.ag-guiding #app .breadcrumb {font-size:15px;gap:8px}
+ html.ag-guiding[data-tide] #app .market-search:has(input:placeholder-shown):not(:focus-within):after {display:none}
 }
 @media(min-width:761px) and (max-width:916px){
  html[data-tide] #app .market-search:has(input:placeholder-shown):not(:focus-within):after {display:none}

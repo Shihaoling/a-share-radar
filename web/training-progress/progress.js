@@ -73,13 +73,15 @@ function inFlightDay(data) {
 function showCollectionCooldown() {
   const status = get('collection-cooldown');
   const deadline = inFlightDay(snapshot) ? NaN : Date.parse(snapshot.collection_retry_at);
-  status.hidden = !Number.isFinite(deadline);
+  const hidden = !Number.isFinite(deadline);
+  if (status.hidden !== hidden) status.hidden = hidden;
   if (status.hidden) return;
   const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
   const cause = !snapshot.collection_pause_reason || snapshot.collection_pause_reason === 'rate_limited' ? '限流' : '接口';
-  status.textContent = seconds
+  const description = seconds
     ? `SXData ${cause}冷却剩余 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
     : 'SXData 冷却已结束，等待采集调度';
+  if (status.textContent !== description) status.textContent = description;
 }
 
 function showMetrics(data) {
@@ -243,8 +245,8 @@ function show(data) {
     selectedDay = daysByMonth.get(month)[0].day;
   }
   showMetrics(data);
-  showCollectionCooldown();
   renderCalendar();
+  updateClock();
   get('metrics').hidden = get('coverage').hidden = false;
 }
 
@@ -264,8 +266,31 @@ function validSnapshot(data) {
     && new Set(data.days.map(day => day.day)).size === data.days.length;
 }
 
+let fetchTimer, clockTimer;
+function scheduleRefresh() {
+  clearTimeout(fetchTimer);
+  if (!document.hidden) {
+    fetchTimer = setTimeout(refresh, Math.min(2147483647, Math.max(15000, retryAt - Date.now())));
+  }
+}
+
+function updateClock() {
+  clearTimeout(clockTimer);
+  if (!snapshot || document.hidden) return;
+  showCollectionCooldown();
+  const flight = inFlightDay(snapshot);
+  if (flight !== renderedInFlight) renderCalendar();
+  // A countdown needs a second hand. An in-flight request only needs its
+  // expiration checked once. In all other states the publication drives UI.
+  const deadline = Date.parse(flight ? snapshot.collection_inflight_until : snapshot.collection_retry_at);
+  const wait = deadline - Date.now();
+  if (wait > 0) clockTimer = setTimeout(updateClock, Math.min(flight ? 2147483647 : 1000, wait));
+}
+
 async function refresh() {
-  if (loading || Date.now() < retryAt) return;
+  if (loading || document.hidden) return;
+  if (Date.now() < retryAt) { scheduleRefresh(); return; }
+  clearTimeout(fetchTimer);
   loading = true;
   let serverDelay = 0;
   try {
@@ -298,6 +323,7 @@ async function refresh() {
       : '进度暂不可读取，页面会自动重试。';
   } finally {
     loading = false;
+    scheduleRefresh();
   }
 }
 
@@ -312,11 +338,12 @@ get('month').addEventListener('change', event => selectMonth(event.target.value)
 get('previous-month').addEventListener('click', () => selectAdjacentMonth(-1));
 get('next-month').addEventListener('click', () => selectAdjacentMonth(1));
 
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(fetchTimer);
+  clearTimeout(clockTimer);
+  if (document.hidden) return;
+  updateClock();
+  void refresh();
+});
 renderLegend();
-refresh();
-setInterval(() => {
-  if (!snapshot || document.hidden) return;
-  showCollectionCooldown();
-  if (inFlightDay(snapshot) !== renderedInFlight) renderCalendar();
-}, 1000);
-setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+void refresh();

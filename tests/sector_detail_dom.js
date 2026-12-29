@@ -80,10 +80,13 @@ async function checks() {
   const before=closed.calls.length;
   await closed.hidden(true);
   assert.equal(closed.calls.length,before);
-  assert.ok(![...closed.timers.values()].some(t=>t.fn.name==='refreshQuotes'));
+  assert.equal(closed.timers.size,0,'neither quote nor roster should poll while hidden');
   await closed.hidden(false);
   assert.equal(closed.calls.length,before+2);
   assert.equal([...closed.timers.values()].filter(t=>t.fn.name==='refreshQuotes').length,1);
+  assert.equal([...closed.timers.values()].filter(t=>t.fn.name==='refreshMembers').length,1);
+  await closed.hidden(true);
+  assert.equal(closed.timers.size,0);
   const file = '../data/sector-members/' + hotCode + '.json';
   api[file] = members(hotCode, 'pending', []);
   const {nodes:n, tick, onData, body} = await mount(hotCode, api);

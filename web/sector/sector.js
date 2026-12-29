@@ -74,6 +74,8 @@ function memberDates(data) {
   else if (data.method === 'ths_member' && data.status !== 'pending') parts.push('来源未提供成分生效日');
   const checked = observationTime(data.checked_at);
   if (checked) parts.push('核验时间 ' + checked);
+  if (data.method==='ths_member'&&data.status==='ready'&&!datePattern.test(data.as_of))
+    parts.push('沿用上次完整名单');
   return parts.join(' · ');
 }
 
@@ -215,9 +217,21 @@ async function openDetail() {
       [['exchange','sector-quotes','sxdata_relay']];
   const fields = {};
   let quoteTimer, readingQuotes=false, resumeQuotes=false;
+  let memberTimer, memberDue=0, readingMembers=false;
+  function planMembers(wait) {
+    clearTimeout(memberTimer);
+    memberDue=Date.now()+wait;
+    if(!document.hidden) memberTimer=setTimeout(refreshMembers,wait);
+  }
   document.addEventListener?.('visibilitychange',()=>{
     clearTimeout(quoteTimer);
+    clearTimeout(memberTimer);
     if (document.hidden) return;
+    if (!readingMembers) {
+      const remaining=memberDue-Date.now();
+      if (remaining>0) memberTimer=setTimeout(refreshMembers,remaining);
+      else void refreshMembers();
+    }
     if (readingQuotes) resumeQuotes=true;
     else void refreshQuotes();
   });
@@ -319,7 +333,8 @@ async function openDetail() {
   }
 
   async function refreshMembers() {
-    if (document.hidden) { setTimeout(refreshMembers, 15000); return; }
+    if (document.hidden || readingMembers) return;
+    readingMembers=true;
     try {
       const received = await readFile('sector-members/' + code);
       if (received?.schema_version !== 1 || received.source !== 'sxdata_sector_members' || received.code !== code ||
@@ -331,15 +346,18 @@ async function openDetail() {
         received.status === 'partial' ? '当前显示已取得的名单，余下成分正在补采。' : '成分名单正在补采，页面会自动更新。';
       renderMembers();
       if (received.status === 'ready') {
-        setTimeout(refreshMembers, 30 * 60 * 1000);
+        retry=15000;
+        planMembers(30 * 60 * 1000);
         return;
       }
     } catch (error) {
       notice = error.message === '404' ? '成分名单正在补采，页面会自动更新。' :
         '成分名单暂时无法更新，稍后自动重试。';
       renderMembers();
+    } finally {
+      readingMembers=false;
     }
-    setTimeout(refreshMembers, retry);
+    planMembers(retry);
     retry = Math.min(60000, retry * 2);
   }
   function filterMembers() {

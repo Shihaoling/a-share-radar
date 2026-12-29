@@ -1218,7 +1218,7 @@ function ensureSectionViews(warm=false){
   if(requested)renderAfterRefresh();
  };
  // Fetch both in parallel and keep an unstyled secondary view off screen.
- Promise.all([fundAsset('/section-pages.css?v=dff170e40c5a938a',true),sectionURL?fundAsset(sectionURL):null])
+ Promise.all([fundAsset('/section-pages.css?v=3b2ab87e31badbbf',true),sectionURL?fundAsset(sectionURL):null])
   .then(()=>finish(typeof newsPage==='function'&&typeof trendRoom==='function'&&typeof sectors==='function'),()=>finish(false));
 }
 let insightLoading=false;
@@ -1301,7 +1301,7 @@ function loadScreen(){
    .then(r=>{if(!r.ok)throw Error('screen template');return r.text();}),
   fundAsset('/valuations/index-ranks.css?v=6fe3cf4eee8d7518',true),
   fundAsset('/valuations/index-ranks.js?v=0cc1e3ea64f1eb74'),
-  fundAsset('/valuations/screen.js?v=daebcf844305510d')
+  fundAsset('/valuations/screen.js?v=174c943ef3d60d4a')
  ]).then(([markup])=>{
   const doc=new DOMParser().parseFromString(markup,'text/html');
   const section=doc.querySelector('main.vd-root');

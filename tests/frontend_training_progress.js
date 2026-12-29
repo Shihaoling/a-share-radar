@@ -38,21 +38,35 @@ test('progress keeps its last valid calendar during 429 and invalid responses', 
     body({...snapshot, generated_at: '2026-06-02T13:00:00+08:00'}, 'old'),
     body({...snapshot, collected: 3}, 'v3'),
   ];
-  let requested = 0;
+  let requested = 0, timerId = 0;
+  const timers = new Map(), events = {};
+  const scheduled = () => [...timers.values()].map(t => t.ms).sort((a,b) => a-b);
   const context = vm.createContext({
-    document: {getElementById, createElement: element, createDocumentFragment: element},
+    document: {getElementById, createElement: element, createDocumentFragment: element,
+      addEventListener: (type, fn) => { events[type] = fn; }},
     AbortSignal, Date: class extends Date { static now() { return clock; } },
-    setInterval() {}, fetch: async () => replies[requested++],
+    setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
+    clearTimeout(id) { timers.delete(id); }, fetch: async () => replies[requested++],
   });
   const source = fs.readFileSync(path.join(__dirname, '../web/training-progress/progress.js'), 'utf8');
   vm.runInContext(source, context);
   await new Promise(resolve => setImmediate(resolve));
   const refresh = () => vm.runInContext('refresh()', context);
+  assert.deepEqual(scheduled(), [15000]);
   assert.equal(getElementById('collected').textContent, '2');
   assert.equal(getElementById('pending-labels').textContent, '0');
   assert.match(getElementById('finished-days').textContent, /^1 个有资讯的日期/);
   await refresh();
   assert.match(getElementById('message').textContent, /刷新失败.*14:00:00/);
+  assert.deepEqual(scheduled(), [120000]);
+  context.document.hidden=true;
+  events.visibilitychange();
+  assert.deepEqual(scheduled(), []);
+  await refresh();
+  assert.equal(requested,2);
+  context.document.hidden=false;
+  events.visibilitychange();
+  assert.deepEqual(scheduled(), [120000]);
   clock += 119000;
   await refresh();
   assert.equal(requested, 2);
@@ -69,4 +83,14 @@ test('progress keeps its last valid calendar during 429 and invalid responses', 
   await refresh();
   assert.equal(getElementById('collected').textContent, '3');
   assert.equal(getElementById('pending-labels').textContent, '1');
+  vm.runInContext("snapshot.collection_retry_at = new Date(Date.now()+2500).toISOString(); updateClock()", context);
+  assert.deepEqual(scheduled(), [1000,15000]);
+  clock += 2500;
+  vm.runInContext('updateClock()', context);
+  assert.deepEqual(scheduled(), [15000]);
+  vm.runInContext("snapshot.collection_inflight_day='2026-06-01';snapshot.collection_inflight_until=new Date(Date.now()+12500).toISOString(); updateClock()",context);
+  assert.deepEqual(scheduled(), [12500,15000]);
+  context.document.hidden=true;
+  events.visibilitychange();
+  assert.deepEqual(scheduled(), []);
 });

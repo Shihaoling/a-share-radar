@@ -218,7 +218,10 @@ window.GuanlanMountScreen = host => {
     else if(prior)resetRange();
   }
   function chart(rows,key){
-    const values=rows.map(r=>r.m.value).sort((a,b)=>a-b), n=values.length;
+    // Reuse the table's metric order. A percentile sort uses a different key.
+    const values=rows.map(r=>r.m.value), n=values.length, order=$('sort').value;
+    if(order==='high')values.reverse();
+    else if(order==='pct')values.sort((a,b)=>a-b);
     const tax=titleFor($('tax').value);$('chart-title').textContent=tax+' · '+(names[key]||'估值')+'分布';
     $('scope').textContent=n?n.toLocaleString()+' 个有效值':'';
     $('chart').replaceChildren();bins=[];
@@ -246,7 +249,17 @@ window.GuanlanMountScreen = host => {
       btn.setAttribute('aria-label',btn.title);btn.setAttribute('aria-pressed',String(i===selectedBin));
       const bar=node('i');bar.style.height=Math.round(70*b.count/max)+'px';
       btn.append(node('span',b.count),bar,node('small',label));
-      btn.onclick=()=>{selectedBin=selectedBin===i?null:i;page=0;render();};$('chart').append(btn);
+      btn.onclick=()=>{
+        selectedBin=selectedBin===i?null:i;page=0;
+        // A pending search can still be on screen during the short debounce.
+        if(table?.rows!==rows||table.term!==norms(searchTerm)){render();return;}
+        for(const [j,button] of [...$('chart').children].entries()){
+          const pressed=String(j===selectedBin);
+          if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+        }
+        selectRows();
+      };
+      $('chart').append(btn);
     }
   }
   function controls(key){
@@ -288,11 +301,13 @@ window.GuanlanMountScreen = host => {
     const invalid=(lo!==null&&hi!==null&&lo>hi)||(plo!==null&&phi!==null&&plo>phi)||[plo,phi].some(x=>x!==null&&(x<0||x>100));
     const words=term.split(/\s+/);
     const rows=[];
-    let total=0,available=0;
+    const premium=kind==='fund'&&key==='premium_pct';
+    let total=0,available=0,offExchange=0;
     for(const s of packet.items){
       if(s.kind!==kind||!matchesGroup(s,tax)||family&&s.family!==family)continue;
       if(term&&!words.every(word=>knownText(s).includes(word)))continue;
       total++;
+      if(premium&&grouped(s)==='场外公募'){offExchange++;continue;}
       if(directory){
         if(s.nav)available++;
         rows.push({s,m:s.nav||{}});
@@ -304,7 +319,17 @@ window.GuanlanMountScreen = host => {
         if(!invalid&&inRange(m.value,lo,hi)&&inRange(m.percentile,plo,phi))rows.push({s,m});
       }
     }
-    if(packet.groups)total=packet.groups.reduce((n,[label,count,,type])=>n+((!tax||tax===label)&&(!family||family===type)?count:0),0);
+    if(packet.groups){
+      total=offExchange=0;
+      for(const [label,count,,type] of packet.groups){
+        if(tax&&tax!==label||family&&family!==type)continue;
+        total+=count;
+        if(premium&&label==='场外公募')offExchange+=count;
+      }
+    }
+    const sort=$('sort').value;
+    if(directory)rows.sort((a,b)=>a.s.code<b.s.code?-1:a.s.code>b.s.code?1:0);
+    else rows.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
     if(directory){
       bins=[];$('chart').replaceChildren();
       $('chart-title').textContent=(family||tax||'全部基金')+' · 披露资料';
@@ -313,21 +338,27 @@ window.GuanlanMountScreen = host => {
     }else{
       chart(rows,key);
       if(family)$('chart-title').textContent=family+' · '+(names[key]||'估值')+'分布';
-      $('chart-note').textContent+=' 当前分类有 '+available.toLocaleString()+' / '+total.toLocaleString()+' 个标的披露此指标。';
+      const coverage=available.toLocaleString()+' / '+(total-offExchange).toLocaleString();
+      if(premium){
+        $('chart-note').textContent+=(total>offExchange?' 场内 '+coverage+' 份有折溢价数据。':' ')+
+          (offExchange?'场外 '+offExchange.toLocaleString()+' 份不参与比较。':'');
+      }else $('chart-note').textContent+=' 当前分类有 '+coverage+' 个标的披露此指标。';
       if(kind==='fund'&&total>available){
         $('all').hidden=false;
-        $('all').textContent='查看'+(term?'匹配的':'全部')+' '+total.toLocaleString()+' 份（含未披露）';
+        $('all').textContent='查看'+(term?'匹配的':'全部')+' '+total.toLocaleString()+' 份'+(offExchange?'':'（含未披露）');
       }
     }
     if(!bins[selectedBin])selectedBin=null;
+    table={rows,key,directory,term,invalid};
+    selectRows();
+  }
+  function selectRows(){
+    const {rows,key,directory,invalid}=table;
     const bin=bins[selectedBin], matched=bin?rows.filter(r=>r.m.value>bin.low&&r.m.value<=bin.high):rows;
-    const sort=$('sort').value;
-    if(directory)matched.sort((a,b)=>a.s.code<b.s.code?-1:a.s.code>b.s.code?1:0);
-    else matched.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
     $('count').textContent=invalid?'请检查上下限，历史分位范围为 0–100%':'筛选结果 · '+matched.length.toLocaleString()+' 个';
     $('value-title').textContent=directory?'单位净值（参考）':names[key]||'当前值';
     if(directory||key==='money_annual_pct')$('history-label').textContent=directory?'七日年化':'已实现收益';
-    table={matched,key,directory};
+    table.matched=matched;
     drawPage();
   }
   function drawPage(){

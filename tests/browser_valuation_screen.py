@@ -148,6 +148,17 @@ def check(browser, width):
     expect(page.locator("#vd-rows")).to_contain_text("1.0200 元/份")
     expect(page.locator("#vd-rows")).to_contain_text("1,000 份")
     assert fund_reads == ["preview"]
+    expect(page.locator("#vd-chart-note")).to_contain_text("1 / 1")
+    expect(page.locator("#vd-chart-note")).to_contain_text("场外 2 份不参与比较")
+    expect(page.locator("#vd-all")).to_contain_text("全部 3 份")
+    column = page.locator("#vd-chart button").first
+    column.evaluate("(button)=>window.currentFundBin=button")
+    column.click()
+    expect(column).to_have_attribute("aria-pressed","true")
+    assert page.evaluate("window.currentFundBin===document.querySelector('#vd-chart button')")
+    column.click()
+    expect(column).to_have_attribute("aria-pressed","false")
+    assert fund_reads == ["preview"]
     page.fill("#vd-lo", "8")
     page.locator("#vd-presets [data-metric=money_annual_pct]").click()
     expect(page.locator("#vd-rows")).to_contain_text("123456.OF")

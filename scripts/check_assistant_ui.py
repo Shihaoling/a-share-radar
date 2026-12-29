@@ -531,6 +531,18 @@ async def guided_motion(browser,url,width,at=None):
         await visible_guide(page,'#fundamental-pb.ag-mark[aria-pressed=true]')
         result=await page.evaluate("() => {const trace=window.guideProbe; window.guideProbe=null; return trace;}")
         assert not result.get("lostDock") and not await page.locator(".ag-preview").count(),result
+        if width>=1180:
+            # Check the actual guided layout, both animated and reduced.
+            assert await page.evaluate('''() => {
+                const box=selector=>document.querySelector(selector).getBoundingClientRect();
+                const bar=box('.topbar'),pane=box('#overview-indices');
+                const stacked=pane.width<800;
+                return Math.abs(bar.left-box('.sidebar').right)<1.1 && Math.abs(bar.top)<1 &&
+                  bar.right<=box('#assistant-dock').left+1 && box('.market-search').width>=130 &&
+                  Math.abs(bar.right-box('.main-wrap').right)<1 &&
+                  (!stacked||box('#overview-trend').width>=pane.width-2) &&
+                  document.documentElement.scrollWidth<=innerWidth;
+            }'''),(width,"assistant rail alignment")
         await page.locator(".ag-return").click()
         await page.wait_for_function("""() => scrollY<3 && !document.querySelector('.ag-strip,.ag-mark')
           && document.querySelector('#assistant-toggle').getAttribute('aria-expanded')==='true'""")

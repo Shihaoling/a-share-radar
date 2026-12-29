@@ -19,6 +19,78 @@ SELECTORS = {
 }
 
 
+async def check_dispatch(page):
+    """Restore a withheld headline in this tab only, while the reader is halfway down."""
+    root = page.locator("#quick-news-results")
+    if not await root.evaluate("node=>node.dispatches?.ids.length && state.cloudNews?.articles"):
+        return
+    if await root.locator(".news-item").count() < 9:
+        return
+    chip = root.locator(".dispatch-jump")
+    assert await chip.evaluate("node=>!node.childElementCount && getComputedStyle(node).position==='static'")
+    newest = await root.evaluate("""node=>{
+        const id=node.dispatches.ids[0];
+        const full=state.cloudNews;
+        const omit=rows=>(rows||[]).filter(row=>row.id!==id);
+        window.savedFeed=full;
+        state.cloudNews={...full,articles:omit(full.articles),recent_articles:omit(full.recent_articles)};
+        renderAfterRefresh();
+        return 'news-'+id;
+    }""")
+    assert not await page.evaluate("id=>!!document.getElementById(id)", newest)
+    anchor = await root.locator(".news-item").nth(5).evaluate("""node=>{
+        node.scrollIntoView({block:'center', behavior:'instant'});
+        return [node.id,node.getBoundingClientRect().top];
+    }""")
+    await page.evaluate("""()=>{
+        state.cloudNews=window.savedFeed;
+        delete window.savedFeed;
+        renderAfterRefresh(new Set(['cloudNews']));
+    }""")
+    link = chip.get_by_role("button")
+    await link.wait_for(timeout=3500)
+    shift = await page.evaluate("([id,y])=>document.getElementById(id).getBoundingClientRect().top-y",anchor)
+    assert abs(shift)<2, shift
+    assert "1 条新资讯" in await link.inner_text()
+    y = (await link.bounding_box())["y"]
+    await page.evaluate("scrollBy({top:180,behavior:'instant'})")
+    await page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(resolve))")
+    assert abs((await link.bounding_box())["y"] - y)<2 and 0<=y<180
+    await link.click()
+    await link.wait_for(state="hidden")
+    assert await chip.evaluate("node=>getComputedStyle(node).position==='static'")
+    assert await root.locator(".news-item").first.evaluate("""(el,id)=>el.id===id &&
+        el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().top<innerHeight""", newest)
+
+
+async def check_report_date(page, width):
+    day = page.locator(".report-day").first
+    await day.wait_for()
+    if width <= 730:
+        assert await day.evaluate("""d=>getComputedStyle(d.querySelector('h4')).position==='static' &&
+            d.querySelector('time').getBoundingClientRect().bottom<=d.querySelector('ul').getBoundingClientRect().top+1""")
+        return
+    # Test the same reader position with and without scroll-linked motion.
+    for motion in ("no-preference", "reduce"):
+        await page.emulate_media(reduced_motion=motion)
+        delta = await day.evaluate("""async d=>{
+            const box=el=>el.getBoundingClientRect();
+            const stamp=d.querySelector('time');
+            const frame=()=>new Promise(requestAnimationFrame);
+            scrollTo({top:0,behavior:'instant'});
+            await frame();
+            const offset=box(stamp).top-box(d).top;
+            const start=box(d).top;
+            if (box(d).height<360||document.documentElement.scrollHeight-innerHeight<start+90)return 0;
+            scrollTo({top:start+85,behavior:'instant'});
+            await frame();await frame();await frame();
+            const diff=Math.abs(box(stamp).top-(66+offset-1));
+            scrollTo({top:0,behavior:'instant'});
+            return diff;
+        }""")
+        assert delta < 2, (width, motion, delta)
+
+
 async def exercise(browser, url, width, directory):
     page = await browser.new_page(viewport={"width":width,"height":900}, locale="zh-CN",
                                   timezone_id="Asia/Shanghai", reduced_motion="reduce")
@@ -66,6 +138,7 @@ async def exercise(browser, url, width, directory):
                         return !text.width||text.right<=rect.left||text.top>=rect.bottom||text.bottom<=rect.top;
                     });
             })"""), (width, "compare button overlaps a report")
+            await check_report_date(page, width)
         if width<=760:
             assert await page.locator(".nav button.active").evaluate("""button => {
                 const rect=button.getBoundingClientRect(), nav=button.parentElement.getBoundingClientRect();
@@ -77,6 +150,25 @@ async def exercise(browser, url, width, directory):
             await page.screenshot(path=directory/f"{name}-{width}.png")
 
     await verify("overview")
+    rail=page.locator("#index-rail")
+    pager=page.locator("#index-pages")
+    if await rail.locator(".stat-card").count()>=5:
+        # The rail depends on the actual width after the sidebar and any
+        # docked conversation have taken their share of the viewport.
+        stacked=await page.locator("#overview-indices").evaluate("el=>el.getBoundingClientRect().width<800")
+        assert await pager.is_visible()==stacked,(width,"index pagination")
+        if stacked:
+            back=pager.get_by_role("button",name="上一组指数")
+            assert await back.is_disabled()
+            await pager.get_by_role("button",name="下一组指数").click()
+            await page.wait_for_function("() => document.querySelector('#index-rail').scrollLeft>1")
+            await back.click()
+            await page.wait_for_function("() => document.querySelector('#index-rail').scrollLeft<1")
+            assert await rail.evaluate('''el=>[...el.children].every(card=>
+                [...card.querySelectorAll('.stat-value,.change')].every(value=>
+                value.getBoundingClientRect().right<=card.getBoundingClientRect().right+1))''')
+        elif width>760:
+            assert await page.locator(".topbar").evaluate("el=>getComputedStyle(el).position==='fixed'")
     # A real revalidation between press and click used to replace the
     # breadcrumb in WebKit and Chromium, causing the click to disappear.
     await page.locator("html[data-tide]").wait_for(state="attached")
@@ -127,6 +219,7 @@ async def exercise(browser, url, width, directory):
     await tab("news").click()
     await verify("news")
     await page.locator("#quick-news-results .news-item").first.wait_for()
+    await check_dispatch(page)
     event = page.locator("details.digest-global")
     if await event.count():
         await event.locator("summary").first.click()
