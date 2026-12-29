@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#132235">
+  <meta name="theme-color" content="#7c1f31">
   <meta name="description" content="观澜市场研究工作台。跟踪指数、行业、个股和基金，查阅估值、政策、公司公告和研报原文。">
   <title>观澜 · A股研究工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132235'/%3E%3Cpath d='M5 14Q11 3 17 10T27 14M5 20Q11 9 17 16T27 20M5 26Q11 15 17 22T27 26' fill='none' stroke='%2375b5ff' stroke-width='3'/%3E%3C/svg%3E">
@@ -42,33 +42,38 @@
     body{margin:0}
     body:has(.opening-view)>.skip-link:not(:focus){position:absolute;top:-80px}
     #app>.opening-view{
-      --op-text:#162e4a;--op-soft:#4f657f;--op-tint:#e8f4fc;--op-base:#f8fbff;--op-face:#ffffffc9;
+      --op-text:#501629;--op-soft:#753343;--op-tint:#f9b2aa;--op-base:#fff0e3;--op-face:#fff8efbf;
+      --op-line:#93283a36;--op-accent:#a71d36;--op-glow:#ef523733;
       position:fixed;inset:0;z-index:40;box-sizing:border-box;overflow:auto;display:flex;flex-direction:column;
       align-items:center;justify-content:center;justify-content:safe center;gap:24px;
       padding:36px 16px;text-align:center;font:14px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
-      color:var(--op-soft);background:radial-gradient(ellipse at 25% 0,var(--op-tint),transparent 68%),var(--op-base)
+      color:var(--op-soft);background:radial-gradient(ellipse at 12% 0,var(--op-tint),transparent 77%),
+        radial-gradient(ellipse at 95% 105%,var(--op-glow),transparent 65%),var(--op-base)
     }
     @media(prefers-color-scheme:dark){#app>.opening-view:not([data-light]){
-      --op-text:#e4f2ff;--op-soft:#b7cde4;--op-tint:#203958;--op-base:#0f1b2e;--op-face:#1d3145b8}}
-    #app>.opening-view[data-night]{--op-text:#e4f2ff;--op-soft:#b7cde4;--op-tint:#203958;--op-base:#0f1b2e;--op-face:#1d3145b8}
+      --op-text:#fff0dc;--op-soft:#f5c4b8;--op-tint:#751b31;--op-base:#230d19;--op-face:#551023bc;
+      --op-line:#ffda9a40;--op-accent:#ffda9a;--op-glow:#93283a69}}
+    #app>.opening-view[data-night]{
+      --op-text:#fff0dc;--op-soft:#f5c4b8;--op-tint:#751b31;--op-base:#230d19;--op-face:#551023bc;
+      --op-line:#ffda9a40;--op-accent:#ffda9a;--op-glow:#93283a69}
     .opening-brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:650;color:var(--op-text);letter-spacing:.16em}
-    .opening-brand svg{display:block;box-shadow:0 8px 26px -6px #227cb657;border-radius:13px}
+    .opening-brand svg{display:block;box-shadow:0 8px 26px -6px #7c1f3161;border-radius:13px}
     .opening-readings{display:flex;align-items:center;box-sizing:border-box;justify-content:center;width:min(100%,550px);
-      min-height:130px;font-variant-numeric:tabular-nums;border:1px solid #96b7cd42;border-radius:19px;
-      background:linear-gradient(154deg,#ffffff1a,transparent),var(--op-face);box-shadow:inset 0 1px 0 #ffffff38,0 18px 65px -28px #1c578633}
+      min-height:130px;font-variant-numeric:tabular-nums;border:1px solid var(--op-line);border-radius:19px;
+      background:linear-gradient(154deg,#ffffff1a,transparent),var(--op-face);box-shadow:inset 0 1px 0 #ffffff38,0 18px 65px -28px #7c1f3147}
     .opening-readings:empty{visibility:hidden}
     #opening-readings>#otc-search{font:inherit;font-size:16px;width:92%;min-width:0;box-sizing:border-box;
-      height:44px;border:1px solid #7898b873;color:var(--op-text);background:var(--op-face);padding:0 14px;border-radius:11px}
+      height:44px;border:1px solid var(--op-line);color:var(--op-text);background:var(--op-face);padding:0 14px;border-radius:11px}
     #opening-readings>#otc-search::placeholder{color:var(--op-soft)}
     .opening-library{display:grid;align-items:stretch;text-align:left;padding:4px 16px}
     .opening-library a{display:grid;gap:4px;padding:12px 0;color:var(--op-text);text-decoration:none}
-    .opening-library a+a{border-top:1px solid #7d94b43d}
+    .opening-library a+a{border-top:1px solid var(--op-line)}
     .opening-library a:hover span,.opening-library a:focus span{text-decoration:underline;text-underline-offset:4px}
     .opening-library a span{font-weight:560;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .opening-library a small{color:var(--op-soft)}
     #opening-facts{min-height:22px;line-height:1.6;color:var(--op-soft);font-size:clamp(12px,3.25vw,14px);margin-top:-10px}
     .opening-readings>div{display:grid;flex:1;gap:4px;min-width:0}
-    .opening-readings>div+div{border-left:1px solid #7d94b43d}
+    .opening-readings>div+div{border-left:1px solid var(--op-line)}
     .opening-readings strong{color:var(--op-text);font-size:clamp(14px,4.15vw,24px);line-height:1.25;font-weight:640}
     .opening-readings small{font-size:12px}
     .opening-readings b{font-size:14px;font-weight:590}
@@ -78,14 +83,13 @@
     #opening-session:empty{display:none}
     #opening-session>div{display:flex;justify-content:space-between;white-space:pre;align-items:center;margin-bottom:8px}
     #opening-session b{font-weight:580;color:var(--op-text)}
-    #opening-session svg{display:block;width:100%;height:clamp(68px,12vh,108px);color:#2468be;touch-action:pan-y}
-    [data-night] #opening-session svg{color:#76b7ff}
+    #opening-session svg{display:block;width:100%;height:clamp(68px,12vh,108px);color:var(--op-accent);touch-action:pan-y}
     #opening-session footer{display:grid;grid-template-columns:1fr auto 1fr;line-height:1.3;font-size:12px;margin-top:6px}
     #opening-session footer span:first-child{text-align:left}
     #opening-session footer span:last-child{grid-column:3;text-align:right}
     @media(max-width:365px){#opening-session{font-size:12px}}
     @media(max-height:510px){#opening-session{display:none}}
-    #opening-key-data{width:min(100%,550px);display:flex;box-sizing:border-box;padding:13px 0 0;border-top:1px solid #96b7cd42;
+    #opening-key-data{width:min(100%,550px);display:flex;box-sizing:border-box;padding:13px 0 0;border-top:1px solid var(--op-line);
       margin:0;gap:6px;font-size:12px;font-variant-numeric:tabular-nums}
     #opening-key-data:empty{display:none}
     #opening-key-data>div{flex:1;min-width:0}
@@ -93,12 +97,12 @@
     #opening-key-data time{display:block;font:400 12px/1.65 system-ui;color:var(--op-soft)}
     @media(max-height:740px){#app>.opening-view{gap:15px;padding-block:18px}#opening-key-data{padding-top:8px}}
     @media(max-width:360px){#opening-key-data{gap:2px;font-size:11px}}
-    .opening-track{width:min(80%,280px);height:3px;border-radius:8px;background:#90a9ca32;overflow:hidden}
-    .opening-track::after{content:'';display:block;width:63%;height:100%;background:linear-gradient(90deg,transparent,#4284dc,transparent);animation:opening-wave 1.45s ease-in-out infinite}
+    .opening-track{width:min(80%,280px);height:3px;border-radius:8px;background:var(--op-line,#90a9ca32);overflow:hidden}
+    .opening-track::after{content:'';display:block;width:63%;height:100%;background:linear-gradient(90deg,transparent,var(--op-accent,#4284dc),transparent);animation:opening-wave 1.45s ease-in-out infinite}
     @keyframes opening-wave{from{transform:translateX(-100%)}to{transform:translateX(170%)}}
     @media(prefers-reduced-motion:reduce){.opening-track::after{animation:none;margin:auto}}
     #asset-retry{position:fixed;z-index:10000;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 18px;
-      border-radius:20px;box-shadow:0 6px 19px #162e4a26;background:#163456;color:white;white-space:nowrap;font:14px system-ui}
+      border-radius:20px;box-shadow:0 6px 19px #46102240;background:#7c1f31;color:white;white-space:nowrap;font:14px system-ui}
     .opening-load{font-size:13px}
     .opening-load a{display:block;margin-top:8px;color:inherit;text-underline-offset:4px;visibility:hidden;animation:op-retry 0s 9s forwards}
     @keyframes op-retry{to{visibility:visible}}
@@ -111,9 +115,9 @@
     <div class="boot opening-view" role="status">
       <div class="opening-brand">
         <svg width="43" height="43" viewBox="0 0 42 42" aria-hidden="true">
-          <defs><linearGradient id="op-logo" x2=".85" y2="1"><stop stop-color="#418cba"/><stop offset="1" stop-color="#132e50"/></linearGradient></defs>
-          <rect x=".5" y=".5" width="41" height="41" rx="13" fill="url(#op-logo)" stroke="#87bddb"/>
-          <path d="M10 17C14 17 16 12 20 12S27 17 32 17M10 22C14 22 16 17 20 17S27 22 32 22M10 27C14 27 16 22 20 22S27 27 32 27" fill="none" stroke="#ebf8ff" stroke-width="1.6" stroke-linecap="round"/>
+          <defs><linearGradient id="op-logo" x2=".85" y2="1"><stop stop-color="#d84438"/><stop offset="1" stop-color="#7c112a"/></linearGradient></defs>
+          <rect x=".5" y=".5" width="41" height="41" rx="13" fill="url(#op-logo)" stroke="#ffcb89"/>
+          <path d="M10 17C14 17 16 12 20 12S27 17 32 17M10 22C14 22 16 17 20 17S27 22 32 22M10 27C14 27 16 22 20 22S27 27 32 27" fill="none" stroke="#ffebbd" stroke-width="1.6" stroke-linecap="round"/>
         </svg>观澜
       </div>
       <template id="opening-query"><input id="otc-search" type="search" aria-label="搜索场外公募" autocomplete="off" placeholder="场外公募 · 份额代码、基金名称或管理人"></template>

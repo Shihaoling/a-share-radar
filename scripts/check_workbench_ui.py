@@ -263,7 +263,7 @@ async def check_opening_session(browser,url):
     archive=dict(trade_date=day,series={"sh000001":series},recovered={"sh000001":[[stamp("09:59"),900]]})
     data=dict(source="market_opening",schema_version=1,session="closed",day="2026-12-12",
               issued_at="2026-12-12T21:00:00+08:00",market=market,bars=bars,recovery={"previous_session":archive})
-    for mode,width in [("desktop",1440),("mobile",320),("overseas",390),("expired",390),("monday",390)]:
+    for mode,width in [("desktop",1440),("mobile",320),("daylight",390),("overseas",390),("expired",390),("monday",390)]:
         page=await browser.new_page(viewport={"width":width,"height":820},timezone_id="Asia/Shanghai")
         page.set_default_timeout(5000)
         errors=[]
@@ -273,6 +273,9 @@ async def check_opening_session(browser,url):
             "financing_balance":["2026-12-10",2.21e12],
             "pe_ttm":["2026-12-12" if mode=="mobile" else day,14.65]}}
         now="2026-12-12T21:10:00+08:00"
+        if mode=="daylight":
+            now="2026-12-12T10:30:00+08:00"
+            payload["issued_at"]=now
         if mode in ("expired","monday"):
             now="2026-12-14T10:30:00+08:00"
             payload.update(day="2026-12-14",session="morning",issued_at=(
@@ -281,9 +284,11 @@ async def check_opening_session(browser,url):
                 payload["market"]=[dict(q,quote_date="2026-12-14",
                     quote_timestamp="2026-12-14T10:15:00+08:00") for q in market]
         await page.clock.set_fixed_time(now)
+        gate=asyncio.Event()
         async def stage(route):
             if "workbench-main." in route.request.url:
-                await route.fulfill(status=200,content_type="application/javascript",body="/* paused */")
+                await gate.wait()
+                await route.continue_()
             elif route.request.resource_type=="document":
                 response=await route.fetch()
                 doc,n=re.subn(r'(<template id="market-opening">).*?(</template>)',
@@ -299,25 +304,39 @@ async def check_opening_session(browser,url):
             await page.locator(".opening-view[data-night],.opening-view[data-light]").wait_for()
             graph=page.locator("#opening-session svg")
             intro=page.locator("#opening-readings")
-            if mode in ("desktop","mobile"):
+            if mode in ("desktop","mobile","daylight"):
                 await graph.wait_for()
+                day_mode=mode=="daylight"
+                accent="rgb(167, 29, 54)" if day_mode else "rgb(255, 218, 154)"
+                base="rgb(255, 240, 227)" if day_mode else "rgb(35, 13, 25)"
+                shell=page.locator(".opening-view")
+                assert await shell.evaluate("e=>getComputedStyle(e).backgroundColor")==base
+                assert await graph.evaluate("e=>getComputedStyle(e).color")==accent
+                assert accent in await shell.locator(".opening-track").evaluate(
+                    "e=>getComputedStyle(e,'::after').backgroundImage")
                 assert "990.00" in await intro.inner_text() and "980.00" not in await intro.inner_text()
-                assert await graph.locator("path").count()==2
+                # The lunch break is collapsed at the midpoint of a 240-minute trading axis.
+                assert await graph.locator("path").count()==1
+                assert "11:30 / 13:00" in await page.locator("#opening-session footer").inner_text()
                 metrics=page.locator("#opening-key-data")
                 assert "1.32 万亿元" in await metrics.inner_text()
                 assert await metrics.locator("time").last.get_attribute("datetime")=="2026-12-10"
-                assert ("14.65 倍" in await metrics.inner_text())==(mode=="desktop")
+                assert ("14.65 倍" in await metrics.inner_text())==(mode!="mobile")
                 rect=await graph.bounding_box()
                 tip=page.locator("#opening-session>div span")
-                for minute,expected in [(29,"1,005.00 +0.50%"),(30,"10:00 · 未采集到数据"),
-                                        (160,"午间休市"),(329.85,"990.00 -1.00%")]:
-                    await page.mouse.move(rect["x"]+rect["width"]*minute/330,rect["y"]+10)
+                for minute,expected in [(29.5,"1,005.00 +0.50%"),(30.5,"10:00 · 未采集到数据"),
+                                        (119.9,"11:30:00"),(120.5,"13:00:00"),(239.85,"990.00 -1.00%")]:
+                    # Fractional coordinates keep adjacent minutes distinct even on narrow screens.
+                    await graph.dispatch_event("pointermove",{"clientX":rect["x"]+rect["width"]*minute/240,
+                                                               "clientY":rect["y"]+10})
                     value=await tip.inner_text()
                     assert expected in value,(width,minute,expected,value)
-                    if minute==30:
-                        assert await tip.evaluate("e=>getComputedStyle(e).color")=="rgb(255, 152, 162)"
-                assert await tip.locator("strong").evaluate("e=>getComputedStyle(e).color")=="rgb(89, 221, 190)"
-                await page.mouse.move(0,0)
+                    if minute==30.5:
+                        rise="rgb(185, 39, 65)" if day_mode else "rgb(255, 152, 162)"
+                        assert await tip.evaluate("e=>getComputedStyle(e).color")==rise
+                fall="rgb(0, 117, 86)" if day_mode else "rgb(89, 221, 190)"
+                assert await tip.locator("strong").evaluate("e=>getComputedStyle(e).color")==fall
+                await graph.dispatch_event("pointerleave")
                 assert "09:30–15:00" in await tip.inner_text()
             else:
                 assert not await graph.count() and not await intro.inner_text()
@@ -326,6 +345,7 @@ async def check_opening_session(browser,url):
             assert not errors,errors
             print("snapshot",mode,"passed")
         finally:
+            gate.set()
             await page.unroute_all(behavior="wait")
             await page.close()
 
