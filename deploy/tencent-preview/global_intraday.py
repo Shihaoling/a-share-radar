@@ -179,14 +179,18 @@ def run(now, seed=False):
         with OUTPUT.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             daily = read_daily()
-            intraday = daily.setdefault("global_intraday", {})
-            for code, saved in {**intraday, **updates}.items():
+            before = daily.get("global_intraday", {})
+            intraday = dict(before)
+            for code, saved in {**before, **updates}.items():
                 if code not in INDICES:
                     continue
                 entry = merge_series(intraday.get(code), saved)
                 history = daily.get("global_indices", {}).get(code, {}).get("history", [])
                 intraday[code] = with_previous_close(entry, INDICES[code][1], history)
-            publish_daily(OUTPUT, daily)
+            # Post-close retries often return the same final tick. Preserve
+            # the file version so unchanged minutes do not invalidate caches.
+            if intraday != before or not daily.get("daily_revision"):
+                publish_daily(OUTPUT, {**daily, "global_intraday":intraday})
     if markets:
         print(json.dumps({"global_intraday": {code:[row["date"],len(row["points"])] for code,row in updates.items()}}))
 

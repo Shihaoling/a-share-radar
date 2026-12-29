@@ -3,11 +3,13 @@
 Private diagnostics only. Cache extracted stamps, never the underlying snapshots.
 Missing, undecodable and future-dated observations must not advance freshness.
 """
-from datetime import date, datetime
+from collections import Counter
+from datetime import date, datetime, timedelta
 import json
 import math
 from pathlib import Path
 
+from board_quote_watch import STOCK
 from global_indices import INDICES, SESSIONS, session
 from pipeline.calendar import SHANGHAI, market_session, previous_trading_day
 from public_snapshot_db import file_version
@@ -29,6 +31,26 @@ def quote(row, field="quote_timestamp"):
         return instant(row.get(field))
 
 
+def listed_counts(directory):
+    return Counter(code[-2:] for code in directory if STOCK.fullmatch(code))
+
+
+def board_stamps(packet):
+    # The homepage is a small priority pool. Check the full board separately
+    # and count a security only once even if a truncated packet repeats it.
+    unique = {}
+    for row in packet["stocks"]:
+        code = row.get("id") if isinstance(row, dict) else None
+        if isinstance(code, str) and STOCK.fullmatch(code):
+            stamp = quote(row)
+            if code not in unique or stamp and stamp > (unique[code] or 0):
+                unique[code] = stamp
+    venues = {}
+    for code, stamp in unique.items():
+        venues.setdefault(code[-2:], []).append(stamp)
+    return venues
+
+
 def overseas(packet):
     result = {"_day": packet.get("trade_date")}
     for code, info in (packet.get("global_intraday") or {}).items():
@@ -41,11 +63,22 @@ def overseas(packet):
     return result
 
 
-def trading_since(market, now):
+def overseas_window(market, now):
+    """Current trading window, or today's continuous close and auction end."""
     local = now.astimezone(SESSIONS[market])
-    for start, end in session(market, local.date()):
-        if start <= local.time() < end:
-            return datetime.combine(local.date(), start, local.tzinfo).timestamp()
+    windows = session(market, local.date())
+    if not windows:
+        return None, None
+    end = datetime.combine(local.date(), windows[-1][1], local.tzinfo)
+    # Hong Kong's providers end at different points of the closing auction.
+    # Its extra minutes are welcome but not required for every series.
+    close = end - timedelta(minutes=10) if market=="HK" else end
+    if local >= close:
+        return None, (close, end)
+    for start, finish in windows:
+        if start <= local.time() < finish:
+            return datetime.combine(local.date(), start, local.tzinfo).timestamp(), None
+    return None, None
 
 
 class FeedFreshness:
@@ -76,26 +109,39 @@ class FeedFreshness:
                             second=0,microsecond=0).timestamp() if active else None
         rows = []
 
-        def live(name, stamps, limit, since=None, fraction=.5):
+        def live(name, stamps, limit, since=None, fraction=.5, minimum=0):
             stamps = stamps or []
             valid = [s for s in stamps if s is not None and 0 < s <= at]
             fresh = sum(s >= max(at-limit,since or 0) for s in valid)
-            status = "ready" if fresh >= max(1,math.ceil(len(stamps)*fraction)) else (
+            total = max(minimum, len(stamps))
+            status = "ready" if fresh >= max(1,math.ceil(total*fraction)) else (
                 "warming" if since and at-since < limit else "late" if valid else "missing")
             latest = datetime.fromtimestamp(max(valid),SHANGHAI).isoformat(timespec="seconds") if valid else None
-            rows.append(dict(name=name,status=status,latest=latest,limit=limit,fresh=fresh,total=len(stamps)))
+            rows.append(dict(name=name,status=status,latest=latest,limit=limit,fresh=fresh,total=total))
 
         if active:
+            # Match the auction to the latest continuous trading window.
+            # Retain its lower bound, but do not revive any older quote.
+            # Publication clocks for news, reports and filings keep running.
+            auction = (int(at-now.replace(hour=14,minute=57,second=0,microsecond=0).timestamp())
+                       if phase == "closing_auction" else 0)
             for name, file, field in (("A 股指数","live-quotes","market"),("股票","stock-quotes","stocks"),
                                       ("交易所板块","sector-quotes","sectors")):
                 stamps = self.read("quote-output/"+file,lambda p:[quote(q) for q in p[field]])
-                live(name,stamps,120,start,.8 if field=="market" else .5)
+                live(name,stamps,120+auction,start,.8 if field=="market" else .5)
+            counts = self.read("sector-directory/stock-names",listed_counts) or {}
+            boards = self.read("quote-output/board-stock-quotes",board_stamps) or {}
+            # A healthy, liquid venue must not mask a silent peer. Observations
+            # carry last-trade times, which are sparser on the Beijing market.
+            for venue, name, limit, fraction in (("SH","沪市股票",120,.8),("SZ","深市股票",120,.8),
+                                                 ("BJ","北交所股票",180,.5)):
+                live(name,boards.get(venue),limit+auction,start,fraction,counts.get(venue,0))
             etf = self.read("quote-output/etf-liquidity",lambda p:{
                 venue:[quote(row.get("quote") or {},"as_of") for code,row in p["items"].items()
                        if code.endswith(venue)] for venue in (".SH",".SZ")}) or {}
             # One healthy exchange must not hide a stopped peer.
             for venue, name in ((".SH","沪市场内基金"),(".SZ","深市场内基金")):
-                live(name,etf.get(venue),180,start,.25)
+                live(name,etf.get(venue),180+auction,start,.25)
 
         reports = self.read("research-reports/collection",lambda p:instant(p["last_success"]))
         if active:
@@ -115,10 +161,25 @@ class FeedFreshness:
             live("政策采集",[sources.get(name) for name in names],4200,fraction=1)
 
         for market, label in (("HK","港股指数"),("US","美股指数")):
-            opened = trading_since(market,now)
-            if opened is not None:
-                packet = self.read("quote-output/daily-market",overseas) or {}
-                live(label,[packet.get(k) for k,(_,m) in INDICES.items() if m==market],240,opened,1)
+            opened, closing = overseas_window(market,now)
+            if opened is None and not closing:
+                continue
+            packet = self.read("quote-output/daily-market",overseas) or {}
+            stamps = [packet.get(k) for k,(_,m) in INDICES.items() if m==market]
+            if not closing:
+                live(label,stamps,240,opened,1)
+                continue
+            # Keep a separate post-close receipt until local midnight. A
+            # publish timestamp or the fastest constituent cannot satisfy it.
+            close, end = closing
+            valid = [s for s in stamps if s and 0 < s <= min(at,end.timestamp())]
+            fresh = sum(s >= close.timestamp() for s in valid)
+            status = "ready" if fresh==len(stamps) else (
+                "warming" if at-close.timestamp()<240 else "late" if valid else "missing")
+            latest = datetime.fromtimestamp(min(valid),SHANGHAI).isoformat(timespec="minutes") if valid else None
+            rows.append(dict(name=label[:2]+"盘末分时",status=status,latest=latest,
+                             expected=close.astimezone(SHANGHAI).isoformat(timespec="minutes"),
+                             fresh=fresh,total=len(stamps)))
         news = self.read("request-usage/public-news",lambda p:instant(p["collector"]["latest_checked_end"]))
         live("资讯窗口",[news],360 if active else 600,start)
         # A model can republish these files after the source has gone silent.

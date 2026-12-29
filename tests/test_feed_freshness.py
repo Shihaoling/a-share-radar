@@ -50,6 +50,52 @@ class FeedTests(unittest.TestCase):
         self.put(file,dict(stocks=[dict(valid,quote_timestamp=self.now+"T10:05:00+08:00")]))
         self.assertEqual(self.rows("10:00")["股票"]["status"],"missing")
 
+    def test_exchanges_do_not_hide_a_stalled_or_truncated_board(self):
+        fresh = dict(price=2,quote_timestamp=self.now+"T09:59:55+08:00")
+        self.put("quote-output/stock-quotes",dict(stocks=[fresh]))
+        catalog = {"600001.SH":"A", "600002.SH":"B", "000001.SZ":"C", "920100.BJ":"D"}
+        self.put("sector-directory/stock-names",catalog)
+        file = "quote-output/board-stock-quotes"
+        valid = dict(fresh,id="600001.SH")
+        late = dict(fresh,id="000001.SZ",quote_timestamp=self.now+"T09:57:50+08:00")
+        thin = dict(late,id="920100.BJ")
+        rows = [valid,valid,dict(valid,price=0),late,thin,None,dict(id="meta.SH")]
+        self.put(file,dict(stocks=rows))
+        status = self.rows("10:00")
+        self.assertEqual(status["股票"]["status"],"ready")
+        self.assertEqual(status["沪市股票"]["status"],"late")
+        self.assertEqual((status["沪市股票"]["fresh"],status["沪市股票"]["total"]),(1,2))
+        self.assertEqual(status["深市股票"]["status"],"late")
+        self.assertEqual(status["北交所股票"]["status"],"ready")
+        self.assertEqual(self.rows("10:02")["北交所股票"]["status"],"late")
+        self.put(file,dict(stocks=[valid,dict(valid,id="600002.SH"),dict(valid,id="000001.SZ")]))
+        recovered = self.rows("10:00")
+        self.assertEqual(recovered["沪市股票"]["status"],"ready")
+        self.assertEqual(recovered["深市股票"]["status"],"ready")
+        self.assertEqual(recovered["北交所股票"]["status"],"missing")
+        self.assertNotIn("北交所股票",self.rows("11:32"))
+        self.assertEqual(self.rows("13:00")["沪市股票"]["status"],"warming")
+
+    def test_closing_auction_keeps_only_the_last_continuous_window(self):
+        def observed(clock):
+            return dict(quote_timestamp=self.now+"T"+clock+"+08:00",price=1)
+        self.put("quote-output/live-quotes",dict(market=[observed("14:57:03")]))
+        self.put("quote-output/board-stock-quotes",dict(stocks=[
+            dict(observed("14:56:31"),id="000001.SZ"),
+            dict(observed("14:54:59"),id="600001.SH"),
+            dict(observed("15:00:00"),id="920001.BJ")]))
+        self.put("quote-output/etf-liquidity",dict(items={
+            "510123.SH":dict(quote=dict(price=1,as_of=self.now+"T14:56:02+08:00"))}))
+        self.put("research-reports/collection",dict(last_success=self.now+"T14:55:00+08:00"))
+        result = self.rows("14:59:59")
+        self.assertEqual(result["A 股指数"]["status"],"ready")
+        self.assertEqual(result["深市股票"]["status"],"ready")
+        self.assertEqual(result["沪市股票"]["status"],"late")
+        self.assertEqual(result["北交所股票"]["status"],"missing")
+        self.assertEqual(result["沪市场内基金"]["status"],"ready")
+        self.assertEqual(result["研报采集"]["status"],"late")
+        self.assertNotIn("深市股票",self.rows("15:00"))
+
     def test_news_freshness_is_the_checked_window_not_article_age(self):
         file = "request-usage/public-news"
         path = self.put(file,dict(collector={"latest_checked_end":self.now+"T08:57:00+08:00"}))
@@ -165,6 +211,30 @@ class FeedTests(unittest.TestCase):
         self.put(file,dict(trade_date="2026-12-28",global_intraday=data))
         self.assertEqual(self.rows("02:00")["美股指数"]["status"],"late")
         self.assertNotIn("美股指数",self.rows("06:00"))
+
+    def test_overseas_final_minute_uses_each_exchange_clock_and_the_slowest_series(self):
+        path = "quote-output/daily-market"
+        entries = {k:dict(points=[["2026-12-28T15:59:00-05:00",1]]) for k in ("SPX","IXIC","DJI")}
+        self.put(path,dict(global_intraday=entries))
+        self.assertEqual(self.rows("05:01")["美股盘末分时"]["status"],"warming")
+        for code in ("SPX","IXIC"):
+            entries[code]["points"]=[["2026-12-28T16:00:00-05:00",2]]
+        self.put(path,dict(global_intraday=entries))
+        r=self.rows("05:05")["美股盘末分时"]
+        self.assertEqual((r["fresh"],r["status"],r["latest"]),(2,"late",self.now+"T04:59+08:00"))
+        entries["DJI"]=entries["SPX"]
+        self.put(path,dict(global_intraday=entries))
+        self.assertEqual(self.rows("06:00")["美股盘末分时"]["status"],"ready")
+        self.assertNotIn("美股盘末分时",self.rows("13:00"))
+        self.assertNotIn("美股盘末分时",self.rows("05:30","2026-12-26"))
+        for day,hour in (("2026-12-29",16),("2026-12-24",12)):
+            data={k:dict(points=[[f"{day}T{hour}:{mm:02d}:00+08:00",3]])
+                  for k,mm in zip(("HSI","HKTECH","HKAH"),(10,8,0))}
+            self.put(path,dict(global_intraday=data))
+            self.assertNotIn("港股盘末分时",self.rows("11:59",day))
+            self.assertEqual(self.rows(f"{hour}:03",day)["港股盘末分时"]["fresh"],1)
+            self.assertEqual(self.rows(f"{hour}:11",day)["港股盘末分时"]["status"],"ready")
+        self.assertNotIn("港股盘末分时",self.rows("12:05"))
 
     def test_watchdog_pings_only_from_the_unit_process_and_is_throttled(self):
         with patch.dict(os.environ,dict(NOTIFY_SOCKET="@test",WATCHDOG_USEC="180000000",

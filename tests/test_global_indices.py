@@ -10,6 +10,33 @@ from global_intraday import due, merge_series, session, sina_series, tencent_ser
 
 
 class GlobalIndexTests(unittest.TestCase):
+    def test_repeated_final_tick_skips_publication_but_price_corrections_do_not(self):
+        import global_intraday as intraday
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        stamp = "2026-12-28T16:00:00-05:00"
+        now = datetime.fromisoformat("2026-12-29T05:03:00+08:00")
+        tick = dict(date="2026-12-28", provider="sina", points=[[stamp,5200]])
+        saved = dict(global_intraday={"SPX":tick}, daily_revision="published")
+        with TemporaryDirectory() as root, patch.object(intraday,"OUTPUT",Path(root)/"daily.json"), \
+             patch.object(intraday,"read_daily",return_value=saved), \
+             patch.object(intraday,"read_series",side_effect=lambda k,t: tick if k=="SPX" else None) as data, \
+             patch.object(intraday,"publish_daily") as publish:
+            intraday.run(now)
+            publish.assert_not_called()
+            saved.pop("daily_revision")
+            intraday.run(now)
+            publish.assert_called_once()
+            saved["daily_revision"]="published"
+            publish.reset_mock()
+            corrected = dict(tick,points=[[stamp,5201]])
+            data.side_effect = lambda k,t: corrected if k=="SPX" else None
+            intraday.run(now)
+            publish.assert_called_once()
+            self.assertEqual(publish.call_args.args[1]["global_intraday"]["SPX"],corrected)
+            self.assertEqual(saved["global_intraday"]["SPX"]["points"],[[stamp,5200]])
+
     def test_minutes_can_share_but_never_replace_an_unrelated_archive(self):
         import json
         from tempfile import TemporaryDirectory
