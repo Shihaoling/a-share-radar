@@ -9,6 +9,9 @@ OnCalendar=Mon..Fri *-*-* 16:25:00 America/New_York
 OnCalendar=Mon..Fri *-*-* 18:15:00 America/New_York
 # The U.S. Friday close may arrive after the Saturday morning checks.
 # Gap-only local checks are staggered away from active polling and evening repairs.
+# The first two New York passes may both predate the primary daily release.
+# Retry missing U.S. closes before domestic quotes; do not refetch valid ones.
+OnCalendar=Mon..Fri *-*-* 09:03:27 Asia/Shanghai
 OnCalendar=*-*-* 12:18:43 Asia/Shanghai
 OnCalendar=Sat,Sun *-*-* 09,15,19,23:21:43 Asia/Shanghai
 AccuracySec=2s

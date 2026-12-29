@@ -10,7 +10,7 @@ import math
 from pathlib import Path
 
 from board_quote_watch import STOCK
-from global_indices import INDICES, SESSIONS, session
+from global_indices import INDICES, SESSIONS, last_completed, session, valid_close
 from pipeline.calendar import SHANGHAI, market_session, previous_trading_day
 from public_snapshot_db import file_version
 
@@ -51,16 +51,56 @@ def board_stamps(packet):
     return venues
 
 
+def close_dates(item):
+    # Only cache dates of usable daily bars. A complete minute curve or an
+    # unconfirmed last quote must never satisfy an independent close check.
+    history = item.get("history") if isinstance(item, dict) else None
+    if not isinstance(history, list):
+        return ()
+    return tuple(sorted({r["date"] for r in history if valid_close(r)
+                         and isinstance(r.get("date"), str) and len(r["date"]) == 10}, reverse=True))
+
+
 def overseas(packet):
-    result = {"_day": packet.get("trade_date")}
-    for code, info in (packet.get("global_intraday") or {}).items():
-        if code not in INDICES:
+    indices = packet.get("global_indices")
+    dates = {k:close_dates(indices.get(k)) for k in INDICES} if isinstance(indices, dict) else {}
+    result = {"_day": packet.get("trade_date"), "_closes": dates}
+    curves = packet.get("global_intraday")
+    if not isinstance(curves, dict):
+        return result
+    for code, info in curves.items():
+        if code not in INDICES or not isinstance(info, dict):
             continue
         points = info.get("points")
-        if points and len(points[-1]) == 2:
+        if (isinstance(points, list) and points and isinstance(points[-1], (list, tuple))
+                and len(points[-1]) == 2):
             stamp, price = points[-1]
             result[code] = quote({"price":price, "quote_timestamp":stamp})
     return result
+
+
+def daily_receipt(market, now, dates):
+    """Allow time for the existing close reconciliation, including short sessions."""
+    end = last_completed(market, now)
+    target = end.date().isoformat()
+    hour, minute = (23, 30) if market == "HK" else (12, 25)
+    deadline = end.astimezone(SHANGHAI).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    def observed(items):
+        for stamp in items:
+            if stamp > target:
+                continue
+            try:
+                day = date.fromisoformat(stamp)
+            except ValueError:
+                continue
+            if day.isoformat() == stamp and session(market, day):
+                return stamp
+    seen = [observed(dates.get(k, ())) for k,(_,m) in INDICES.items() if m == market]
+    fresh = seen.count(target)
+    status = "ready" if fresh == len(seen) else (
+        "warming" if now < deadline else "late" if all(seen) else "missing")
+    return dict(name=("港股" if market == "HK" else "美股")+"正式日线", status=status,
+                latest=min(seen) if all(seen) else None, expected=target, fresh=fresh, total=len(seen))
 
 
 def overseas_window(market, now):
@@ -160,11 +200,16 @@ class FeedFreshness:
             names = ("主数据源政策库","中国政府网","国家发展改革委","中国人民银行","中国证监会")
             live("政策采集",[sources.get(name) for name in names],4200,fraction=1)
 
+        packet = self.read("quote-output/daily-market",overseas) or {}
         for market, label in (("HK","港股指数"),("US","美股指数")):
+            try:
+                rows.append(daily_receipt(market, now, packet.get("_closes", {})))
+            except ValueError:
+                # An out-of-range calendar cannot imply a verified close.
+                rows.append(dict(name=label[:2]+"正式日线",status="missing",latest=None))
             opened, closing = overseas_window(market,now)
             if opened is None and not closing:
                 continue
-            packet = self.read("quote-output/daily-market",overseas) or {}
             stamps = [packet.get(k) for k,(_,m) in INDICES.items() if m==market]
             if not closing:
                 live(label,stamps,240,opened,1)
@@ -196,7 +241,7 @@ class FeedFreshness:
                                       ("资金流向","quote-output/capital-flows/overview","target_session")):
                 # The same file may expose two different clocks.
                 if field=="trade_date":
-                    value = (self.read(path,overseas) or {}).get("_day")
+                    value = packet.get("_day")
                 else:
                     value = self.read(path,lambda p:p.get(field))
                 try:

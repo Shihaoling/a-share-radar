@@ -34,7 +34,7 @@
 | 上市公司公告 | `ashare-company-announcements.timer` | 盘中每分钟第 28 秒查最新一页，盘外每十分钟错开采集并按需分页核对 |
 | 研报目录与摘要 | `ashare-research-report-collect.timer`、`ashare-research-report-summary.timer` | 盘中第 55 秒收集目录，每日 08:42、12:22、15:27、18:27、21:27 的第 49 秒复查滚动七天。摘要独立排队 |
 | 研报正文与页码 | `ashare-research-report-index.timer` | 每小时第 1 分钟起每 3 分钟一次，第 8 秒触发。按交易阶段调整单批数量 |
-| 港美指数收盘核对 | `ashare-global-indices.timer` | 按各市场当地时间收盘后核对，北京时间每天 12:18:43 及周末 09、15、19、23 点的 21 分 43 秒补查 |
+| 港美指数收盘核对 | `ashare-global-indices.timer` | 按市场当地时间收盘后核对。北京时间周一至周五 09:03:27 补查缺失的美股日线，已有完整日线的美股指数跳过。保留每天 12:18:43 和周末 09、15、19、23 点的 21 分 43 秒补查。港股和美股的盘末分时与正式日线分别监测，正式日线等待窗口分别到北京时间 23:30 和 12:25 |
 | 港股和美股分时 | `ashare-global-intraday.timer` | 按交易所当地时段更新，休市时保留最近一场有效分时 |
 | 市场简评 | `ashare-market-reading.timer` | 09:31、11:30、13:01、15:00，同时检查快速行情变化和重大事件 |
 | 指数分钟补采 | `ashare-minute-recovery.timer` | 盘中分钟尾数为 3、9 时在第 22 秒启动，非交易时段每分钟第 55 秒检查 |

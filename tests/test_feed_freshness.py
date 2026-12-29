@@ -212,6 +212,46 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(self.rows("02:00")["美股指数"]["status"],"late")
         self.assertNotIn("美股指数",self.rows("06:00"))
 
+    def test_daily_indices_wait_separately_from_complete_exchange_minutes(self):
+        path = "quote-output/daily-market"
+        def bar(day):
+            return dict(date=day, close=12, change_pct=0, complete=True)
+        codes = ("DJI","SPX","IXIC")
+        ticks = {k:dict(points=[["2026-12-28T16:00:00-05:00",120]]) for k in codes}
+        candles = {k:{"history":[bar("2026-12-28")]} for k in codes}
+        candles["SPX"]["history"] = [bar("2026-12-24"), bar("2026-12-29"),
+            dict(bar("2026-12-28"),complete=False),dict(bar("2026-12-28"),change_pct=None),
+            dict(bar("2026-12-28"),close=0),dict(bar("2026-12-28"),close=True),
+            bar("2026-12-27"),bar("2026-12-25"),bar("2026-12-2/"),None]
+        self.put(path,dict(global_indices=candles,global_intraday=ticks))
+        r=self.rows("05:05")
+        self.assertEqual(r["美股盘末分时"]["status"],"ready")
+        daily=r["美股正式日线"]
+        self.assertEqual((daily["fresh"],daily["total"],daily["latest"],daily["expected"]),
+                         (2,3,"2026-12-24","2026-12-28"))
+        self.assertEqual(self.rows("12:24")["美股正式日线"]["status"],"warming")
+        self.assertEqual(self.rows("12:25")["美股正式日线"]["status"],"late")
+        candles["SPX"]["history"].insert(0,bar("2026-12-28"))
+        ticks["DJI"]["points"]=[None]
+        self.put(path,dict(global_indices=candles,global_intraday=ticks,trade_date=self.now))
+        r=self.rows("12:26")
+        self.assertEqual(r["美股正式日线"]["status"],"ready")
+        self.assertEqual(r["日线"]["status"],"ready")
+        self.assertIn("港股正式日线",r)
+
+    def test_official_close_deadlines_respect_holidays_and_early_closes(self):
+        self.assertEqual(self.rows("12:25","2026-12-26")["美股正式日线"]["expected"],"2026-12-24")
+        self.assertEqual(self.rows("02:02","2026-12-25")["美股正式日线"]["expected"],"2026-12-24")
+        self.assertEqual(self.rows("02:02","2026-12-25")["美股正式日线"]["status"],"warming")
+        self.assertEqual(self.rows("12:26","2026-12-25")["美股正式日线"]["status"],"missing")
+        self.assertEqual(self.rows("23:29")["港股正式日线"]["status"],"warming")
+        self.assertEqual(self.rows("23:30")["港股正式日线"]["status"],"missing")
+        hk = {k:{"history":[dict(date=self.now,complete=True,close=9,change_pct=-.05)]}
+              for k in ("HSI","HKTECH","HKAH")}
+        self.put("quote-output/daily-market",dict(global_indices=hk,global_intraday=[]))
+        self.assertEqual(self.rows("23:31")["港股正式日线"]["status"],"ready")
+        self.assertEqual(self.rows("23:31")["美股正式日线"]["status"],"missing")
+
     def test_overseas_final_minute_uses_each_exchange_clock_and_the_slowest_series(self):
         path = "quote-output/daily-market"
         entries = {k:dict(points=[["2026-12-28T15:59:00-05:00",1]]) for k in ("SPX","IXIC","DJI")}

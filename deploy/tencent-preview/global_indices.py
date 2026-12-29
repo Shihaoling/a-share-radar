@@ -115,10 +115,14 @@ def needs_refresh(code, now, saved):
     return not has_close(saved,end)
 
 
+def valid_close(bar):
+    return (isinstance(bar, dict) and bar.get("complete") is True
+            and finite(bar.get("close")) and bar["close"] > 0 and finite(bar.get("change_pct")))
+
+
 def has_close(saved, end):
-    return any(r.get("date")==end.date().isoformat() and r.get("complete") is True
-                   and finite(r.get("close")) and r["close"] > 0 and finite(r.get("change_pct"))
-                   for r in saved.get("history", []))
+    day = end.date().isoformat()
+    return any(valid_close(r) and r.get("date") == day for r in saved.get("history", []))
 
 
 def with_previous_close(entry, market, history):

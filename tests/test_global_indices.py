@@ -231,6 +231,26 @@ class GlobalIndexTests(unittest.TestCase):
         self.assertFalse(completed_bars([{"ts_code":"SPX","trade_date":"20261126","close":4123}],
                                       "SPX",datetime.fromisoformat("2026-11-28T02:01:00+08:00")))
 
+    def test_preopen_pass_requests_only_missing_us_daily_closes(self):
+        from global_indices import INDICES, collect, last_completed
+        timer = Path(__file__).resolve().parents[1]/"deploy/tencent-preview/ashare-global-indices.timer"
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 09:03:27 Asia/Shanghai", timer.read_text().splitlines())
+        for day in ("2026-12-29", "2026-12-25", "2026-07-07", "2026-12-28"):
+            now = datetime.fromisoformat(day+"T09:03:27+08:00")
+            saved = {code:{"history":[{"date":last_completed(mkt,now).date().isoformat(),
+                     "complete":True,"close":3000,"change_pct":0}]} for code,(_,mkt) in INDICES.items()}
+            calls=[]
+            def request(api,params):
+                self.assertEqual(api,"index_global")
+                calls.append((params["ts_code"],params["end_date"]))
+                return []
+            collect(now,request,saved,scheduled=True)
+            self.assertFalse(calls)
+            stamp = saved["IXIC"]["history"][0]
+            stamp["complete"]=False
+            collect(now,request,saved,scheduled=True)
+            self.assertEqual(calls,[("IXIC",stamp["date"].replace("-",""))])
+
     def test_only_missing_quotes_at_weekend_and_primary_reconciliation_after_close(self):
         from global_indices import INDICES, collect
         now = datetime.fromisoformat("2026-12-12T22:12:00+08:00")
