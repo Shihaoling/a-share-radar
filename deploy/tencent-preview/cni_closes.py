@@ -131,12 +131,21 @@ def step(archive, state, now, *, read=fetch, catalog=None):
         if code not in codes:
             continue
         tag = CNI_SOURCE+"/"+code+"/"+day
-        if archive.execute("SELECT 1 FROM receipts WHERE tag=? AND retry>?",(tag,ts)).fetchone():
-            continue
         with closing(sqlite_read(path)) as db:
             existing = db.execute("SELECT close,source FROM bars WHERE kind='sector' AND code=? AND day=?",
                                   (code,day)).fetchone()
-        if existing and existing[1]!=CNI_SOURCE and official_close("exchange_sector",code,*existing):
+            if existing and existing[1]!=CNI_SOURCE and official_close("exchange_sector",code,*existing):
+                from market_gap_recovery import reconcile_daily
+                from recovery_priority import GapLedger
+                ledger = GapLedger(state=state)
+                if ledger.open_keys("quote", "daily|"+day+"|"+code):
+                    # Never rewind the public live file after midnight. The local
+                    # receipt can still close an exact, independently verified gap.
+                    publish_sector_closes(db,state,day,now,codes,publish)
+                    result = reconcile_daily(db,ledger,now,day=day)
+                    print("late primary close",day,code,result["resolved"],flush=True)
+                continue
+        if archive.execute("SELECT 1 FROM receipts WHERE tag=? AND retry>?",(tag,ts)).fetchone():
             continue
         data = json.loads((state/"quote-output/sector-quotes.json").read_bytes())
         if data.get("trade_date")!=day:

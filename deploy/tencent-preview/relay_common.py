@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 import fcntl
 import os
+import socket
+import time
 from pathlib import Path
 
 from pipeline.calendar import market_session, shanghai_now
@@ -11,13 +13,43 @@ from pipeline.stock_api import _Client
 STATE = Path("/var/lib/ashare-radar-preview")
 
 
+class Watchdog:
+    """Ping systemd from the worker loop only. A blocked collector cannot ping."""
+    def __init__(self):
+        self.address = os.getenv("NOTIFY_SOCKET")
+        self.due = 0
+        try:
+            interval = int(os.getenv("WATCHDOG_USEC", "0")) / 1_000_000
+            owner = int(os.getenv("WATCHDOG_PID", str(os.getpid())))
+        except (ValueError, OverflowError):
+            interval, owner = 0, None
+        if not self.address or interval <= 0 or owner != os.getpid():
+            self.address = None
+        elif self.address.startswith("@"):
+            self.address = "\0" + self.address[1:]
+        self.interval = min(interval / 3, 25)
+
+    def tick(self):
+        if not self.address or time.monotonic() < self.due:
+            return
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+                sock.setblocking(False)
+                sock.sendto(b"WATCHDOG=1", self.address)
+            self.due = time.monotonic() + self.interval
+        except OSError:
+            # A transient notify backlog must not delay an exchange slot.
+            self.due = time.monotonic() + 1
+
+
 def collection_due(now, *, announcements=False):
     """Select the active schedule from the systemd timer's combined slots."""
     now = shanghai_now(now)
     trading = market_session(now)["phase"] in {"morning", "afternoon", "closing_auction"}
     if trading:
         return announcements or now.minute % 2 == 0
-    return now.minute % 10 == (3 if announcements else 0)
+    # Even slots only for CLS. The :08 announcement pass only reads the head.
+    return now.minute % 10 in ((3, 8) if announcements else (0, 4, 8))
 
 
 @contextmanager

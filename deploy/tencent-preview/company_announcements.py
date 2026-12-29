@@ -380,7 +380,7 @@ def main():
     trading = market_session(now)["phase"] in {"morning","afternoon","closing_auction"}
     with private.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        collect_announcements(private,public,credentials,now,quick=scheduled and trading,
+        collect_announcements(private,public,credentials,now,quick=scheduled and (trading or now.minute % 10 == 8),
                               book=shared_ledger())
     if not scheduled:
         summarize_announcements(private,public,credentials,now)

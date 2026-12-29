@@ -287,6 +287,8 @@ def finish_request(api, event, outcome, duration_ms, http_status=None, transport
         now = time.time()
         totals, counts, _ = _counter(state, api, now)
         _increment(counts["outcomes"], outcome)
+        if outcome == "ok":
+            counts["last_success_at"] = now
         if transport:
             _increment(counts.setdefault("transport", {}), transport)
         if api in REALTIME_BATCHES and outcome in ("http_429", "provider_429"):

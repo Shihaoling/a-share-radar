@@ -218,12 +218,19 @@ def publish_sector_closes(source, state, day, now, codes, publish):
     with feed.lock.open("a") as lock, closing(sqlite3.connect(feed.database,timeout=1)) as db:
         fcntl.flock(lock, fcntl.LOCK_EX)
         db.executescript(SCHEMA)
-        if db.execute("SELECT day FROM publication").fetchone() != (day,):
-            return 0
+        current = db.execute("SELECT day FROM publication").fetchone()
+        if current != (day,):
+            # The container date advances at midnight. A late official close
+            # can only attach to a retained tick of the exact preceding day.
+            from pipeline.calendar import previous_trading_day
+            prior = previous_trading_day(now.date())
+            if (current != (now.date().isoformat(),) or not prior or prior.isoformat()!=day
+                    or (now.hour,now.minute)>=(9,30)):
+                return 0
         with db:
             db.executemany("""INSERT INTO sector_close VALUES(?,?,?,?,?,?) ON CONFLICT(id,day) DO UPDATE
                 SET price=excluded.price,previous=excluded.previous,change=excluded.change,provider=excluded.provider
                 WHERE (price,previous,change,provider) !=
                       (excluded.price,excluded.previous,excluded.change,excluded.provider)""",saved)
-        feed._project(db,now,day,True)
+        feed._project(db,now,current[0],True)
     return len(saved)

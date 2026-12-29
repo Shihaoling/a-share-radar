@@ -155,11 +155,22 @@ def register_gaps(db, ledger, now):
     """Keep the shared priority ledger in sync with the minute task table."""
     if ledger is None:
         return
-    rows = db.execute("SELECT day,id,complete FROM minute_recovery_tasks").fetchall()
-    seen = now.timestamp()
-    open_gaps = [(gap_key(day, symbol), due_stamp(day)) for day, symbol, done in rows if not done]
-    ledger.observe("quote", open_gaps, now=seen)
-    ledger.resolve("quote", [gap_key(day, symbol) for day, symbol, done in rows if done], now=seen)
+    today = now.date().isoformat()
+    expected = elapsed_minutes(today, now).expected
+    existing = set(ledger.open_keys("quote", "index_minute|"))
+    missing, cleared = [], []
+    for day, symbol, done in db.execute("SELECT day,id,complete FROM minute_recovery_tasks"):
+        key = gap_key(day, symbol)
+        if day > today:
+            continue
+        if not done and (day < today or expected and expected - seen_minutes(db, symbol, day)):
+            missing.append((key, due_stamp(day)))
+        elif key in existing:
+            cleared.append(key)
+    if missing:
+        ledger.observe("quote", missing, now=now.timestamp())
+    if cleared:
+        ledger.resolve("quote", cleared, now=now.timestamp())
 
 
 def next_task(db, now, ledger=None, *, opening_checks=False):

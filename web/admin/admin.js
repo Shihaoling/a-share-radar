@@ -801,6 +801,18 @@
     const costs=primary.latency;
     $('relay-latency').textContent=costs?.samples?'行情与资讯主接口 · 最近 '+count(costs.samples)+' 次已计时调用，中位 '+timeCost(costs.median_ms)+'，P90 '+timeCost(costs.p90_ms)+'，最慢 '+timeCost(costs.high_ms):'';
     showQuotePanels({publication:data.relay?.publication_timing,quality:data.relay?.intraday_quality,capture:data.relay?.capture,at:data.as_of});
+    const checks=Array.isArray(data.relay?.freshness)?data.relay.freshness:[];
+    if($('feed-checks')){
+      $('feed-checks').hidden=!checks.length;
+      const names={ready:'正常',warming:'等待首批',late:'延迟',missing:'缺少观测'};
+      const delayed=checks.filter(item=>['late','missing'].includes(item.status));
+      $('feed-title').textContent='采集时效 · '+checks.length+' 项'+(delayed.length?' · 待检查 '+delayed.map(i=>i.name).join('、'):'');
+      $('feed-rows').replaceChildren(...checks.map(item=>{
+        const date=item.latest?(item.expected?item.latest:stamp(item.latest)):'—';
+        return row(item.name,[names[item.status]||'待核对',date,item.expected||item.limit+' 秒',
+          item.total?item.fresh+' / '+item.total:'—']);
+      }));
+    }
     showRecoveries(data.relay?.recovery_runs);
     showBenchmarkChecks(data.relay?.benchmark_checks,data.as_of);
     $('relay-now').textContent=count(primary.rolling_60s);

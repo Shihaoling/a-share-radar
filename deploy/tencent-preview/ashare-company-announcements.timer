@@ -2,7 +2,7 @@
 Description=Refresh A-share company announcements during and outside trading hours
 
 [Timer]
-OnCalendar=*-*-* *:03/10:28 Asia/Shanghai
+OnCalendar=*-*-* *:03/10,08/10:28 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 09:30..59:28 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 10,13,14:*:28 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 11:00..29:28 Asia/Shanghai

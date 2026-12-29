@@ -15,6 +15,7 @@ if sys.platform=="win32":
 
 with patch.object(sys,"path",[str(Path(__file__).resolve().parents[1]/"deploy/tencent-preview"), *sys.path]):
     import cni_closes as c
+    import market_gap_recovery
     import cycle_history as history
     from cycle_inputs import save_parts
     from recovery_priority import GapLedger
@@ -124,6 +125,26 @@ class OfficialCNI(unittest.TestCase):
         series,_=history.read_series(self.archive,"sector",CODE)
         self.assertEqual(series[DAY]["close"],2109.03621)
         self.assertEqual(series[DAY]["amount"],25090100309)
+
+    def test_late_primary_settles_during_issuer_cooldown_after_midnight(self):
+        self.setup_databases()
+        self.read.side_effect = TimeoutError()
+        when = NOW.replace(hour=23,minute=55)
+        self.assertTrue(self.run_step(when))
+        with closing(sqlite3.connect(self.research)) as db, db:
+            db.execute("INSERT INTO bars VALUES('sector',?,?,2109.0362,2062.3587,2.263,'index_daily')",(CODE,DAY))
+        next_day = when+timedelta(minutes=10)
+        SectorFeed(self.root/"relay",self.out,{CODE:CODE},publish).update(None,set(),[],next_day)
+        self.assertFalse(self.run_step(when+timedelta(minutes=10)))
+        self.assertFalse(self.ledger.open_keys("quote","daily|"))
+        current=json.loads((self.out/"sector-quotes.json").read_bytes())
+        self.assertEqual(current["trade_date"],next_day.date().isoformat())
+        record,=current["sectors"]
+        self.assertEqual(record["quote_timestamp"],LIVE["quote_timestamp"])
+        self.assertTrue(record["stale"])
+        self.assertEqual(record["daily_quote"]["quote_date"],DAY)
+        self.assertEqual(record["daily_quote"]["price"],2109.0362)
+        self.assertEqual(self.read.call_count,1)
 
     def test_late_issuer_retries_without_spinning_or_marking_complete(self):
         self.setup_databases()

@@ -21,7 +21,9 @@ from pipeline.public_fields import remove_usage
 from pipeline.request_policy import read_policy
 from pipeline.model_plan import plan_status
 from pipeline.usage_meter import COLUMNS, connect, counts, db_path, period_at
-from relay_common import STATE
+from relay_common import Watchdog, STATE
+from feed_freshness import FeedFreshness
+import fund_filters
 from model_progress import model_progress
 from disclosure_interest import publish as publish_interest
 from public_snapshot_db import file_version, readonly, snapshot_query
@@ -1221,17 +1223,24 @@ def primary_screen(screen, kind):
     primary = "premium_pct" if kind == "fund" else "pe_ttm"
     choices = {}
     rows = []
-    for code,name,tax,day,metrics in screen["rows"]:
+    facts = []
+    for position,(code,name,tax,day,metrics) in enumerate(screen["rows"]):
         group = tax or (("场外公募" if code.endswith(".OF") else "场内基金") if kind == "fund" else "股票")
         summary = choices.setdefault(group, {"total":0, "metrics":set()})
         summary["total"] += 1
         summary["metrics"].update(k for k,m in metrics.items() if len(m)<4 or m[3] is not False)
         if primary in metrics:
             rows.append([code,name,tax,day,{primary:metrics[primary]}])
+            if "facts" in screen:
+                facts.append(screen["facts"][position])
     if not rows:
         raise ValueError("missing primary valuation")
     groups = [[k,v["total"],sorted(v["metrics"])] for k,v in sorted(choices.items())]
-    return {**screen, "primary":primary, "groups":groups, "rows":rows}
+    # Never transfer the full 28k-row reference table on first paint.
+    result = {**screen, "primary":primary, "groups":groups, "rows":rows}
+    if facts:
+        result["facts"] = facts
+    return result
 
 
 def live_health(state):
@@ -1244,10 +1253,11 @@ def live_health(state):
         if not isinstance(row, dict):
             continue
         cooldown, _gap, reason = gate_state(api)
+        success = row.get("last_success_at")
         endpoints[api] = {
             "status": "cooldown" if cooldown else "ready",
             "error_code": reason if cooldown else None,
-            "last_success": None,
+            "last_success": iso(success) if type(success) in (int, float) and 0 < success <= now.timestamp() else None,
             "starts": row.get("starts", 0),
             "outcomes": row.get("outcomes", {}),
             "deferred": row.get("deferred", {}),
@@ -1501,7 +1511,8 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         ("index-valuations", catalog, index_valuations),
         ("sector-valuations", catalog, lambda raw: valuation_screen(raw, "sector")),
         ("stock-valuations", catalog, lambda raw: valuation_screen(raw, "stock")),
-        ("fund-screen", state/"quote-output/fund-valuations/catalog.json", lambda raw: valuation_screen(raw, "fund")),
+        ("fund-screen", state/"quote-output/fund-valuations/catalog.json",
+         lambda raw: fund_filters.attributes(state,valuation_screen(raw,"fund"),raw)),
         ("stock-primary", state/"request-usage/public-stock-valuations.json", lambda raw: primary_screen(raw, "stock")),
         ("fund-primary", state/"request-usage/public-fund-screen.json", lambda raw: primary_screen(raw, "fund")),
         ("index-liquidity", state/"quote-output/valuation-history/liquidity.json",
@@ -1511,7 +1522,8 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
             if source != catalog:
                 decoded.clear()
             versions[name] = project_file(source, state/"request-usage"/("public-"+name+".json"),
-                                          project, versions.get(name), revision if name == "index-liquidity" else None,
+                                          project, versions.get(name), revision if name=="index-liquidity" else
+                                          fund_filters.versions(state) if name=="fund-screen" else None,
                                           decoded=decoded if source == catalog else None)
             if strict and source.exists() and versions[name] is None:
                 failed.append(name)
@@ -1546,6 +1558,8 @@ def main():
     if sys.argv[1:]==["--publish-public"]:
         publish_feeds(state,versions,strict=True)
         return
+    watchdog = Watchdog()
+    freshness = FeedFreshness(state)
     cadence = Cadence(state/"request-usage/quote-histograms.json")
     while True:
         tick = time.monotonic()
@@ -1554,6 +1568,10 @@ def main():
             now = time.time()
             sample(path,live_gate(),now)
             data = dashboard(now,state)
+            try:
+                data["relay"]["freshness"] = freshness.scan(datetime.fromtimestamp(now,SHANGHAI))
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                print("feed freshness scan unavailable",file=sys.stderr,flush=True)
             # Scan only published files, including qualified THS component samples.
             data["relay"]["publication_timing"] = cadence.scan(state/"quote-output",time.time())
             write_snapshot(state/"request-usage/admin-dashboard.json",data)
@@ -1566,6 +1584,7 @@ def main():
                 next_publish = now+60
         except (OSError,ValueError,sqlite3.Error,TypeError,KeyError):
             print("request usage snapshot unavailable",file=sys.stderr,flush=True)
+        watchdog.tick()
         # Keep wall-time spacing stable when a large quote file takes longer to read.
         time.sleep(max(2,10-(time.monotonic()-tick)))
 

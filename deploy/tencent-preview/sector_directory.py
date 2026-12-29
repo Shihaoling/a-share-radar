@@ -21,7 +21,7 @@ from history_cadence import archive_interval, release_window_delay, slow_history
 from pipeline.stock_api import FIELDS, _Client, _Failure
 from intraday_chart import archive_heat
 from closing_universe import MEMBERSHIP_FILE, roster as listings_for_day
-from relay_common import STATE
+from relay_common import Watchdog, STATE
 from relay_quotes import publish
 
 PUBLIC = Path("/srv/ashare-radar-preview/public/data")
@@ -703,6 +703,7 @@ def serve(directory, token):
     with UnixStreamServer(str(sock),Handler) as server:
         os.chmod(sock,0o660)
         threading.Thread(target=server.serve_forever,daemon=True).start()
+        watchdog = Watchdog()
         while True:
             try:
                 now = shanghai_now()
@@ -710,6 +711,7 @@ def serve(directory, token):
             except (OSError,ValueError,sqlite3.Error) as e:
                 print(json.dumps({"sector_job_error":type(e).__name__}),flush=True)
                 delay=20
+            watchdog.tick()
             time.sleep(delay)
 
 

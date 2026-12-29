@@ -16,7 +16,7 @@ import time
 from pipeline.calendar import market_session, previous_trading_day, shanghai_now
 from pipeline.data_service import gate_delay, gate_state, primary_token, realtime_min_gap
 from pipeline.stock_api import FIELDS as API_FIELDS, _Failure, _index_code, _realtime
-from relay_common import STATE, relay_client
+from relay_common import Watchdog, STATE, relay_client
 from collector_db import connect as collector_connect, commit as commit_db
 from board_quote_watch import BoardQuoteWatch
 from board_stock_market import StockUniverse, StockMarketBatches, StockBatchArchive
@@ -521,6 +521,7 @@ def start(args):
         restore_gate_cooldowns(schedule, shanghai_now())
         watch_retry_at = 0
         sector_retry_at = 0
+        watchdog = Watchdog()
         while True:
             now = shanghai_now()
             day = now.date().isoformat()
@@ -766,6 +767,7 @@ def start(args):
                 if stock_received or (batch == "rt_idx_k" and index_changed and observed_count):
                     receipt["published_at"] = shanghai_now().isoformat(timespec="milliseconds")
                 print(json.dumps(receipt, separators=(",", ":")), flush=True)
+            watchdog.tick()
             time.sleep(schedule.loop_delay(shanghai_now(),
                        active=settling or phase in {"morning","afternoon","closing_auction"},
                        missing_close=missing_close))

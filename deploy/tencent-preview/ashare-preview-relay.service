@@ -12,8 +12,11 @@ Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
 ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/relay_quotes.py
+WatchdogSec=180s
+WatchdogSignal=SIGTERM
+NotifyAccess=main
 Restart=on-failure
-RestartSec=60
+RestartSec=15
 MemoryMax=500M
 NoNewPrivileges=yes
 ProtectSystem=strict

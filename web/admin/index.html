@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="../account/account.css?v=927234144ec44be3">
   <link rel="stylesheet" href="./admin.css?v=fb5394b321b112b3">
   <script defer src="./scheduler.js?v=1691f997af76d686"></script>
-  <script defer src="./admin.js?v=5d6c65efa1ad1d43"></script>
+  <script defer src="./admin.js?v=ff14abf07a282490"></script>
   <link rel="stylesheet" href="../market-theme.css?v=a27b5e3c9614e01d">
   <script src="../market-theme.js?v=92bb8a77f9935a88"></script>
   <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
@@ -144,6 +144,14 @@
         <p class="hint" id="rolling-note"></p>
         <p class="hint" id="relay-latency"></p>
         <p class="hint" id="capture-state" hidden></p>
+        <details class="quota-ranking" id="feed-checks" hidden>
+          <summary id="feed-title">采集时效</summary>
+          <div class="scroll" data-list-scroll tabindex="0" aria-label="各数据源的时效">
+            <table><thead><tr><th>数据</th><th>状态</th><th>最近观测或检查</th><th>核对窗口</th><th>窗口内样本</th></tr></thead>
+            <tbody id="feed-rows"></tbody></table>
+          </div>
+          <p class="section-note">行情按来源时间核对，开盘后留出首批报价时间。资讯、公告和研报按检查记录核对。日频目录显示最近归属日，具体标的以披露日期为准。</p>
+        </details>
         <details class="quota-ranking" id="quote-cadence" hidden>
           <summary id="quote-cadence-title">行情实际发布间隔</summary>
           <div class="section-head"><label>统计时段 <select id="quote-cadence-period"><option value="day">全天</option><option value="opening">09:30–10:00</option><option value="late_morning">10:00–11:30</option><option value="early_afternoon">13:00–14:30</option><option value="closing">14:30 至收盘</option><option value="morning">上午合计</option><option value="afternoon">下午合计</option></select></label></div>

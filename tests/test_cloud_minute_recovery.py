@@ -239,6 +239,24 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(codes[3:], ["000032.SH"])
         self.assertTrue(all(api == "idx_mins" for api, params in self.calls))
 
+    def test_ledger_tracks_only_missing_elapsed_observations(self):
+        book = recovery.GapLedger(state=self.path)
+        self.db.executescript(recovery.SCHEMA)
+        recovery.seed_tasks(self.db,self.symbols,self.now.date())
+        key = recovery.gap_key(self.day,self.symbol)
+        # A previous process incorrectly enrolled this date at midnight.
+        book.observe("quote",[key],now=self.at("00:01").timestamp())
+        def check(clock,missing):
+            recovery.register_gaps(self.db,book,self.at(clock))
+            self.assertEqual(book.open_keys("quote","index_minute|"), [key] if missing else [])
+        check("08:45",False)
+        check("09:30",False)
+        check("09:31",True)
+        self.observe("09:30")
+        check("09:31",False)
+        check("09:32",True)
+        self.assertFalse(self.db.execute("SELECT complete FROM minute_recovery_tasks WHERE day=?",(self.day,)).fetchone()[0])
+
     def test_real_gap_ledger_does_not_sort_untried_indices_behind_repeat_tasks(self):
         self.now=self.at("17:15")
         book=recovery.GapLedger(self.path/"ranking.db")
