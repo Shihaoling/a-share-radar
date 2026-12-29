@@ -424,7 +424,7 @@
     toggle.setAttribute('aria-expanded', String(open));
     shade.hidden=false;
     document.documentElement.classList.toggle('has-research-dock',open);
-    const animate = typeof dock.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate = !quiet && typeof dock.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     toggle.hidden = dock.hidden = false;
     if (open) {
       prepareViews();
@@ -701,7 +701,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=b89c6d6e75ab0465');
+  const guides=()=>import('/assistant-guide.js?v=fc240fc7e2ed8508');
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,
@@ -721,7 +721,14 @@
       const raw=sessionStorage.getItem('guanlan.guide');
       if(raw){
         sessionStorage.removeItem('guanlan.guide');
-        guides().then(g=>g.resume(sourceHref,guideSession,raw)).catch(()=>{});
+        // The previous page already had an open conversation. Do not flash
+        // the launcher or replay its clip-path while the reader is mounting.
+        const revealToggle=()=>{if(!expanded)toggle.hidden=false;};
+        if(!expanded)toggle.hidden=true;
+        const fallback=setTimeout(revealToggle,1200);
+        guides().then(g=>g.resume(sourceHref,guideSession,raw)).catch(()=>{}).finally(()=>{
+          clearTimeout(fallback);revealToggle();
+        });
       }
     }catch{}
   }

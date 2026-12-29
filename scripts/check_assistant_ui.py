@@ -646,7 +646,7 @@ async def guided_reports(browser,url,width,at=None):
     # The first report under a popular topic is deliberately older than the
     # newest item across the library. A search also starts us on a later page.
     rows=[dict(id=f"{i+1:024x}",date=(now.date()-timedelta(days=i)).isoformat(),
-               title=f"旧版样本 {i}" if i else "全站首篇 · 行业月报",sectors=["历史"] if i else ["综合"])
+               title=f"旧版样本 {i}" if i else "全站首篇 · 行业月报 · 标题较长时导航、输入框和关闭键仍应完整可见",sectors=["历史"] if i else ["综合"])
           for i in range(6)]
     base=dict(schema_version=1,source="primary_research_reports")
     first=rows[0]
@@ -739,6 +739,13 @@ async def guided_reports(browser,url,width,at=None):
             assert urlsplit(page.url).query=="id="+first["id"]
             assert await page.locator("#report-title").inner_text()==first["title"]
             assert await page.locator(".assistant-turn").count()==4
+            assert await page.locator("#assistant-dock").evaluate("""dock=>{
+              const r=dock.getBoundingClientRect();
+              return dock.scrollWidth<=dock.clientWidth+1&&['#assistant-close','.ag-exit','#assistant-send'].every(sel=>{
+                const node=dock.querySelector(sel),b=node.getBoundingClientRect();
+                return b.left>=r.left&&b.right<=r.right&&node.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+              });
+            }""")
             await page.locator("#assistant-input").click()
             await page.fill("#assistant-input","继续核对摘要")
             assert await page.locator("#assistant-send").is_enabled()

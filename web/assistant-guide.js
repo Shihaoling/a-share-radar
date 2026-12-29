@@ -612,7 +612,7 @@ async function visit(t,session,trip){
   },trip);
 }
 
-export function resume(sourceHref,session,raw){
+export async function resume(sourceHref,session,raw){
   if(!raw||raw.length>65000)return;
   const t=JSON.parse(raw);
   if(!t||!Number.isSafeInteger(t.time)||Math.abs(Date.now()-t.time)>30000||t.spot==='chart'||
@@ -620,12 +620,16 @@ export function resume(sourceHref,session,raw){
   const rows=t.guest;
   const guest=Array.isArray(rows)&&rows.length<=6&&rows.every(r=>typeof r?.question==='string'&&
     r.question.length<=1000&&typeof r.answer==='string')?rows.map(({question,answer})=>({question,answer})):null;
-  session.open(guest);
-  if(t.back===true)return;
+  if(t.back===true)return session.open(guest);
   const trip=begin();
+  await Promise.race([styled,wait(450)]);
+  if(trip.signal.aborted||t.href!==here())return trip.stop();
   if(t.href.startsWith('/?code='))root.setAttribute('data-ag-fund','');
+  // Set the compact footprint before revealing the transferred conversation.
+  // Later in-page changes still animate from the visible rectangle.
   dockAlongside(trip);
-  Promise.race([styled,wait(450)]).then(()=>locate({href:t.href,spot:t.spot},()=>{
+  session.open(guest);
+  locate({href:t.href,spot:t.spot},()=>{
     const prev=document.querySelector('dialog[open] [data-dialog-back]')||document.querySelector('[data-go-back]');
     if(typeof t.from==='string'&&t.from.length<=300&&/^\/(?!\/)/.test(t.from))
       handoff({href:t.from,back:true},session);
@@ -636,7 +640,7 @@ export function resume(sourceHref,session,raw){
       beforeNavigation();
       history.back();
     }
-  },trip)).catch(trip.stop);
+  },trip).catch(trip.stop);
 }
 
 export function attach(turn,event,sourceHref,session,fresh,cancelFollow){

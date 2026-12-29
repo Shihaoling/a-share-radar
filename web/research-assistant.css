@@ -57,7 +57,9 @@
 .assistant-orb::after {content:"";width:11px;height:11px;border:1px solid #f8fffd;border-radius:50%;box-shadow:0 0 5px #e5fff8}
 .assistant-dock {
   top:max(14px,env(safe-area-inset-top));bottom:max(14px,env(safe-area-inset-bottom));
-  width:clamp(360px,25vw,560px);border-radius:24px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  width:clamp(360px,25vw,560px);border-radius:24px;display:grid;
+  /* A long, single-line reader title must not enlarge the implicit track. */
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;
   background:var(--assistant-base);
 }
 .assistant-header {
