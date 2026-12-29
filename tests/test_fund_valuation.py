@@ -15,6 +15,102 @@ import fund_valuation_sources as sources
 
 
 class FundValuationTests(unittest.TestCase):
+    def test_validated_share_comparison_supplements_missing_morning_values(self):
+        import etf_share_moves as moves
+        listed="510300.SH"
+        other="159001.SZ"
+        stale="159002.SZ"
+        day="2026-12-29"
+        today="2026-12-30"
+        codes=[listed,other,stale,"159004.SZ","159005.SZ","159006.SZ"]
+        catalog={k:{"name":k}for k in codes}
+        raw=[dict(ts_code=k,trade_date="20261229",total_share=100,nav=1.2) for k in codes]
+        raw[2]["nav_trade_date"]="20261228"
+        current=moves.clean_balances(raw,day)
+        prior={k:(999900,1.2,None)for k in codes}
+        report,compared=moves.snapshot(catalog,"2026-12-28",day,prior,current,
+            dict(oldest="2026-11-01",checked_on=today,events=[("159006",day)]))
+        report["updated_at"]=today+"T09:17:30+08:00"
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/"valuation-input.json"
+            moves.save_valuation_input(path,report,compared)
+            receipt=read(path)
+        self.assertNotIn("159006.SZ",receipt["items"])
+        self.assertEqual(receipt["items"][listed],[1000000,1.2])
+        navs={other:{day:3.6}}
+        shares={other:{day:900000}}
+        prices={k:{day:1.21}for k in (listed,other,stale)}
+        self.assertEqual(val.apply_etf_receipt(receipt,report,today,catalog,navs,prices,shares),4)
+        self.assertEqual(navs,{listed:{day:1.2},other:{day:3.6}})
+        self.assertEqual(shares[other][day],900000)
+        self.assertEqual(shares[stale][day],1000000)
+        self.assertEqual(val.liquidity({day:(100,350)},shares[listed])["turnover_rate"]["value"],1)
+        self.assertEqual(val.apply_etf_receipt(receipt,report,today,catalog,navs,prices,shares),0)
+
+    def test_share_handoff_is_all_or_nothing_and_never_writes_prices(self):
+        day="2026-12-29"
+        a,b="510300.SH","159001.SZ"
+        report=dict(schema_version=1,as_of=day,previous_date="2026-12-28",
+                    updated_at="2026-12-30T08:47:50+08:00",coverage=dict(compared=2,eligible=2))
+        receipt=dict(schema_version=1,unit="份",published_at=report["updated_at"],as_of=day,
+                     previous_date=report["previous_date"],items={a:[999,1.3],b:[400,None]})
+        cases=[(dict(receipt,unit="万份"),report),(dict(receipt,published_at="old"),report),
+               (receipt,dict(report,as_of="2026-12-28")),(receipt,dict(report,coverage=dict(compared=2,eligible=3))),
+               (dict(receipt,items={a:[999,1.3]}),report),(dict(receipt,items={a:[999,1.3],b:[True,3]}),report),
+               (dict(receipt,items={a:[999,1.3],b:[200,float("nan")]}),report),
+               (dict(receipt,items={a:[999,1.3],"159001.OF":[10,1]}),report)]
+        catalog={a:{},b:{}}
+        for record,summary in cases:
+            prices={a:{day:1}}
+            navs,shares={},{}
+            self.assertEqual(val.apply_etf_receipt(record,summary,"2026-12-30",catalog,navs,prices,shares),0)
+            self.assertEqual((navs,shares,prices),({},{},{a:{day:1}}))
+        self.assertEqual(val.apply_etf_receipt(receipt,report,"2026-12-28",catalog,{},{},{}),0)
+
+    def test_share_input_reaches_valuation_and_yields_to_official_pages(self):
+        from etf_share_moves import save_valuation_input
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            cache=state/"fund-valuations/cache"
+            output=state/"quote-output/fund-valuations"
+            assets=state/"assets"
+            (assets/"stock").mkdir(parents=True)
+            publish(assets/"catalog.json",{"items":[]})
+            etfs,otc=state/"etfs",state/"otc"
+            code,d="510300.SH","2026-12-29"
+            publish(etfs,{"funds":[dict(code=code,name="ETF",price=1.01,price_date=d)]})
+            publish(otc,{"funds":[dict(code="000001.OF",name="场外基金")]})
+            publish(cache/("fund_daily-"+d)/"0000000.json",{"rows":[
+                dict(ts_code=code,trade_date="20261229",vol=100,amount=10.1,close=1.01)]})
+            report=dict(schema_version=1,as_of=d,previous_date="2026-12-28",coverage=dict(compared=1,eligible=1),
+                        updated_at="2026-12-30T09:17:29+08:00")
+            publish(output.parent/"etf-share-moves.json",report)
+            save_valuation_input(cache.parent/"etf-moves/valuation-input.json",report,
+                                 {code:dict(current_shares=1000000,nav=1.0)})
+            val.build(cache,assets,output,etfs,otc,today="2026-12-30")
+            first=read(output/"00.json")["items"][code]
+            self.assertAlmostEqual(first["metrics"][0]["value"],1.0)
+            self.assertEqual(first["liquidity"]["turnover_rate"]["value"],1)
+            self.assertEqual(read(output/"liquidity.json")["items"]["fund:"+code]["float_shares"],
+                             dict(as_of=d,unit="份",value=1000000))
+            self.assertFalse(list(output.parent.rglob("valuation-input.json")))
+            self.assertFalse((cache/("etf_share_size-"+d)).exists())
+            publish(cache/("etf_share_size-"+d)/"0000000.json",{"rows":[
+                dict(ts_code=code,trade_date="20261229",total_share=200,nav=1.01,close=1.01)]})
+            val.build(cache,assets,output,etfs,otc,today="2026-12-30")
+            latest=read(output/"00.json")["items"][code]
+            self.assertAlmostEqual(latest["metrics"][0]["value"],0)
+            self.assertEqual(latest["liquidity"]["turnover_rate"]["value"],.5)
+
+    def test_morning_task_only_builds_from_local_inputs(self):
+        folder=ROOT/"deploy/tencent-preview"
+        timers=(folder/"ashare-fund-valuation.timer").read_text()
+        self.assertIn("OnCalendar=Mon..Sat *-*-* 09:19:41 Asia/Shanghai",timers.splitlines())
+        self.assertIn("OnCalendar=*-*-* 06..08:26:41 Asia/Shanghai",timers.splitlines())
+        service=(folder/"ashare-fund-valuation.service").read_text()
+        self.assertIn("fund_valuation.py",service)
+        self.assertNotIn("LoadCredential",service)
+
     def test_disclosures_start_at_foundation_but_trades_at_listing(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache=Path(tmp)

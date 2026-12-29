@@ -190,6 +190,50 @@ def collect_market(catalog, cache, today):
     return navs, prices, shares, trading, net_assets
 
 
+def apply_etf_receipt(receipt, published, today, catalog, navs, prices, shares):
+    """Fill missing values from confirmed ETF balances, without changing the archive.
+
+    The ETF collector can receive T-1 balances several hours after the morning
+    valuation pass. A new receipt must match the public comparison. Keep
+    exchange prices independent from fund flows and disclosed NAVs.
+    """
+    stamp = receipt.get("as_of")
+    previous = receipt.get("previous_date")
+    coverage = published.get("coverage")
+    items = receipt.get("items")
+    if (receipt.get("schema_version") != 1 or receipt.get("unit") != "份" or
+            published.get("schema_version") != 1 or not isinstance(coverage, dict) or
+            not isinstance(items, dict) or not items or
+            not receipt.get("published_at") or receipt["published_at"] != published.get("updated_at") or
+            not isinstance(stamp, str) or not stamp or stamp != day(stamp) or stamp > today or
+            not isinstance(previous, str) or not previous or previous != day(previous) or previous >= stamp or
+            (date.fromisoformat(today) - date.fromisoformat(stamp)).days > 125 or
+            published.get("as_of") != stamp or published.get("previous_date") != previous):
+        return 0
+    eligible = coverage.get("eligible")
+    if (type(eligible) is not int or type(coverage.get("compared")) is not int or
+            not (0 < eligible and 4 * eligible <= 5 * len(items) and len(items) <= eligible) or
+            coverage["compared"] != len(items)):
+        return 0
+
+    for code, pair in items.items():
+        if (not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}\.(?:SH|SZ)", code) or
+                not isinstance(pair, list) or len(pair) != 2 or
+                type(pair[0]) is not int or number(pair[0]) is None or
+                (pair[1] is not None and (type(pair[1]) not in (float,int) or number(pair[1]) is None))):
+            return 0
+    added = 0
+    for code, (total, nav) in items.items():
+        if code not in catalog or (catalog[code].get("list_date") or "") > previous:
+            continue
+        if stamp not in shares.get(code, {}):
+            shares.setdefault(code, {})[stamp] = total
+            added += 1
+        if nav is not None and stamp in prices.get(code, {}):
+            navs.setdefault(code, {}).setdefault(stamp, nav)
+    return added
+
+
 def liquidity(trades, shares):
     out = {}
     def add(key,label,value,unit,d):
@@ -438,6 +482,11 @@ def _project(cache,assets,output,etfs,otc,today,put):
         catalog.update({r["code"]:r for r in packet["funds"] if FUND.fullmatch(r.get("code",""))})
     del packet
     navs, prices, shares, trades, net_assets = collect_market(catalog,cache,today)
+    added = apply_etf_receipt(read(cache.parent/"etf-moves/valuation-input.json"),
+                              read(output.parent/"etf-share-moves.json"), today,
+                              catalog, navs, prices, shares)
+    if added:
+        print("ETF morning balances applied", added, flush=True)
     from filing_nav import apply_listed
     filings = apply_listed(cache.parent.parent,catalog,navs,today) if cache.parent.name=="fund-valuations" else set()
     holdings, profile = portfolios(cache,catalog,today), profile_reader(assets)

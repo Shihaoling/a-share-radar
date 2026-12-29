@@ -267,7 +267,15 @@ def quarter_series(code, quarter):
              "precision_shares":1_000_000,"source":"基金季报规模变动（天天基金汇集）","source_url":QUARTER_SOURCE}]
 
 
-def publish_snapshot(output, dates, catalog, otc, splits, quarter, now, cache=CACHE):
+def save_valuation_input(path, overview, entries):
+    # Only rows that passed both day checks and the split screen. The balance
+    # has already been converted from the provider's ten-thousand units.
+    items = {code:[item["current_shares"], item.get("nav")] for code,item in entries.items()}
+    publish(path, {"schema_version":1, "as_of":overview["as_of"], "published_at":overview["updated_at"],
+                   "previous_date":overview["previous_date"], "unit":"份", "items":items})
+
+
+def publish_snapshot(output, dates, catalog, otc, splits, quarter, now, cache=CACHE, *, valuation_input=None):
     # Keep the broad directory for fund-level quarterly flows, but only ETFs
     # can have daily ETF share balances. Do not filter by balance availability.
     universe = {c:r for c,r in catalog.items() if etf(r)}
@@ -301,7 +309,10 @@ def publish_snapshot(output, dates, catalog, otc, splits, quarter, now, cache=CA
         publish_public(output/"capital-flows"/f"fund-{shard}.json",{"schema_version":1,"items":buckets[shard]})
     old_stamp = old.pop("updated_at",None)
     stamp = old_stamp if old == overview and old_stamp else now.isoformat(timespec="seconds")
-    publish_public(path, {**overview,"updated_at":stamp})
+    report = {**overview, "updated_at":stamp}
+    publish_public(path, report)
+    if valuation_input is not None:
+        save_valuation_input(valuation_input,report,entries)
     print("ETF",prev,day,overview["coverage"],overview["counts"],dict(counts),flush=True)
 
 
@@ -348,7 +359,8 @@ def main(cache_only=False):
         except (OSError,ValueError,IndexError) as exc:
             print("沿用上次折算日历",type(exc).__name__,flush=True)
             splits = read(split_path)
-        publish_snapshot(OUTPUT,dates,catalog,otc,splits,read(QUARTERS/"latest.json"),now)
+        publish_snapshot(OUTPUT,dates,catalog,otc,splits,read(QUARTERS/"latest.json"),now,
+                         valuation_input=PRIVATE/"valuation-input.json")
 
 
 if __name__ == "__main__":

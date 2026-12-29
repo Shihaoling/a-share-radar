@@ -4,6 +4,8 @@ Description=Schedule fund valuation publish
 [Timer]
 Unit=ashare-fund-valuation.service
 OnCalendar=*-*-* 06..08:26:41 Asia/Shanghai
+# Local-only refresh after the existing 08:47 / 09:17 ETF balance checks.
+OnCalendar=Mon..Sat *-*-* 09:19:41 Asia/Shanghai
 OnCalendar=*-*-* 17..23:26:41 Asia/Shanghai
 OnCalendar=*-*-* 20..23:56:41 Asia/Shanghai
 AccuracySec=20s
