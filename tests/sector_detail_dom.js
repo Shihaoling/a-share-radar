@@ -12,11 +12,14 @@ const response = (payload, status = 200) => ({ok:status >= 200 && status < 300, 
 const rows = Array.from({length:65}, (_,i) => ({name:'样本' + i,
   code:String(600000 + i) + '.SH', weight_pct:i === 0 ? 0.00345678 : null}));
 function node() {
-  return {textContent:'', value:'', hidden:false, children:[], events:{},
+  let text = '';
+  return {value:'', hidden:false, children:[], events:{},
+    get textContent() { return text + this.children.map(c => c.textContent ?? c).join(''); },
+    set textContent(value) { text = String(value ?? ''); this.children = []; },
     addEventListener(name, fn) { this.events[name] = fn; },
     setAttribute(name, value) { this[name] = value; },
     append(child) { this.children.push(child); },
-    replaceChildren(fragment) { this.children = fragment.children; }};
+    replaceChildren(fragment) { text = ''; this.children = fragment.children; }};
 }
 async function mount(code, publications) {
   const nodes = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], node()]));
@@ -108,10 +111,16 @@ async function checks() {
   const cells=n['member-rows'].children[0].children;
   assert.equal(cells[3].textContent,'10.00');
   assert.equal(cells[4].textContent,'-0.23%');
+  const chip = cells[4].children[0];
+  assert.equal(chip.className,'quote-number');
+  assert.match(cells[4].className,/\bdown\b/);
   assert.equal(cells[5].textContent,'2026-11-19 13:05:00');
   onData({constituent_live:{...waiting,members:[]},constituent_close:{
     trade_date:hotDate,members:[{code:rows[0].code,price:10.2,change_pct:2}]}},false);
   assert.equal(cells[3].textContent,'10.20');
+  assert.equal(cells[4].children[0],chip);
+  assert.equal(cells[4].textContent,'+2.00%');
+  assert.match(cells[4].className,/\bup\b/);
   assert.equal(cells[5].textContent,'2026-11-19 收盘');
   onData({constituent_live:waiting},false);
 
@@ -127,6 +136,7 @@ async function checks() {
   onData({constituent_live:{...ready,status:'stale',members:[],current_quoted_count:0}},false);
   assert.match(n['constituent-status'].textContent,/本轮已取 0 只/);
   assert.equal(cells[4].textContent,'—');
+  assert.doesNotMatch(cells[4].className,/\b(up|down)\b/);
   onData({constituent_live:{...waiting,status:'waiting',quoted_count:0,quote_at:null}},false);
   assert.equal(n['constituent-change'].textContent,'—');
   assert.equal(n['constituent-time'].textContent,'');
