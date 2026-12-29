@@ -35,7 +35,7 @@ STOCK = re.compile(r"[0-9A-Z-]{1,12}\.[A-Z]{2,4}")
 SPECIAL = {"@hot": "ths_hot", "@daily": "ths_daily", "@names": "stock_basic"}
 DIRECTORY_FIELDS = dict(ths_hot="trade_date,data_type,ts_code,ts_name,rank,pct_change,current_price,hot,rank_time",
               ths_daily="ts_code,trade_date,close,pct_change", stock_basic="ts_code,name",
-              ths_member="ts_code,con_code,con_name", index_weight="index_code,con_code,trade_date,weight",
+              ths_member="ts_code,con_code,con_name,trade_date", index_weight="index_code,con_code,trade_date,weight",
               index_member_all="l1_code,ts_code,name,in_date,out_date,is_new")
 for api, fields in DIRECTORY_FIELDS.items():
     FIELDS[api] = ",".join(dict.fromkeys([*FIELDS.get(api, "").split(","), *fields.split(",")])).lstrip(",")
@@ -289,6 +289,7 @@ class Directory:
             path = self.members / (code + ".json")
             old = mapping(path)
             if (not listed or old.get("status") == "ready" and not ready
+                    or code.endswith(".TI") and old.get("status") == "ready" and old.get("as_of") == checked
                     or (old.get("as_of") or str(old.get("checked_at") or "")[:10]) > (checked or "")
                     or old and not ready and len(old.get("members", [])) >= len(listed)):
                 continue
@@ -358,7 +359,7 @@ class Directory:
             return {"list_status": "L", "limit": 6000}
         page = {"limit": SIZE, "offset": cursor}
         if code.endswith(".TI"):
-            return dict(ts_code=code, **page)
+            return dict(ts_code=code, trade_date=compact, **page)
         if code.endswith(".SI"):
             return dict(l1_code=code, is_new="Y", **page)
         start = date.fromisoformat(day) - timedelta(days=72)
@@ -407,6 +408,11 @@ class Directory:
                 return None, "invalid_rows"
             name = self.names.get(stock)
         elif api == "ths_member":
+            # The undated endpoint now returns overlapping historical rosters.
+            # Only a single requested session can prove current membership.
+            stamp = day_text(row.get("trade_date"))
+            if stamp != day:
+                return None, "invalid_rows"
             name = row.get("con_name")
         else:
             if (row.get("is_new") == "N" or (day_text(row.get("in_date")) or "") > day
@@ -613,11 +619,23 @@ class Directory:
                 return delay
             code = job["code"]
             day = job["day"] or now.date().isoformat()
-            if code in {"@daily","@hot"}:
-                target = previous_trading_day(now.date(), include_today=code=="@hot" or now.hour>=19)
+            if code in {"@daily","@hot"} or code.endswith(".TI"):
+                # Membership is published for the current trading session before
+                # the open. Closing prices still require the evening settlement.
+                target = previous_trading_day(now.date(), include_today=code!="@daily" or now.hour>=19)
                 if target is None:
                     return 60
                 day = target.isoformat()
+                if code.endswith(".TI") and job["cursor"]:
+                    # A previous build stored undated parts. A midnight rollover
+                    # can also invalidate the offset. Restart only this job.
+                    stamps = {r[0] for r in db.execute("SELECT DISTINCT stamp FROM parts WHERE board=?", (code,))}
+                    if job["day"] != day or stamps != {day}:
+                        with db:
+                            db.execute("DELETE FROM parts WHERE board=?", (code,))
+                            db.execute("""UPDATE jobs SET cursor=0,day='',signature='',single_only=1,
+                                          reason='single_check' WHERE code=?""", (code,))
+                        job = db.execute("SELECT * FROM jobs WHERE code=?", (code,)).fetchone()
             if code=="@hot" and (is_trading_day(now.date()) is not True or now.hour<8 or now.hour>22):
                 with db:
                     db.execute("UPDATE jobs SET due=? WHERE code=?", (now.timestamp()+1800,code))

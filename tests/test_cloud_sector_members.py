@@ -282,7 +282,7 @@ class ConstituentsTests(unittest.TestCase):
 
     def test_ths_constituents_exclude_other_codes_and_preserve_name_without_inventing_weights(self):
         def member(board, stock, name):
-            return {"ts_code":board, "con_code":stock, "con_name":name}
+            return {"ts_code":board, "con_code":stock, "con_name":name, "trade_date":DAY}
         with patch.object(directory, "SIZE", 2):
             self.apply(TOTAL, [member(TOTAL,"600001.SH","样本一"),member(PRICE,"600002.SH","价格指数公司")])
             self.apply(TOTAL, [member(TOTAL,"000001.SZ","样本二")])
@@ -326,7 +326,7 @@ class ConstituentsTests(unittest.TestCase):
         with patch.object(directory,"local_request",side_effect=directory._Failure("rate_limited",97,deferred=True)) as call, \
              patch.object(directory,"gate_state",return_value=(97,0,"rate_limited")):
             self.store.work("fixture",NOW)
-        self.assertEqual(call.call_args.args[1:3],("ths_member",{"ts_code":PRICE,"offset":0,"limit":directory.SIZE}))
+        self.assertEqual(call.call_args.args[1:3],("ths_member",{"ts_code":PRICE,"offset":0,"limit":directory.SIZE,"trade_date":"20261119"}))
         self.assertEqual(self.job(PRICE)["failures"],0)
         self.assertGreaterEqual(self.job(CONCEPTS[-1])["due"],now+97)
         self.store.demand(CONCEPTS[0],NOW)
@@ -407,7 +407,51 @@ class ConstituentsTests(unittest.TestCase):
 
     @staticmethod
     def ths_row(code, stock):
-        return {"ts_code": code, "con_code": stock, "con_name": "测试样本"}
+        return {"ts_code": code, "con_code": stock, "con_name": "测试样本", "trade_date": DAY}
+
+    def test_dated_ths_receipt_does_not_splice_dates_or_accept_missing_stamps(self):
+        self.assertIn("trade_date", directory.FIELDS["ths_member"].split(","))
+        fresh = [self.ths_row(PRICE, key) for key in ("600001.SH", "600002.SH")]
+        self.make_due([PRICE])
+        params = self.fetch(fresh)[2]
+        self.assertEqual(params["trade_date"], DAY.replace("-", ""))
+        good = self.constituents(PRICE)
+        self.assertEqual((good["as_of"], good["status"]), (DAY, "ready"))
+        for stamp in (PRIOR, None, "20261120", "unknown"):
+            with self.subTest(stamp=stamp):
+                wrong = dict(self.ths_row(PRICE, "600005.SH"), trade_date=stamp)
+                self.apply(PRICE, [fresh[0], fresh[1], wrong])
+                self.assertEqual(self.job(PRICE)["reason"], "invalid_rows")
+                self.assertEqual(self.constituents(PRICE), good)
+
+    def test_weekend_uses_friday_and_new_session_drops_inflight_undated_or_older_pages(self):
+        friday = NOW + timedelta(days=1)
+        saturday = friday + timedelta(days=1)
+        monday = saturday + timedelta(days=2)
+        fresh = [self.ths_row(PRICE, key) for key in ("600001.SH", "600002.SH")]
+        for stamp in ("", DAY):
+            with self.subTest(stamp=stamp):
+                self.make_due([PRICE], saturday)
+                with closing(self.store.connect()) as db, db:
+                    db.execute("INSERT OR REPLACE INTO parts VALUES(?,?,?,?,?)", (PRICE,stamp,"600003.SH","旧样本",None))
+                    db.execute("UPDATE jobs SET cursor=2500,day=? WHERE code=?", (DAY,PRICE))
+                args = self.fetch([dict(row, trade_date="20261120") for row in fresh], saturday)[2]
+                self.assertEqual((args["offset"],args["trade_date"]), (0,"20261120"))
+                self.assertEqual(len(self.constituents(PRICE)["members"]),2)
+        self.make_due([PRICE], monday)
+        self.assertEqual(self.fetch([], monday)[2]["trade_date"],"20261123")
+        self.assertEqual(self.constituents(PRICE)["as_of"],"2026-11-20")
+
+    def test_only_complete_single_session_accepted_in_dated_batch(self):
+        self.make_due([PRICE, TOTAL])
+        rows = [dict(self.ths_row(board, code), trade_date="20261119") for board in (PRICE, TOTAL)
+                for code in ("600001.SH","600002.SH")]
+        rows[0]["trade_date"] = PRIOR
+        args = self.fetch(rows)[2]
+        self.assertEqual(args["trade_date"],"20261119")
+        self.assertEqual(self.job(PRICE)["single_only"],1)
+        self.assertFalse((self.store.members/(PRICE+".json")).exists())
+        self.assertEqual(self.constituents(TOTAL)["as_of"],DAY)
 
     def test_bulk_ths_exact_groups_omit_unrelated_and_retry_only_missing_or_dirty_codes_singly(self):
         missing, dirty, valid = TOTAL, CONCEPTS[0], PRICE
