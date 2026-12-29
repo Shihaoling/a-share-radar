@@ -15,7 +15,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from pipeline.calendar import is_trading_day, market_session, previous_trading_day, shanghai_now
+from pipeline.calendar import is_trading_day, market_session, next_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import primary_token, gate_state, _read as read_gate
 from history_cadence import archive_interval, release_window_delay, slow_history_feeds
 from pipeline.stock_api import FIELDS, _Client, _Failure
@@ -27,6 +27,7 @@ from relay_quotes import publish
 PUBLIC = Path("/srv/ashare-radar-preview/public/data")
 SIZE = 2500
 BATCH_CODES = 4
+DATED_BATCH_CODES = 8
 BATCH_MEMBER_BUDGET = 1200
 PARTIAL_RETRY_SECONDS = 3600
 BATCH_KEYS = {"ths_member": "ts_code", "index_weight": "index_code"}
@@ -62,6 +63,12 @@ def day_text(value):
         return date.fromisoformat(str(value)).isoformat()
     except ValueError:
         return None
+
+
+def member_slot(code, session, tz):
+    """Spread each trading day's roster reads across 03:15–06:15 Shanghai time."""
+    bucket = int.from_bytes(hashlib.sha256(code.encode("ascii")).digest()[:4], "big") % (3 * 3600)
+    return datetime.combine(session, datetime.min.time(), tzinfo=tz).timestamp() + 3 * 3600 + 900 + bucket
 
 
 def latest_hot(rows, now, known):
@@ -222,6 +229,7 @@ class Directory:
             db.executemany("INSERT OR IGNORE INTO jobs(code) VALUES(?)", ((c,) for c in [*SPECIAL, *self.known]))
         self.listing_version = None
         self.listing_check = 0
+        self.legacy_scan = None
         self.retired, self.hk_names = {}, {}
         self.yield_since = None
         self.seed_partial(public, state)
@@ -312,6 +320,35 @@ class Directory:
                     (now.timestamp(),PARTIAL_RETRY_SECONDS,code))
         return True
 
+    def queue_undated(self, db, now):
+        # Migrate only unverified, successful legacy 24h schedules. Leave
+        # failures, requested jobs and endpoint cooldowns exactly as they are.
+        if not 3 <= now.hour < 7 or self.legacy_scan == now.date():
+            return
+        if is_trading_day(now.date()) is not True:
+            self.legacy_scan = now.date()
+            return
+        pending = []
+        for row in db.execute("""SELECT code,attempted,due FROM jobs
+                WHERE code LIKE '%.TI' AND reason='ready' AND requested=0 AND cursor=0
+                AND failures=0 AND due>? AND due=attempted+86400""", (now.timestamp(),)):
+            code = row["code"]
+            if code not in self.known:
+                continue
+            slot = member_slot(code, now.date(), now.tzinfo)
+            if slot >= row["due"]:
+                continue
+            try:
+                packet = mapping(self.members / (code + ".json"))
+                if packet.get("code") == code and packet.get("status") == "ready" and not packet.get("as_of"):
+                    pending.append((slot, code, row["attempted"], row["due"]))
+            except (ValueError, TypeError, AttributeError, OSError):
+                continue
+        with db:
+            db.executemany("""UPDATE jobs SET due=? WHERE code=? AND attempted=? AND due=?
+                              AND requested=0 AND reason='ready' AND failures=0 AND cursor=0""", pending)
+        self.legacy_scan = now.date()
+
     def scheduling(self, db, stamp, paused=()):
         jobs = db.execute("""SELECT * FROM jobs WHERE due<=? ORDER BY
             CASE WHEN code LIKE '@%' THEN 0 WHEN requested>0 THEN 1 WHEN cursor>0 THEN 2 WHEN single_only=1 THEN 3 ELSE 4 END,
@@ -331,6 +368,9 @@ class Directory:
             return jobs
         # Leave headroom below the provider's row limit. Weight responses can span
         # several effective dates even for a small index, so still check the actual response.
+        # The dated response has one roster per code. Index weights can span
+        # several months, so keep the smaller independent weight batch limit.
+        limit = DATED_BATCH_CODES if api == "ths_member" else BATCH_CODES
         size = self.known[code].get("member_count") or 0
         venues = ("TI", "TI") if api == "ths_member" else ("SH", "SZ")
         candidates = db.execute("""SELECT * FROM jobs WHERE due<=? AND code!=? AND requested=0
@@ -345,7 +385,7 @@ class Directory:
                 continue
             jobs.append(candidate)
             size += count
-            if len(jobs) == BATCH_CODES:
+            if len(jobs) == limit:
                 break
         return jobs
 
@@ -502,6 +542,12 @@ class Directory:
             publish(path, listed_constituents(payload,self.retired,self.hk_names,now.date().isoformat()))
         interval = self.partial_delay(db, code, reason, expected, stocks, now)
         delay = (3*86400 if api == "index_weight" else 86400) if ready else interval
+        if ready and api == "ths_member":
+            # Avoid rolling a late check through the next trading session and
+            # requesting the exact same Friday snapshot again over a weekend.
+            session = next_trading_day(date.fromisoformat(day))
+            if session:
+                delay = max(60, member_slot(code, session, now.tzinfo) - now.timestamp())
         db.execute("DELETE FROM parts WHERE board=?", (code,))
         db.execute("""UPDATE jobs SET cursor=0,day='',signature='',attempted=?,due=?,requested=0,failures=0,
                       single_only=0,reason=? WHERE code=?""", (now.timestamp(),now.timestamp()+delay,reason,code))
@@ -611,6 +657,7 @@ class Directory:
         trading = phase in {"morning","afternoon","closing_auction"}
         active = trading or phase == "opening_auction"
         with closing(self.connect()) as db:
+            self.queue_undated(db, now)
             paused = set() if active else slow_history_feeds(now, read_gate, "sector_directory")
             job = self.scheduling(db, now.timestamp(), paused)
             if job is None:

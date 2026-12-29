@@ -530,6 +530,53 @@ class ConstituentsTests(unittest.TestCase):
             self.assertGreater(job["due"],NOW.timestamp())
             self.assertEqual(job["failures"],1)
 
+    def test_small_dated_lists_share_one_read_but_never_exceed_the_row_budget(self):
+        self.make_due(CONCEPTS)
+        self.store.known[CONCEPTS[2]]["member_count"] = directory.BATCH_MEMBER_BUDGET + 1
+        for code in CONCEPTS:
+            self.store.known[code].setdefault("member_count", 40)
+        rows = [self.ths_row(k, "600001.SH") for k in CONCEPTS]
+        args = self.fetch(rows)[2]
+        self.assertEqual(len(args["ts_code"].split(",")), 8)
+        self.assertNotIn(CONCEPTS[2], args["ts_code"])
+        self.assertEqual(args["trade_date"], "20261119")
+        self.assertEqual(self.job(CONCEPTS[0])["single_only"], 1)
+        self.assertEqual(self.job(CONCEPTS[2])["single_only"], 0)
+        self.assertEqual(directory.BATCH_CODES, 4)
+
+    def test_dated_success_reopens_before_next_market_not_on_the_weekend(self):
+        friday = NOW + timedelta(days=1)
+        monday = friday + timedelta(days=3)
+        rows = [dict(self.ths_row(PRICE,key), trade_date="20261120") for key in ("600001.SH","600002.SH")]
+        self.apply(PRICE,rows,"2026-11-20",friday)
+        due = self.job(PRICE)["due"]
+        self.assertEqual(due, directory.member_slot(PRICE,monday.date(),NOW.tzinfo))
+        self.assertGreaterEqual(due,monday.replace(hour=3,minute=15).timestamp())
+        self.assertLess(due,monday.replace(hour=6,minute=15).timestamp())
+        self.assertNotEqual(due,directory.member_slot(TOTAL,monday.date(),NOW.tzinfo))
+
+    def test_only_undated_successful_legacy_schedules_move_to_the_morning(self):
+        now = NOW.replace(hour=3,minute=1)
+        stamp = now.replace(hour=19).timestamp()
+        pending, fresh, deferred, failed, wanted, page = CONCEPTS[:6]
+        with closing(self.store.connect()) as db, db:
+            for code in (pending, fresh, deferred, failed, wanted, page):
+                directory.publish(self.store.members/(code+".json"),dict(code=code,status="ready",as_of=DAY if code==fresh else None))
+                db.execute("UPDATE jobs SET due=?,attempted=?,reason='ready' WHERE code=?", (stamp,stamp-86400,code))
+            db.execute("UPDATE jobs SET due=due+60 WHERE code=?",(deferred,))
+            db.execute("UPDATE jobs SET failures=1,reason='timeout' WHERE code=?",(failed,))
+            db.execute("UPDATE jobs SET requested=? WHERE code=?",(now.timestamp(),wanted))
+            db.execute("UPDATE jobs SET cursor=2500 WHERE code=?",(page,))
+        with closing(self.store.connect()) as db:
+            self.store.queue_undated(db, NOW)
+            self.assertEqual(self.job(pending)["due"],stamp)
+            self.store.queue_undated(db,now)
+            self.store.queue_undated(db,now)
+        self.assertEqual(self.job(pending)["due"], directory.member_slot(pending,now.date(),now.tzinfo))
+        self.assertEqual(self.job(deferred)["due"],stamp+60)
+        for code in (fresh,failed,wanted,page):
+            self.assertEqual(self.job(code)["due"],stamp)
+
     def test_background_batch_limits_demand_isolation_and_retry_with_shared_budget(self):
         from pipeline import data_service
 
@@ -540,7 +587,7 @@ class ConstituentsTests(unittest.TestCase):
         with closing(self.store.connect()) as db:
             job=self.store.scheduling(db,now.timestamp())
             batch=self.store.background_batch(db,job,now.timestamp())
-        self.assertEqual(len(batch), directory.BATCH_CODES)
+        self.assertEqual(len(batch), directory.DATED_BATCH_CODES)
         gate=self.root/"rate-gate.json"
         directory.publish(gate, {"request_window":[now.timestamp()-20]*100})
         with patch.dict(os.environ, RADAR_SERVICE_GATE_FILE=str(gate), PRIMARY_DATA_TOKEN="ac"*28, clear=True), \
