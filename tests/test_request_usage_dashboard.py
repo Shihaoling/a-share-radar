@@ -20,6 +20,36 @@ with patch.object(sys,"path",[str(DEPLOY),*sys.path]):
 
 
 
+class PublicationTimingTests(unittest.TestCase):
+    def test_restart_in_any_phase_lands_between_collector_and_first_reader(self):
+        # 100 possible restart phases; exercise real epoch precision and
+        # different amounts of work without changing the number of passes.
+        for i in range(100):
+            now = 1_800_000_000.0 + i / 10
+            for elapsed in (.2, 3.6, .5, 1.0, .05, .13):
+                gap = elapsed + usage.projection_delay(now, elapsed)
+                self.assertGreaterEqual(gap, 8.999)
+                self.assertLessEqual(gap, 11.001)
+                now += gap
+            self.assertTrue(6.399 <= now % 10 <= 6.801)
+            passes = []
+            for j in range(60):
+                elapsed = (j % 9) * .7
+                passes.append(now % 60)
+                now += elapsed + usage.projection_delay(now, elapsed)
+            scheduled = [s for s in passes if 30 <= s < 40]
+            self.assertEqual(len(scheduled), 10)
+            self.assertTrue(all(36.39 < s < 36.81 for s in scheduled))
+
+    def test_slow_cycle_or_clock_jump_never_spins_or_sleeps_for_a_minute(self):
+        for wall in (1_800_000_000., 1_799_999_996.6, 1_800_010_003.7):
+            for elapsed in (9.8, 10, 30, 170):
+                self.assertEqual(usage.projection_delay(wall, elapsed), 2.)
+            self.assertTrue(9 <= usage.projection_delay(wall, 0) <= 11)
+        for wall in (6.5, 16.6, 36.7):
+            self.assertAlmostEqual(usage.projection_delay(wall, .625), 9.375)
+
+
 class CaptureStatusTests(unittest.TestCase):
     def test_thread_health_and_actual_market_observations_are_distinct(self):
         with TemporaryDirectory() as root:

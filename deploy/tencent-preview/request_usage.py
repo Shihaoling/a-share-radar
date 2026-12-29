@@ -1507,10 +1507,10 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
     funds = state / "request-usage/public-fund-screen.json"
     decoded = {}
     for name, source, project in (
+        ("index-market", state/"quote-output/daily-market.json", index_market),
         ("economic-calendar-current", state/"quote-output/economic-calendar.json", current_calendar),
         ("workspace-view", state/"request-usage/public-overview-view.json", workspace_view),
         ("workspace-liquidity", state/"quote-output/valuation-history/liquidity.json", workspace_liquidity),
-        ("index-market", state/"quote-output/daily-market.json", index_market),
         ("index-recovery", state/"quote-output/minute-recovery.json", index_recovery),
         ("index-valuations", catalog, index_valuations),
         ("sector-valuations", catalog, lambda raw: valuation_screen(raw, "sector")),
@@ -1554,6 +1554,21 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         raise RuntimeError("public snapshots unavailable: "+", ".join(failed))
 
 
+def projection_delay(started_at, elapsed):
+    """Keep one publisher on its ten-second cadence, clear of the minute handoff.
+
+    The overseas collector starts at :30 with up to five seconds of timer
+    slack. Overview readers begin at :40. Keep one existing pass between
+    them, even after a restart or a clock adjustment. Only nudge a second
+    per pass, tolerate normal jitter and never run a catch-up loop.
+    """
+    phase = started_at % 10
+    correction = (6.6 - phase + 5) % 10 - 5
+    if abs(correction) < .2:
+        correction = 0
+    return max(2., 10. + max(-1., min(1., correction)) - elapsed)
+
+
 def main():
     state = STATE
     os.environ.setdefault("RADAR_SERVICE_GATE_FILE",str(state/"relay/rate-gate.json"))
@@ -1568,6 +1583,7 @@ def main():
     cadence = Cadence(state/"request-usage/quote-histograms.json")
     while True:
         tick = time.monotonic()
+        started_at = time.time()
         publish_feeds(state,versions)
         try:
             now = time.time()
@@ -1590,8 +1606,7 @@ def main():
         except (OSError,ValueError,sqlite3.Error,TypeError,KeyError):
             print("request usage snapshot unavailable",file=sys.stderr,flush=True)
         watchdog.tick()
-        # Keep wall-time spacing stable when a large quote file takes longer to read.
-        time.sleep(max(2,10-(time.monotonic()-tick)))
+        time.sleep(projection_delay(started_at, time.monotonic()-tick))
 
 
 if __name__=="__main__":
