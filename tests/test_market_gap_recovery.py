@@ -49,6 +49,7 @@ class MarketGapRecoveryTests(unittest.TestCase):
                 recovery.publish_closes(db,root,source,DAY,NOW)
                 self.assertEqual(reconcile_daily(db,ledger,NOW)["resolved"],len(accepted))
             daily = json.loads((store.out/"daily-market.json").read_bytes())
+            self.assertRegex(daily["daily_revision"],"^[a-f0-9]{64}$")
             boards = json.loads((store.out/"sector-reference.json").read_bytes())
             self.assertEqual(set(daily["bars"]),{"sh000001","801780.SI","801010.SI"})
             self.assertEqual(set(boards["quotes"]),{"885000.TI"})

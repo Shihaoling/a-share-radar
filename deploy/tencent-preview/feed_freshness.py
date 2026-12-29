@@ -90,11 +90,29 @@ class FeedFreshness:
                                       ("交易所板块","sector-quotes","sectors")):
                 stamps = self.read("quote-output/"+file,lambda p:[quote(q) for q in p[field]])
                 live(name,stamps,120,start,.8 if field=="market" else .5)
-            etf = self.read("quote-output/etf-liquidity",
-                            lambda p:[quote(row.get("quote") or {},"as_of") for row in p["items"].values()])
-            live("场内基金",etf,180,start,.25)
-            reports = self.read("research-reports/collection",lambda p:instant(p["last_success"]))
+            etf = self.read("quote-output/etf-liquidity",lambda p:{
+                venue:[quote(row.get("quote") or {},"as_of") for code,row in p["items"].items()
+                       if code.endswith(venue)] for venue in (".SH",".SZ")}) or {}
+            # One healthy exchange must not hide a stopped peer.
+            for venue, name in ((".SH","沪市场内基金"),(".SZ","深市场内基金")):
+                live(name,etf.get(venue),180,start,.25)
+
+        reports = self.read("research-reports/collection",lambda p:instant(p["last_success"]))
+        if active:
             live("研报采集",[reports],240,start)
+        else:
+            # The hourly overnight window straddles midnight. The two
+            # trading-only windows can be absent on holidays and weekends.
+            minute = now.hour*60+now.minute
+            long_break = 570 <= minute < 710 or 780 <= minute < 910
+            limit = 9300 if long_break else 4200 if minute < 430 or minute >= 1320 else 1800
+            live("研报采集",[reports],limit)
+        if 442 <= now.hour*60+now.minute < 1380:
+            sources = self.read("quote-output/policy-watch",lambda p:{
+                key:instant(item.get("last_success")) for key,item in p["sources"].items()}) or {}
+            # Publication dates do not measure whether the feeds were polled.
+            names = ("主数据源政策库","中国政府网","国家发展改革委","中国人民银行","中国证监会")
+            live("政策采集",[sources.get(name) for name in names],4200,fraction=1)
 
         for market, label in (("HK","港股指数"),("US","美股指数")):
             opened = trading_since(market,now)

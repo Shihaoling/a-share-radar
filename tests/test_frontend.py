@@ -59,7 +59,7 @@ class FrontendContracts(unittest.TestCase):
     def test_refresh_recovery(self):
         script = (ROOT / 'tests/frontend_logic.js').read_text() + """
 const fs = require('node:fs');
-runRefreshChecks(['section-pages.js','app.js'].map(name=>fs.readFileSync('web/'+name,'utf8')).join('\\n;\\n'))
+runRefreshChecks(['section-pages.js','overview-panels.js','app.js'].map(name=>fs.readFileSync('web/'+name,'utf8')).join('\\n;\\n'))
     .catch(error => {console.error(error);process.exitCode=1;});
 """
         result = subprocess.run([shutil.which('node')], cwd=ROOT, input=script, text=True,

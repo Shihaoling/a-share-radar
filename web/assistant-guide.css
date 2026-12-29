@@ -163,3 +163,22 @@ html.ag-guiding dialog.ag-host[open] {
   html.ag-guiding #research-assistant .assistant-form textarea {margin:2px 0 3px;padding-inline:8px}
   html.ag-guiding #research-assistant .assistant-snow {inset:-8px 10px auto;height:10px}
 }
+
+/* The account check can outlast navigation. Hold the conversation space
+   without exposing any guest text until the current identity is confirmed. */
+#assistant-thread[data-resuming] .assistant-welcome{display:none}
+#assistant-thread[data-resuming]::before{
+ content:"正在恢复对话…";display:block;padding:10px 12px;border-radius:14px;
+ font-size:13px;line-height:1.6;color:var(--assistant-key);
+ background:color-mix(in srgb,var(--assistant-key) 6%,transparent)
+}
+#assistant-thread[data-resuming]::after{
+ content:"";display:block;height:32px;width:75%;margin:14px 4px;
+ background:linear-gradient(currentColor,currentColor) left 0 / 90% 6px no-repeat,
+   linear-gradient(currentColor,currentColor) left 18px / 55% 6px no-repeat;
+ color:var(--assistant-key);opacity:.12
+}
+@media(prefers-reduced-motion:no-preference){
+ #assistant-thread[data-resuming]::after{animation:ag-restore .9s ease-in-out 2 alternate}
+ @keyframes ag-restore{to{opacity:.25}}
+}

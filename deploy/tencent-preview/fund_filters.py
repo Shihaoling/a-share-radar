@@ -113,3 +113,23 @@ def attributes(state, screen, catalog, *, through=None):
         facts.append(item)
     return dict(screen, labels=list(labels), facts=facts, projected_flows=isinstance(flows,dict),
                 categories={k:sorted(v) for k,v in types.items()})
+
+
+def presets(screen):
+    """Return every disclosed cash yield and benchmark metric, with full denominators."""
+    if (screen.get("kind") != "fund" or screen.get("schema_version") != 1
+            or len(screen["facts"]) != len(screen["rows"])):
+        raise ValueError("invalid fund screen")
+    groups, rows, facts = {}, [], []
+    for (code, name, tax, day, cells), ref in zip(screen["rows"], screen["facts"]):
+        market = tax or ("场外公募" if code.endswith(".OF") else "场内基金")
+        family = screen["labels"][ref[0]]
+        bucket = groups.setdefault((market,family), [0,set()])
+        bucket[0] += 1
+        bucket[1].update(key for key, cell in cells.items() if len(cell)<4 or cell[3] is not False)
+        selected = {k:v for k,v in cells.items() if k.startswith("benchmark_") or k == "money_annual_pct"}
+        if selected:
+            rows.append([code, name, tax, day, selected])
+            facts.append(ref)
+    choices = [[market,count,sorted(options),family] for (market,family),(count,options) in sorted(groups.items())]
+    return dict(screen, primary="presets", groups=choices, rows=rows, facts=facts)

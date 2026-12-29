@@ -365,5 +365,46 @@ function refresh(changes){
   return false;
  }
 }
-window.GuanlanPanels={industries:overviewIndustryBoard,renderIndustries:renderOverviewIndustries,refresh};
+// During a live overseas session the full archive is usually unchanged.
+// A revision spans all domestic history, stock values and foreign closes.
+// Only the six intraday series can cross that boundary.
+async function marketMinutes(spec,task,get,measure){
+ const full=state.cloudDaily, prior=full?.global_intraday, at=task.lastStartedAt;
+ if(!prior||!task.archiveAt||at<task.archiveAt||at-task.archiveAt>=600000||
+    !/^[0-9a-f]{64}$/.test(full.daily_revision||''))return;
+ const live=e=>e.windows.some(([a,b])=>quoteTime(a)<=at&&at<=quoteTime(b)+1200000);
+ if(!Object.values(prior).some(live))return;
+ let response;
+ try{
+  response=await get('index-market',6200);
+  if(task.cancelled||document.hidden)return null;
+  if(!response.ok){
+   if(response.status===429||response.headers.get('Retry-After'))throw responseError(response);
+   return;
+  }
+  // The projector runs independently. If the minute has not landed yet,
+  // read the full file immediately instead of falling a refresh behind.
+  const now=Date.parse(response.headers.get('Date')), modified=Date.parse(response.headers.get('Last-Modified'));
+  if(!Number.isFinite(now-modified)||now-modified>=55000||modified>now+1000)return;
+  const tag=response.headers.get('ETag');
+  if(tag&&tag===task.minuteTag)return null;
+  const packet=await response.json();
+  const next=packet?.global_intraday;
+  if(packet?.source!==spec.source||packet.schema_version!==1||packet.daily_revision!==full.daily_revision||
+     packet.trade_date!==full.trade_date||!next||!spec.valid(packet))return;
+  for(const [code,e] of Object.entries(prior)){
+   if(!next[code]||next[code].date<e.date)return;
+   const stamp=quoteTime(latestObserved(next[code],at)?.[0]);
+   if(!stamp||stamp>at||live(e)&&stamp<(quoteTime(latestObserved(e,at)?.[0])||0))return;
+  }
+  task.minuteTag=tag;
+  if(measure)measure(response,packet);
+  return newerSessions({...full,global_intraday:next,arrived:at},full);
+ }catch(error){
+  if(task.cancelled||document.hidden)return null;
+  if(error.retryAt||response?.status===429)throw error;
+  if(task.controller?.signal.aborted)task.controller=new AbortController();
+ }
+}
+window.GuanlanPanels={industries:overviewIndustryBoard,renderIndustries:renderOverviewIndustries,refresh,marketMinutes};
 })();

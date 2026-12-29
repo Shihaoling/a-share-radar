@@ -207,7 +207,8 @@ def publish_closes(db, state, source, day, now):
                 old.update(schema_version=1, source="sxdata_daily", trade_date=day)
                 old.setdefault("stocks", {})
                 old.setdefault("market_caps", {})
-                publish(path, old)
+                from market_daily import publish_daily
+                publish_daily(path, old)
     path = output/"sector-reference.json"
     old = mapping(path)
     published = old.get("quotes", {}) if old.get("trade_date") == day else {}

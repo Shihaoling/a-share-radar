@@ -68,6 +68,11 @@ def check(browser, width):
             fund_reads.append("preview")
             return route.fulfill(json=dict(fund,primary="premium_pct",rows=fund["rows"][:1],
                 facts=fund["facts"][:1],groups=[["场内基金",1,["premium_pct"]],["场外公募",2,["money_annual_pct"]]]))
+        if path == "/data/fund-presets.json":
+            fund_reads.append("presets")
+            return route.fulfill(json=dict(fund,primary="presets",rows=fund["rows"][1:2],
+                facts=fund["facts"][1:2],groups=[["场内基金",1,["premium_pct"],"宽基与指数"],
+                ["场外公募",1,["money_annual_pct"],"货币型"],["场外公募",1,[],"QDII"]]))
         if path == "/data/fund-screen.json":
             fund_reads.append("full")
             return route.fulfill(json=fund)
@@ -152,6 +157,9 @@ def check(browser, width):
     assert screen["family"] == "货币型" and screen["taxonomy"] == "" and screen["metric"] == "money_annual_pct"
     expect(page.locator("#vd-plo")).to_be_hidden()
     expect(page.locator("#vd-lo")).to_have_value("")
+    assert fund_reads == ["preview","presets"]
+    expect(page.locator("#vd-chart-note")).to_contain_text("1 / 1")
+    expect(page.locator("#vd-tax option")).to_have_count(3)
     page.locator("#vd-presets [data-metric=directory]").click()
     expect(page.locator("#vd-rows tr")).to_have_count(3)
     expect(page.locator("#vd-sort")).to_be_hidden()
@@ -165,7 +173,7 @@ def check(browser, width):
     expect(page.locator("#vd-rows")).to_contain_text("海外份额")
     page.locator("#vd-reset").click()
     expect(page.locator("#vd-metric")).to_have_value("premium_pct")
-    assert fund_reads == ["preview","full"]
+    assert fund_reads == ["preview","presets","full"]
     assert not errors, errors
     context.close()
 

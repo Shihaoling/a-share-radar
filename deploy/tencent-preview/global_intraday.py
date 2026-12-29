@@ -11,9 +11,8 @@ from urllib.request import Request, urlopen
 
 from equity_board import tick
 from global_indices import INDICES, SESSIONS, finite, session, with_previous_close
-from market_daily import OUTPUT, read_daily
+from market_daily import OUTPUT, publish_daily, read_daily
 from pipeline.calendar import shanghai_now
-from relay_quotes import publish
 
 TENCENT_SYMBOLS = {"HSI": "hkHSI", "HKTECH": "hkHSTECH"}
 SINA_SYMBOLS = {"HKAH": "AHXH", "DJI": ".DJI", "SPX": ".INX", "IXIC": ".IXIC"}
@@ -187,7 +186,7 @@ def run(now, seed=False):
                 entry = merge_series(intraday.get(code), saved)
                 history = daily.get("global_indices", {}).get(code, {}).get("history", [])
                 intraday[code] = with_previous_close(entry, INDICES[code][1], history)
-            publish(OUTPUT, daily)
+            publish_daily(OUTPUT, daily)
     if markets:
         print(json.dumps({"global_intraday": {code:[row["date"],len(row["points"])] for code,row in updates.items()}}))
 

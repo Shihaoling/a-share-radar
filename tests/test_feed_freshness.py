@@ -59,6 +59,36 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(self.rows("09:09")["基金估值目录"]["expected"],"2026-12-28")
         self.assertEqual(self.rows("22:12")["基金估值目录"]["expected"],self.now)
 
+    def test_report_checks_overnight_and_weekend_gap(self):
+        file = "research-reports/collection"
+        self.put(file,dict(last_success="2026-12-28T23:37:01+08:00"))
+        self.assertEqual(self.rows("00:31")["研报采集"]["status"],"ready")
+        self.assertEqual(self.rows("00:49")["研报采集"]["status"],"late")
+        self.put(file,dict(last_success="2026-12-27T09:22:01+08:00"))
+        self.assertEqual(self.rows("11:43","2026-12-27")["研报采集"]["status"],"ready")
+        self.assertEqual(self.rows("11:58","2026-12-27")["研报采集"]["status"],"late")
+        self.put(file,dict(last_success=self.now+"T09:24:01+08:00"))
+        self.assertEqual(self.rows("09:30")["研报采集"]["status"],"warming")
+        self.assertEqual(self.rows("09:35")["研报采集"]["status"],"late")
+
+    def test_separate_venues_and_partial_policy_update(self):
+        self.put("quote-output/etf-liquidity",dict(items={
+            "510123.SH":dict(quote=dict(price=2,as_of=self.now+"T09:59:55+08:00")),
+            "159123.SZ":dict(quote=dict(price=2,as_of=self.now+"T09:48:01+08:00"))}))
+        policy = {k:dict(last_success=self.now+"T09:17:58+08:00") for k in
+                  ("主数据源政策库","中国政府网","国家发展改革委","中国人民银行","中国证监会")}
+        file = "quote-output/policy-watch"
+        self.put(file,dict(sources=policy))
+        result = self.rows("10:00")
+        self.assertEqual(result["沪市场内基金"]["status"],"ready")
+        self.assertEqual(result["深市场内基金"]["status"],"late")
+        self.assertEqual(result["政策采集"]["status"],"ready")
+        del policy["中国人民银行"]
+        self.put(file,dict(sources=policy))
+        result = self.rows("10:00")["政策采集"]
+        self.assertEqual((result["status"],result["fresh"],result["total"]),("late",4,5))
+        self.assertNotIn("政策采集",self.rows("03:22"))
+
     def test_new_york_day_and_stalled_constituent(self):
         data = {code:dict(points=[["2026-12-28T12:59:00-05:00",2.3]]) for code in ["DJI","SPX","IXIC"]}
         file = "quote-output/daily-market"
@@ -117,6 +147,14 @@ class FeedTests(unittest.TestCase):
         self.put("quote-output/money-fund-yields",dict(schema=1,source="csrc_eid",items={
             "123456.OF":dict(day=self.now,annual_pct=None,shares=10000,income=0)}))
         partial = fund_filters.attributes(self.state,request_usage.valuation_screen(packet,"fund"),packet,through=self.now)
+        fast = fund_filters.presets(screen)
+        self.assertEqual(len(fast["facts"]),1)
+        self.assertEqual(fast["facts"][0][7],[10000,0])
+        self.assertEqual(fast["rows"][0][0],"123456.OF")
+        self.assertEqual(sum(row[1] for row in fast["groups"]),2)
+        self.assertIn(["场内基金",1,["premium_pct"],"债券型"],fast["groups"])
+        self.assertIn(["场外公募",1,["money_annual_pct"],"货币型"],fast["groups"])
+        self.assertEqual(fund_filters.presets(partial)["rows"],[])
         self.assertEqual(partial["facts"][0][7],[10000,0,self.now])
         self.assertNotIn("money_annual_pct",partial["rows"][0][4])
 

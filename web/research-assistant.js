@@ -701,11 +701,12 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=8f0b5ba11070bd49');
+  const guides=()=>import('/assistant-guide.js?v=b89c6d6e75ab0465');
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,
     open(rows){
+      thread.dataset.resuming='';
       incoming=rows;
       if(expanded)refreshAccount();
       else display(true,true);
@@ -989,11 +990,12 @@
     } finally {
       loading = false;
       turns.hidden = false;
+      delete thread.dataset.resuming;
       if(incoming!==undefined)scroll();
       sync();
     }
     const resumed=incoming;
-    incoming=undefined;
+    if(mode)incoming=undefined;
     if(!resumed)compressHistory();
   }
   function post(path, body, signal) {

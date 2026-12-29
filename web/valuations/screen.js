@@ -105,19 +105,30 @@ window.GuanlanMountScreen = host => {
     }).then(result=>{result.until=Date.now()+180000;return result;}).finally(()=>{delete requests[k];});
     return requests[k];
   }
-  async function firstRead(k,initial,saved,force){
+  const quickMetric=key=>key==='money_annual_pct'||key?.startsWith('benchmark_');
+  function projection(k,key,saved){
+    if(saved?.search||/\.SI$/.test(saved?.tax||''))return null;
+    if(k==='fund'&&quickMetric(key))return 'presets';
     const primary=k==='fund'?'premium_pct':k==='stock'?'pe_ttm':null;
-    if(primary&&(!initial||initial===primary)&&!saved?.search&&!saved?.family&&!/\.SI$/.test(saved?.tax||'')&&(!packets[k]||packets[k].primary)){
+    return (!key||primary===key)&&!saved?.family?primary:null;
+  }
+  async function firstRead(k,initial,saved,force){
+    const primary=projection(k,initial,saved);
+    if(primary&&(!packets[k]||packets[k].primary)){
       try{
-        const p=await V.read('/data/'+k+'-primary.json',force);
-        if(p.primary!==primary||!Array.isArray(p.groups)||!p.groups.length||p.groups.some(([name,total,options])=>
-          typeof name!=='string'||!name||!Number.isSafeInteger(total)||total<1||
+        const multi=primary==='presets', p=await V.read('/data/'+k+(multi?'-presets':'-primary')+'.json',force);
+        if(p.primary!==primary||!Array.isArray(p.groups)||!p.groups.length||p.groups.some(([name,total,options,family])=>
+          typeof name!=='string'||!name||!Number.isSafeInteger(total)||total<1||multi&&typeof family!=='string'||
           !Array.isArray(options)||options.some(key=>typeof key!=='string')))throw Error('coverage');
-        const preview=unpack(k,p), counts=new Map(p.groups.map(([name,n])=>[name,n]));
-        if(counts.size!==p.groups.length||!p.groups.some(group=>group[2].includes(primary)))throw Error('metric');
+        if(multi&&(!Array.isArray(p.facts)||p.facts.length!==p.rows.length||!Array.isArray(p.labels)||!p.categories))throw Error('facts');
+        const group=(name,family)=>multi?name+'|'+family:name;
+        const preview=unpack(k,p), counts=new Map(p.groups.map(([name,n,,family])=>[group(name,family),n]));
+        if(counts.size!==p.groups.length||!p.groups.some(g=>g[2].includes(multi?initial:primary)))throw Error('metric');
+        const codes=new Set();
         for(const s of preview.items){
-          const name=grouped(s),left=counts.get(name);
-          if(!s.metrics[primary]||!left)throw Error('inconsistent screen');
+          const name=group(grouped(s),s.family),left=counts.get(name);
+          if(!left||codes.has(s.code)||(multi?!Object.keys(s.metrics).some(quickMetric):!s.metrics[primary]))throw Error('inconsistent screen');
+          codes.add(s.code);
           counts.set(name,left-1);
         }
         return {...preview,groups:p.groups,primary};
@@ -139,7 +150,7 @@ window.GuanlanMountScreen = host => {
   function setOptions(initial){
     const packet=packets[kind];
     const all=packet.items.filter(s=>s.kind===kind);
-    const choices=packet.groups?packet.groups.map(group=>group[0]):Array.from(new Set(all.map(grouped)));
+    const choices=packet.groups?[...new Set(packet.groups.map(group=>group[0]))]:Array.from(new Set(all.map(grouped)));
     const order=Object.values(industry?.labels||{});
     if(kind==='sector')choices.sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99));
     else choices.sort();
@@ -192,7 +203,9 @@ window.GuanlanMountScreen = host => {
     const tax=$('tax').value,family=kind==='fund'&&$('family').value,known=new Set();
     const groups=packets[kind].groups;
     if(groups){
-      for(const [name,,options]of groups)if(!tax||tax===name||swFilter(tax)&&name==='A股')for(const option of options)known.add(option);
+      for(const [name,,options,type]of groups){
+        if((!family||type===undefined||family===type)&&(!tax||tax===name||swFilter(tax)&&name==='A股'))for(const key of options)known.add(key);
+      }
     }else if(kind==='fund')fundMetrics(packets[kind],tax,family,known);
     else for(const s of all){
       if(s.kind!==kind||!matchesGroup(s,tax))continue;
@@ -269,7 +282,8 @@ window.GuanlanMountScreen = host => {
     const key=$('metric').value, term=norms(searchTerm), tax=$('tax').value;
     const family=controls(key),directory=key==='directory';
     if(kind==='sector')for(const b of $('sectors').children)b.setAttribute('aria-pressed',String(b.dataset.tax===tax&&b.dataset.key===key));
-    if(packet.primary&&(term||family||swFilter(tax)||key&&key!==packet.primary)){expand();return;}
+    if(packet.primary&&projection(kind,key,{search:term,tax,family})!==packet.primary){expand();return;}
+    expanding=null;
     const lo=range('lo'),hi=range('hi'),plo=range('plo'),phi=range('phi');
     const invalid=(lo!==null&&hi!==null&&lo>hi)||(plo!==null&&phi!==null&&plo>phi)||[plo,phi].some(x=>x!==null&&(x<0||x>100));
     const words=term.split(/\s+/);
@@ -290,7 +304,7 @@ window.GuanlanMountScreen = host => {
         if(!invalid&&inRange(m.value,lo,hi)&&inRange(m.percentile,plo,phi))rows.push({s,m});
       }
     }
-    if(packet.groups)total=packet.groups.reduce((n,[label,count])=>n+(!tax||tax===label?count:0),0);
+    if(packet.groups)total=packet.groups.reduce((n,[label,count,,type])=>n+((!tax||tax===label)&&(!family||family===type)?count:0),0);
     if(directory){
       bins=[];$('chart').replaceChildren();
       $('chart-title').textContent=(family||tax||'全部基金')+' · 披露资料';
@@ -364,7 +378,7 @@ window.GuanlanMountScreen = host => {
     $('rows').replaceChildren(body);
     $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page<=0;$('next').disabled=page>=pages-1;
   }
-  let selection=0,expanding=0,selecting=false;
+  let selection=0,expanding=null,selecting=false;
   function filters(){
     const values={kind,metric:$('metric').value,bin:selectedBin,page};
     for(const id of fields)values[id]=id==='search'?searchTerm:$(id).value;
@@ -380,26 +394,27 @@ window.GuanlanMountScreen = host => {
     const b=node('button','重试');b.type='button';b.onclick=action;
     $('count').replaceChildren(document.createTextNode('暂时无法读取目录　'),b);
   }
-  // A primary screen has every value of its metric, including the tails.
-  // Search or a different metric needs all names, even those without a value.
+  // A projection contains every value of its supported metrics. Search,
+  // holdings and the directory also need names without a disclosed value.
   async function expand(force=false){
-    const token=selection,k=kind;
+    const token=selection,k=kind,query=filters(),mode=projection(k,query.metric,query);
     if(host.isConnected&&window.scrollY&&!document.body.style.minHeight)document.body.style.minHeight='calc(100dvh + '+Math.ceil(window.scrollY)+'px)';
     pending();
-    if(expanding===token)return;
-    expanding=token;
+    if(k==='fund')$('count').textContent='正在读取'+(mode==='presets'?(query.metric==='money_annual_pct'?'货币基金':'跟踪指数'):mode?'场内折溢价':'全部基金份额')+'…';
+    if(expanding?.token===token&&expanding.mode===mode)return;
+    const job=expanding={token,mode};
     try{
-      const full=await load(k,force);
-      if(selection!==token)return;
-      // The reader can change the query while the full list is on the wire.
+      const next=await firstRead(k,query.metric,query,force);
+      if(selection!==token||expanding!==job)return;
       const latest=filters();
-      packets[k]=full;
+      packets[k]=next;
+      expanding=null;
       setOptions();restore(latest);render();
     }catch{
-      if(selection===token&&(searchTerm||$('family').value||swFilter($('tax').value)||$('metric').value!==packets[k]?.primary))unavailable(()=>expand(true));
+      if(selection===token&&expanding===job)unavailable(()=>expand(true));
     }finally{
-      if(expanding===token)expanding=0;
-      if(selection===token&&!searchTerm)document.body.style.minHeight='';
+      if(expanding===job)expanding=null;
+      if(selection===token&&!searchTerm&&!expanding)document.body.style.minHeight='';
     }
   }
   const fields=['tax','family','lo','hi','plo','phi','search','sort'];
@@ -436,7 +451,9 @@ window.GuanlanMountScreen = host => {
       selecting=false;packets[k]=packet;setOptions(initialMetric);
       $('reset').disabled=false;
       for(const b of $('presets').children)b.disabled=false;
-      if(!saved&&k==='fund'&&initialMetric==='money_annual_pct')$('family').value='货币型';
+      if(!saved&&k==='fund'&&initialMetric==='money_annual_pct'){
+        $('family').value='货币型';metricOptions(packet.items,initialMetric);
+      }
       if(initialMetric&&[...$('metric').options].some(o=>o.value===initialMetric))$('metric').value=initialMetric;
       if(!searchTerm)restore(saved);
       render();}

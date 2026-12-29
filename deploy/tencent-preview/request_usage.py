@@ -1109,6 +1109,9 @@ def index_market(packet):
         raise ValueError("invalid daily market")
     result = {"schema_version": 1, "source": packet["source"], "trade_date": packet.get("trade_date"),
               "bars": {}, "stocks": {}}
+    revision = packet.get("daily_revision")
+    if isinstance(revision, str) and re.fullmatch("[0-9a-f]{64}", revision):
+        result["daily_revision"] = revision
     for code, rows in packet["bars"].items():
         if code not in INDICES:
             continue
@@ -1501,6 +1504,7 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
     except OSError:
         revision = None
     catalog = state / "quote-output/valuation-history/catalog.json"
+    funds = state / "request-usage/public-fund-screen.json"
     decoded = {}
     for name, source, project in (
         ("economic-calendar-current", state/"quote-output/economic-calendar.json", current_calendar),
@@ -1514,17 +1518,18 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         ("fund-screen", state/"quote-output/fund-valuations/catalog.json",
          lambda raw: fund_filters.attributes(state,valuation_screen(raw,"fund"),raw)),
         ("stock-primary", state/"request-usage/public-stock-valuations.json", lambda raw: primary_screen(raw, "stock")),
-        ("fund-primary", state/"request-usage/public-fund-screen.json", lambda raw: primary_screen(raw, "fund")),
+        ("fund-primary", funds, lambda raw: primary_screen(raw, "fund")),
+        ("fund-presets", funds, fund_filters.presets),
         ("index-liquidity", state/"quote-output/valuation-history/liquidity.json",
          lambda raw: index_liquidity(raw, directory, revision)),
     ):
         try:
-            if source != catalog:
+            if source not in (catalog,funds):
                 decoded.clear()
             versions[name] = project_file(source, state/"request-usage"/("public-"+name+".json"),
                                           project, versions.get(name), revision if name=="index-liquidity" else
                                           fund_filters.versions(state) if name=="fund-screen" else None,
-                                          decoded=decoded if source == catalog else None)
+                                          decoded=decoded if source in (catalog,funds) else None)
             if strict and source.exists() and versions[name] is None:
                 failed.append(name)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):

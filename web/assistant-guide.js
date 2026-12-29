@@ -7,7 +7,7 @@ const here=()=>location.pathname+location.search+location.hash;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const style=document.createElement('link');
 style.rel='stylesheet';
-style.href='/assistant-guide.css?v=88e200f89deaaa2a';
+style.href='/assistant-guide.css?v=c0f18d43b05f1d5a';
 const styled=new Promise(resolve=>{style.onload=style.onerror=resolve;});
 document.head.append(style);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');

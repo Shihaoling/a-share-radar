@@ -40,6 +40,34 @@ class ReportLibraryTests(unittest.TestCase):
         self.assertIsNone(slot("2026-12-11T18:27:49",today_only=True))
         self.assertEqual(slot("2026-12-12T18:27:49"),(date(2026,12,6),date(2026,12,12)))
 
+    def test_late_reports_cross_midnight_and_do_not_erase_the_revision_sweep(self):
+        for hhmm, days in [("00:36",1), ("08:21",1), ("08:42",6), ("11:44",0),
+                           ("12:22",6), ("15:06",0), ("21:27",6), ("23:36",0)]:
+            when = datetime.fromisoformat("2026-12-11T"+hhmm+":55+08:00")
+            start,end = library.report_window(when)
+            self.assertEqual((end, (end-start).days), (when.date(),days))
+
+    def test_report_detail_write_failure_is_retried_on_unchanged_short_poll(self):
+        with TemporaryDirectory() as folder,closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(library.SCHEMA)
+            root=Path(folder)
+            args=(date(2026,12,11),date(2026,12,11),root,root/"public")
+            items=[{"trade_date":"20261211","title":"晚间研报一"}]
+            def once(_):
+                return items
+            self.assertTrue(library.refresh_reports(db,once,*args))
+            items.append({"trade_date":"20261211","title":"晚间研报二"})
+            with patch.object(library,"publish_detail",side_effect=OSError("disk")):
+                with self.assertRaises(OSError):
+                    library.refresh_reports(db,once,*args)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_publish").fetchone()[0],1)
+            with patch.object(library,"publish_detail",wraps=library.publish_detail) as publish:
+                self.assertTrue(library.refresh_reports(db,once,*args))
+                self.assertEqual(publish.call_count,1)
+            self.assertEqual(len(list((root/"public/items").glob("*.json"))),2)
+            self.assertEqual(json.loads((root/"public/index.json").read_bytes())["count"],2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_publish").fetchone()[0],0)
+
     def test_reports_keep_last_good_index_and_resume_rejected_window(self):
         with TemporaryDirectory() as folder,closing(sqlite3.connect(":memory:")) as db:
             db.executescript(library.SCHEMA)
@@ -105,10 +133,15 @@ class ReportLibraryTests(unittest.TestCase):
             self.assertNotIn("url",card)
             self.assertEqual(index["recent_days"],[{"date":"2026-11-20","count":1}])
             self.assertEqual(library.metadata({**card,"title":"人均收入_结构_20260121.pdf"})["title"],"人均收入_结构_20260121.pdf")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_publish").fetchone()[0],0)
+            # The first insert and its durable publication marker are complete.
+            # An identical poll must be a no-op in both tables.
+            prior=db.total_changes
             with patch.object(library,"publish") as pub:
                 library.collect(db,lambda _:[raw],date(2026,11,16),date(2026,11,22))
                 self.assertFalse(pub.called)
-            self.assertEqual(db.total_changes,1)
+            self.assertEqual(db.total_changes,prior)
 
     def test_spooled_pdf_validates_declared_and_actual_bytes(self):
         from io import BytesIO

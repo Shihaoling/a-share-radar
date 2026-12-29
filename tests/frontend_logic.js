@@ -1462,6 +1462,44 @@ async function runRefreshChecks(source) {
   assert.ok(overviewFiles.includes('economic-calendar.json'),'missing compact publication must request the full calendar');
   assert.equal(requests.slice(requestStart).find(row=>row.file==='index-market.json')?.options.priority,'high');
   assert.equal(overviewFiles.filter(f=>f==='daily-market.json').length,1);
+  // A compact minute can advance the live US curve while every domestic
+  // bar and the complete history remain the exact same objects.
+  {
+    const at=Date.now(), stamp=ms=>new Date(at+ms).toISOString();
+    const snapshot={schema_version:1,source:'sxdata_daily',trade_date:today,bars:{sh000001:{[today]:{date:today,close:3000}}},
+      stocks:{'600001.SH':{price:1}},daily_revision:'1'.repeat(64),
+      global_intraday:{SPX:{date:today,provider:'sina',windows:[[stamp(-1800000),stamp(10800000)]],points:[[stamp(-67000),5000]]}}};
+    const compact={...snapshot,bars:{},stocks:{},global_intraday:{SPX:{...snapshot.global_intraday.SPX,points:[[stamp(-5000),5100]]}}};
+    const current={Date:stamp(0),'Last-Modified':stamp(-7000),ETag:'patch-1'};
+    const task=api.publications.get('cloudDaily');
+    Object.assign(task,{retryAt:0,failures:0,archiveAt:at});
+    api.state.cloudDaily=snapshot;
+    replies.set('index-market.json',json(compact,200,current));
+    const n=requests.length;
+    await api.refreshFeed(daily,true);
+    assert.deepEqual(requests.slice(n).map(x=>x.file),['index-market.json']);
+    assert.equal(api.state.cloudDaily.bars,snapshot.bars);
+    assert.equal(api.state.cloudDaily.stocks,snapshot.stocks);
+    assert.equal(api.state.cloudDaily.global_intraday.SPX.points[0][1],5100);
+    const fallback=async packet=>{
+      const i=requests.length;
+      replies.set('index-market.json',packet);
+      replies.set('daily-market.json',json(snapshot));
+      await api.refreshFeed(daily,true);
+      assert.deepEqual(requests.slice(i).map(x=>x.file),['index-market.json','daily-market.json']);
+      assert.equal(api.state.cloudDaily.global_intraday.SPX.points[0][1],5100);
+    };
+    await fallback(json({...compact,daily_revision:'2'.repeat(64)},200,{...current,ETag:'patch-2'}));
+    await fallback(json(compact,200,{...current,'Last-Modified':stamp(-80000)}));
+    await fallback(json({...compact,global_intraday:{}},200,current));
+    await fallback(json(null,503));
+    const i=requests.length;
+    task.archiveAt=at-610000;
+    await api.refreshFeed(daily,true);
+    assert.deepEqual(requests.slice(i).map(x=>x.file),['daily-market.json']);
+    replies.delete('daily-market.json');replies.delete('index-market.json');
+    api.state.cloudDaily=null;
+  }
   // Simulate a separate cold foreign-index entry after the domestic rail.
   for(const key of ['indexDaily','cloudDaily','relayIntraday','minuteRecovery','liveQuotes']){
     const task=api.publications.get(key);

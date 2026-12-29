@@ -10,6 +10,28 @@ from global_intraday import due, merge_series, session, sina_series, tencent_ser
 
 
 class GlobalIndexTests(unittest.TestCase):
+    def test_minutes_can_share_but_never_replace_an_unrelated_archive(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from market_daily import publish_daily
+        from request_usage import index_market
+        with TemporaryDirectory() as root:
+            file = Path(root)/"daily.json"
+            def publish_and_read(daily):
+                publish_daily(file, daily)
+                saved = json.loads(file.read_bytes())
+                self.assertEqual(index_market(saved)["daily_revision"], saved["daily_revision"])
+                return saved
+
+            snapshot = publish_and_read(dict(schema_version=1, source="sxdata_daily", trade_date="2026-12-28",
+                bars={"sh000001":{"2026-12-28":dict(date="2026-12-28", close=3414.15)}}, stocks={}))
+            minute = publish_and_read(dict(snapshot, global_intraday={"SPX":{"points":[["2026-12-28T13:36:00-05:00",5317]]}}))
+            self.assertEqual(snapshot["daily_revision"], minute["daily_revision"])
+            for change in [dict(stocks={"000001.SZ":dict(close=12)}), dict(trade_date="2026-12-29"),
+                           dict(global_indices={"SPX":{"history":[dict(date="2026-12-28", close=5317)]}})]:
+                fresh = publish_and_read(dict(minute, **change))
+                self.assertNotEqual(minute["daily_revision"], fresh["daily_revision"])
+
     def test_same_close_with_partial_daily_receipt_preserves_official_move_only_until_corrected(self):
         from global_indices import needs_refresh
         now = datetime.fromisoformat("2026-12-19T10:00:00+08:00")

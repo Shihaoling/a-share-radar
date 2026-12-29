@@ -670,8 +670,13 @@ async def guided_reports(browser,url,width,at=None):
         path=urlsplit(route.request.url).path.removeprefix("/data/reports/")
         await route.fulfill(json=files.get(path,{}))
 
+    verified=asyncio.Event()
     async def reply(route):
         if not urlsplit(route.request.url).path.endswith("/chat"):
+            if urlsplit(page.url).path=="/reports/":
+                await verified.wait()
+            if urlsplit(route.request.url).path.endswith("/session"):
+                return await route.fulfill(json=dict(authenticated=False,favorites=[]))
             return await route.fulfill(json={"mode":"guest","items":[]})
         packet=parse_request(route.request.post_data)
         posts.append(packet)
@@ -686,6 +691,17 @@ async def guided_reports(browser,url,width,at=None):
         await field.click()
         await field.fill(question)
         await page.locator("#assistant-send").click()
+        if selector.startswith("#report-title"):
+            await page.wait_for_url("**/reports/?id=*",wait_until="domcontentloaded")
+            await page.wait_for_function("""()=>{
+              const el=document.querySelector('#assistant-thread[data-resuming]');
+              return el&&getComputedStyle(el,'::before').content.includes('恢复对话');
+            }""")
+            assert await page.locator("#assistant-dock").is_visible()
+            assert not await page.locator("#assistant-welcome").is_visible()
+            assert not await page.locator(".assistant-question").count()
+            verified.set()
+            await page.locator("#assistant-thread[data-resuming]").wait_for(state="detached")
         await visible_guide(page,selector)
         assert await page.locator(".ag-mark").count()==1
         assert await page.locator(".assistant-question").last.inner_text()==question
@@ -708,6 +724,7 @@ async def guided_reports(browser,url,width,at=None):
         try:
             await page.route("**/data/reports/**",reports)
             await page.route("**/api/research-assistant/**",reply)
+            await page.route("**/api/account/session*",reply)
             await page.goto(urlsplit(url)._replace(query="",fragment="reports").geturl(),
                             wait_until="domcontentloaded",timeout=47000)
             await page.locator("#report-search").fill("旧版样本")
@@ -730,6 +747,7 @@ async def guided_reports(browser,url,width,at=None):
             assert not errors,errors
             print(f"{width}px · passed · latest report, filter and page reset, consecutive guides and reader handoff")
         finally:
+            verified.set()
             await page.close()
 
 

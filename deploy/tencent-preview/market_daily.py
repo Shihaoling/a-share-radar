@@ -2,6 +2,7 @@
 
 from datetime import datetime, time, timedelta
 import fcntl
+from hashlib import sha256
 import json
 import math
 import os
@@ -19,6 +20,13 @@ from relay_quotes import SOURCE, publish
 
 OUTPUT = STATE / "quote-output/daily-market.json"
 STOCK_CAPS = OUTPUT.with_name("trend-stock-caps.json")
+
+
+def publish_daily(path, daily):
+    """Tie a minute-only update to the exact history it can be applied to."""
+    archive = {key:value for key, value in daily.items() if key not in ("global_intraday", "daily_revision")}
+    encoded = json.dumps(archive, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    publish(path, {**daily, "daily_revision":sha256(encoded).hexdigest()})
 
 
 def read_daily():
@@ -240,7 +248,7 @@ def collect_daily():
                         current[key] = daily[key]
                 for entity_id, bar in staged.items():
                     save(current, entity_id, bar)
-                publish(OUTPUT, current)
+                publish_daily(OUTPUT, current)
         print(json.dumps({"day": date, "daily_bars": sum(date in bars for bars in current["bars"].values()),
                           "valued_stocks": sum(value["quote_date"] == date for value in current["stocks"].values())}), flush=True)
 
@@ -277,7 +285,7 @@ def refresh_global(*, reports=False):
             daily["global_indices"] = merged
             if intraday:
                 daily["global_intraday"] = intraday
-            publish(OUTPUT, daily)
+            publish_daily(OUTPUT, daily)
         cached = merged
     missing = {code:global_indices.last_completed(market,now).date().isoformat()
                for code,(_,market) in global_indices.INDICES.items()

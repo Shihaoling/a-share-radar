@@ -1301,7 +1301,7 @@ function loadScreen(){
    .then(r=>{if(!r.ok)throw Error('screen template');return r.text();}),
   fundAsset('/valuations/index-ranks.css?v=6fe3cf4eee8d7518',true),
   fundAsset('/valuations/index-ranks.js?v=0cc1e3ea64f1eb74'),
-  fundAsset('/valuations/screen.js?v=103a7c47068bdc75')
+  fundAsset('/valuations/screen.js?v=daebcf844305510d')
  ]).then(([markup])=>{
   const doc=new DOMParser().parseFromString(markup,'text/html');
   const section=doc.querySelector('main.vd-root');
@@ -1911,7 +1911,7 @@ function loadPanels(){
  if(panelLoading||window.GuanlanPanels||!window.navigator)return;
  panelLoading=true;panelFailed=false;
  fundAsset('/industry.css?v=6f2090c18ae4384f',true).catch(()=>{});
- fundAsset('/overview-panels.js?v=6f0b21b34b239bc0').catch(()=>{panelFailed=true;}).finally(()=>{
+ fundAsset('/overview-panels.js?v=62a1a7ed15685154').catch(()=>{panelFailed=true;}).finally(()=>{
   panelLoading=false;
   if(state.page==='overview')renderPublicationChange('panels');
  });
@@ -3452,8 +3452,9 @@ async function updatePublication(spec,read){
   }
   task.failures=0;task.retryAt=0;
   if(spec===dashboardFeed||spec===overviewDashboardFeed)state.loading=false;
-  if(!state.demo&&visiblePublication(spec)&&(value||failures))renderPublicationChange(spec.key);
-  if(value&&state[spec.key]===value)saveOverviewSnapshot(spec,value,task.lastStartedAt);
+  const minutes=spec.key==='cloudDaily'&&value&&value.bars===previous?.bars;
+  if(!state.demo&&visiblePublication(spec)&&(value||failures))renderPublicationChange(minutes?'indexDaily':spec.key);
+  if(value&&!minutes&&state[spec.key]===value)saveOverviewSnapshot(spec,value,task.lastStartedAt);
   if(value&&spec.key==='companyAnnouncements'&&visiblePublication(announcementWeekFeed)&&
      state.announcementWeek?.week_start!==value.week_start)refreshFeed(announcementWeekFeed);
   if(value&&spec===reportIndexFeed&&visiblePublication(spec))loadReportPage();
@@ -3482,6 +3483,14 @@ function refreshFeed(spec,regular){
   if(spec.key==='economicCalendar')return readEconomicCalendar(spec,task,get);
   const opening=window.GuanlanFirstRead?.take(spec.file,task.controller);
   const measure=regular===true&&!opening&&!task.failures&&window.GuanlanArrival?.start(spec.key);
+  if(spec.key==='cloudDaily'){
+   if(overview&&regular===true&&!opening&&!task.failures){
+    const update=await window.GuanlanPanels?.marketMinutes?.(spec,task,get,measure);
+    if(update!==undefined)return update;
+   }
+   task.minuteTag=null;
+   task.archiveAt=task.lastStartedAt;
+  }
   let response,version,next;
   async function decode(request){
    response=await request;

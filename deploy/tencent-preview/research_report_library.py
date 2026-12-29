@@ -172,8 +172,9 @@ def collect(db, request, start, end):
                        ON CONFLICT(id) DO UPDATE SET day=excluded.day,payload=excluded.payload,
                        summary=excluded.summary,retry_at=excluded.retry_at""",
                        (ident,row["date"],encode(row),summary,retry))
-            if original:
-                db.execute("INSERT OR IGNORE INTO report_publish VALUES(?)",(ident,))
+            # New reports also need a durable publication marker. A failed
+            # write must be retried even if the next source batch is identical.
+            db.execute("INSERT OR IGNORE INTO report_publish VALUES(?)",(ident,))
             tasks[ident]=(row["date"],evidence_version(row),important_report(row),summary is None,retry,False,0)
             changed+=1
         if tasks and db.execute("SELECT 1 FROM sqlite_master WHERE name='document_state'").fetchone():
@@ -281,8 +282,11 @@ def publish_catalog(db, out, include_pages, *, changed_ids=None):
                      "page": number, "reports": cards[start:start+PAGE_SIZE]})
     if include_pages:
         for report, (_, raw_summary) in zip(reports, rows):
-            if incremental and report["id"] not in changed_ids:
-                continue
+            if changed_ids and report["id"] not in changed_ids:
+                # A new issue shifts the page numbers, but not the content of
+                # previously published details. A full sweep still checks all.
+                if incremental or (out/"items"/(report["id"]+".json")).is_file():
+                    continue
             publish_detail(out, report, json.loads(raw_summary) if raw_summary else None)
     publish(out/"index.json", {"schema_version": 1, "source": SOURCE,
             "count": count, "page_count": page_count, "summarized_count": sum(bool(summary) for _,summary in rows),
@@ -834,7 +838,7 @@ def drain(db, out, key, book=None, *, max_batches=None, observed=False):
 
 
 def report_window(now, *, today_only=False):
-    """One day in session. Sweep seven calendar days for revisions outside trading."""
+    """Separate live and late-arrival checks from the scheduled seven-day sweeps."""
     now = shanghai_now(now)
     if market_session(now)["phase"] in {"morning","afternoon","closing_auction"}:
         return now.date(),now.date()
@@ -843,6 +847,9 @@ def report_window(now, *, today_only=False):
     hm = now.strftime("%H:%M")
     if today_only or "09:30" <= hm < "11:30" or "13:00" <= hm < "15:00":
         return None
+    if now.minute in (6,21,36,44,51):
+        # Keep looking for yesterday's late filings until the morning sweep.
+        return now.date()-timedelta(days=int(now.hour < 9)),now.date()
     return now.date()-timedelta(days=6),now.date()
 
 
@@ -875,8 +882,10 @@ def refresh_reports(db,request,start,end,private,out):
         receipt = collect(db,request,start,end)
         # The summary worker also reconciles changed pages. Avoid reopening
         # all PDF metadata files on every unchanged minute during trading.
-        if receipt["changed"] or not (out/"index.json").is_file() or start!=end:
+        if (end-start).days > 1 or not (out/"index.json").is_file():
             publish_index(db,out,include_pages=True)
+        elif receipt["changed"] or db.execute("SELECT 1 FROM report_publish LIMIT 1").fetchone():
+            flush_reports(db,out)
     except _Failure as exc:
         publish(path,{**status,"state":"waiting","error":exc.code,
                       "checked_at":now.isoformat(timespec="seconds"),
