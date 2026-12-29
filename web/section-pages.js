@@ -519,40 +519,95 @@ async function loadAnnouncementDocument(day){
   if(announcementTabVisible()&&(newsPageView.announcementDate===day||noticeLink()?.day===day))renderAfterRefresh();
  }
 }
-// Keep native details semantics. A second click reverses the existing reveal
-// from its current position. Nested source disclosures are independent.
+// Keep native disclosure and keyboard behavior. Lay out the expanded card
+// once and move only the following rows that actually changed position.
+// Animating height on a long news page invalidates the timeline every frame.
 const digestMotion=new WeakMap();
 function toggleDigest(event){
  const summary=event.currentTarget,box=summary.parentElement;
- if(event.defaultPrevented||!box.animate||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- event.preventDefault();
- const running=digestMotion.get(box);
- if(running){
-  running.open=!running.open;
-  box.toggleAttribute('data-closing',!running.open);
-  running.height.reverse();running.enter.reverse();
+ const card=box.closest('.news-digest'),desk=card?.parentElement;
+ if(event.defaultPrevented||!desk?.parentElement||!box.animate)return;
+ const running=digestMotion.get(card),motion=matchMedia('(prefers-reduced-motion: reduce)');
+ if(motion.matches||document.hidden||!CSS.supports('clip-path','inset(0 round 15px)')){
+  running?.finish();
   return;
  }
+ event.preventDefault();
+ if(running?.box===box){
+  running.open=!running.open;
+  box.toggleAttribute('data-closing',!running.open);
+  for(const effect of running.effects)effect.reverse();
+  return;
+ }
+ running?.finish();
+
  const body=summary.nextElementSibling,opening=!box.open;
- const closed=summary.offsetHeight+2;
+ // On a phone, the second control and the policy card stack vertically.
+ // On a wide layout a taller adjacent card may absorb some or all growth.
+ const neighbors=[box,box.parentElement,card,desk].flatMap(node=>
+  [...node.parentElement.children].filter(sibling=>sibling!==node));
+ function geometry(){
+  return {box:box.getBoundingClientRect().height,card:card.getBoundingClientRect().height,
+   tops:neighbors.map(node=>node.getBoundingClientRect().top+window.scrollY)};
+ }
+ if(!opening)box.open=false;
+ const small=geometry();
  box.open=true;
- const full=box.offsetHeight;
- if(full<=closed){box.open=opening;return;}
- box.toggleAttribute('data-closing',!opening);
- box.setAttribute('data-moving','');
- const opts={duration:270,easing:'cubic-bezier(.24,.76,.28,1)',direction:opening?'normal':'reverse'};
- const state={open:opening,
-  height:box.animate([{height:closed+'px'},{height:full+'px'}],opts),
-  enter:body.animate([{opacity:0,transform:'translateY(-7px)'},{opacity:1,transform:'none'}],opts)};
- digestMotion.set(box,state);
- const finish=()=>{
-  if(digestMotion.get(box)!==state)return;
-  digestMotion.delete(box);
+ const large=geometry();
+ if(large.box<=small.box){box.open=opening;return;}
+
+ // Ease out toward either rest position. A quick second tap still
+ // reverses the original timeline at the exact current frame.
+ const duration=240,easing='cubic-bezier(.24,.46,.26,1)';
+ const effects=[],edges=[];
+ function play(node,frames){
+  const [start,end]=opening?frames:frames.reverse();
+  // WebKit can release a composited translation one frame before the clip
+  // finishes. Hold the final transform until the clip commits native layout.
+  const length=effects.length?duration+64:duration;
+  const keyframes=[{...start,easing},{...end,offset:duration/length}];
+  if(length>duration)keyframes.push(end);
+  effects.push(node.animate(keyframes,{duration:length,fill:'both'}));
+ }
+ const state={box,open:opening,effects,finish};
+ function finish(){
+  if(digestMotion.get(card)!==state)return;
+  digestMotion.delete(card);
+  motion.removeEventListener?.('change',finish);
+  document.removeEventListener('visibilitychange',finish);
+  window.removeEventListener('resize',finish);
   box.open=state.open;
   box.removeAttribute('data-moving');box.removeAttribute('data-closing');
- };
- state.height.onfinish=state.height.oncancel=finish;
+  for(const edge of edges)edge.remove();
+  for(const effect of effects)effect.cancel();
+ }
+ digestMotion.set(card,state);
+ box.toggleAttribute('data-closing',!opening);
+ box.setAttribute('data-moving','');
+ // The bottom rim follows the reveal without resizing or scaling text.
+ function reveal(node,delta,radius){
+  if(delta<=0)return;
+  const inset=bottom=>'inset(0 0 '+bottom+'px 0 round '+radius+'px)';
+  play(node,[{clipPath:inset(delta)},{clipPath:inset(0)}]);
+  const edge=h('span',{class:'digest-rim','aria-hidden':true});
+  node.append(edge);edges.push(edge);
+  play(edge,[{transform:'translateY('+(-delta)+'px)'},{transform:'none'}]);
+ }
+ reveal(box,large.box-small.box,15);
+ reveal(card,large.card-small.card,16);
+ neighbors.forEach((node,i)=>{
+  const shift=small.tops[i]-large.tops[i];
+  if(shift)play(node,[{transform:'translateY('+shift+'px)'},{transform:'none'}]);
+ });
+ play(body,[{opacity:0,transform:'translateY(-7px)'},{opacity:1,transform:'none'}]);
+ // Commit before the next paint. A queued finish event may arrive one
+ // frame after WebKit has stopped applying a composited translation.
+ effects[0].finished.then(finish,finish);
+ motion.addEventListener?.('change',finish);
+ document.addEventListener('visibilitychange',finish);
+ window.addEventListener('resize',finish);
 }
+
 
 function newsDigestCard(d){
  const a=[d.news_digest,d.previous_news_digest,d.news_backfill_digest].filter(item=>item?.summary)
