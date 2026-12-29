@@ -86,6 +86,12 @@ journalctl -u ashare-minute-recovery.service --since today --no-pager
 
 盘后研究复用现有行情校验、估值风险指标、个股模型和持仓聚合、ETF 数据及预测台账模块。成分按日期记录并轮换刷新。资金流以主接口 `moneyflow` 的实际盘后回包为准。研究投影记录发布时刻、市场覆盖和各子任务状态。订阅接口或数据迟到会体现为待更新，日后按同一时间口径继续处理。
 
+### 板块目录启动与成分回退
+
+`ashare-sector-directory.service` 启动时读取历史种子，随后按交易日继续向主数据源核对成分。服务保留 300 MiB 内存上限。启动时只留下成分代码、名称和权重，以及名单日期、数量和完整性信息。只有完整且日期有效的来源能产生就绪名单。历史快照缺损时，日志中的 `sector_seed_skipped` 会标出被跳过的文件，现有名单和实时采集继续工作。
+
+启动优化使用当前生成器的两种布局。带两格缩进的 `dashboard.json` 按板块读取，紧凑的 `view.json` 只解析板块数组和根级字段前缀。其他排版沿用完整 JSON 解析。变更看板字段顺序或序列化方式后，可用 `python3 -m unittest tests.test_cloud_sector_members` 复核读取与回退，再对比实际种子文件生成的成分名单。通过 `systemctl show ashare-sector-directory.service -p MemoryPeak -p MemoryMax -p NRestarts` 核对换版后的内存高峰和自动重启次数。
+
 ### 基金及指数逐日 PE 与股息率
 
 - 详情用 `/data/cycles/fund/159593.SZ.json?view=valuation` 读取 `daily_valuations`。历史图复用同一数据包。历史图和研究助手共用已标注来源的估算，不改写估值排名、基金派息或原始披露。场内基金按明确的跟踪代码映射，场外基金还核对指数公司产品名录、成立日期与基金公司。关联同一产品的其他份额须同时匹配名称、成立日期、基金公司、类别和风格。

@@ -6,6 +6,7 @@ import fcntl
 from http.server import BaseHTTPRequestHandler
 import json
 import math
+import mmap
 import os
 from pathlib import Path
 import re
@@ -46,6 +47,58 @@ def mapping(path):
     if not path.exists():
         return {}
     return json.loads(path.read_bytes())
+
+
+def _snapshot_sectors(raw):
+    """Iterate the top-level sectors of the two generated workbench layouts."""
+    pretty = raw[:2] == b'{\n'
+    left = b'\n  "sectors": [' if pretty else b'"sectors":['
+    right = b'\n  ],\n  "news":' if pretty else b'],"news":'
+    start = raw.find(left, 0, 8*1024*1024)
+    begin = start + len(left)
+    stop = raw.find(right, begin)
+    if start < 0 or stop < begin or not raw[-32:].rstrip().endswith(b'}'):
+        raise ValueError("other snapshot layout")
+    # A nested or quoted "sectors" must not shadow the root.
+    if list(json.loads(raw[:begin] + b']}')) != ["market", "sectors"]:
+        raise ValueError("other snapshot prefix")
+    if not pretty:
+        yield from json.loads(raw[begin-1:stop+1])
+        return
+    # The indent=2 serializer puts this separator only between top-level
+    # sector objects. Nested records have deeper indentation.
+    while begin < stop:
+        comma = raw.find(b'\n    },\n    {', begin, stop)
+        end = stop if comma < 0 else comma + len(b'\n    }')
+        yield json.loads(raw[begin:end])
+        begin = end + 1
+
+
+def snapshot_members(path, field):
+    """Keep only the three member fields used for seeding the directory."""
+    def project(row):
+        members = [{k: s.get(k) for k in ("ts_code", "name", "weight_pct")}
+                   for s in row.get(field) or []]
+        return (row.get("id"), members, row.get("membership_as_of"), row.get("membership_count"),
+                field == "constituents" and row.get("membership_complete"))
+
+    if not path.exists():
+        return []
+    # Decoding the complete dashboard and view together can exceed the
+    # directory worker's memory limit. Finish reading before publishing,
+    # and fall back to normal JSON parsing for other snapshot layouts.
+    try:
+        with path.open("rb") as src, mmap.mmap(src.fileno(), 0, access=mmap.ACCESS_READ) as raw:
+            return [project(row) for row in _snapshot_sectors(raw)]
+    except (ValueError, TypeError, AttributeError, OSError, OverflowError):
+        pass
+    try:
+        return [project(row) for row in mapping(path).get("sectors", [])]
+    except (ValueError, TypeError, AttributeError, OSError) as exc:
+        # Historical seeds are optional. A damaged snapshot must not block
+        # the live feed or publish just the first rows of a truncated file.
+        print(json.dumps({"sector_seed_skipped": path.name, "reason": type(exc).__name__}), flush=True)
+        return []
 
 
 def number(value):
@@ -278,14 +331,10 @@ class Directory:
         weights = mapping(state / "relay" / "industry-weights.json")
         saved = mapping(state / "research" / "inputs.json").get("memberships", {})
         runtime = Path("/opt/ashare-radar-preview/runtime/web/data/dashboard.json")
-        dashboard = mapping(runtime) if state == STATE else mapping(public / "dashboard.json")
-        view = mapping(public / "view.json")
         sources = [(c, x.get("records", []), x.get("fetched_at"), len(x.get("records", [])), x.get("complete"))
                    for c, x in saved.items()]
-        sources.extend((x.get("id"), x.get("constituents", []), x.get("membership_as_of"),
-                        x.get("membership_count"), x.get("membership_complete")) for x in dashboard.get("sectors", []))
-        sources.extend((x.get("id"), x.get("stocks", []), x.get("membership_as_of"),
-                        x.get("membership_count"), False) for x in view.get("sectors", []))
+        sources.extend(snapshot_members(runtime if state == STATE else public / "dashboard.json", "constituents"))
+        sources.extend(snapshot_members(public / "view.json", "stocks"))
         sources.extend((c, x.get("stocks", []), x.get("date"), None, False) for c, x in weights.items())
         for code, stocks, as_of, expected, complete in sources:
             if code not in self.known or not stocks:

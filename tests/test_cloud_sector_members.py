@@ -44,6 +44,51 @@ class ConstituentsTests(unittest.TestCase):
                           "sw_items": [{"code": SW, "kind": "L1", "name": "农林牧渔"}]})
         self.store = directory.Directory(self.public, self.root)
 
+    def test_seeds_load_generated_snapshots_one_sector_at_a_time(self):
+        stock = dict(ts_code="600001.SH", name='中证 "示例"', weight_pct=0, prices=[{"v": 123}]*32)
+        thin = {k: stock[k] for k in ("ts_code","name","weight_pct")}
+        for field, indent in (("constituents", 2), ("stocks", None)):
+            rows = [dict(id=key, membership_as_of=DAY, membership_count=1, membership_complete=True,
+                         history=[{"event": "a"}, {"event": "b"}], **{field: [stock]}) for key in (SW,INDEX)]
+            source = dict(market=[{"code": "上证", "text": '],"news":'}], sectors=rows,
+                          news=[{"sectors": [{"id": PRICE}]}], archived_sectors=[{"id": TOTAL}])
+            path = self.public / ("dashboard.json" if indent else "view.json")
+            path.write_text(json.dumps(source, ensure_ascii=False, indent=indent,
+                                       separators=None if indent else (",", ":")))
+            with patch.object(directory, "mapping", side_effect=AssertionError("loaded whole snapshot")):
+                parts = directory.snapshot_members(path, field)
+            self.assertEqual(parts, [(key, [thin], DAY, 1, field=="constituents") for key in (SW,INDEX)])
+
+    def test_seeds_handle_nested_names_alternative_layouts_and_partial_views(self):
+        path = self.public / "view.json"
+        real = {"id": SW, "membership_as_of": DAY, "membership_count": 1, "membership_complete": True,
+                "stocks": [{"ts_code": "600001.SH", "weight_pct": 3.25}]}
+        obj = {"market": [{"sectors": [{"id": PRICE}]}], "sectors": [real], "news": []}
+        for text in (json.dumps(obj, separators=(",", ":")), json.dumps(obj, indent=4),
+                     json.dumps({"sectors": [real]})):
+            path.write_text(text)
+            self.assertEqual(directory.snapshot_members(path,"stocks"),
+                             [(SW, [dict(ts_code="600001.SH", name=None, weight_pct=3.25)], DAY, 1, False)])
+        self.store.seed_partial(self.public, self.root)
+        result = directory.mapping(self.store.members / (SW + ".json"))
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["members"][0]["weight_pct"], 3.25)
+
+    def test_corrupt_fallback_does_not_partially_publish_or_disable_live_directory(self):
+        item = {"id": INDEX, "membership_as_of": DAY, "membership_count": 1, "membership_complete": True,
+                "constituents": [{"ts_code": "600001.SH"}]}
+        path = self.public / "dashboard.json"
+        fixture = json.dumps(dict(market=[], sectors=[item,item], news=[]), indent=2)
+        for bad in (fixture[:-5], fixture.replace('"id": "' + INDEX + '"', '"id": INVALID', 1), ""):
+            path.write_text(bad)
+            with patch.object(sys, "stdout", new_callable=io.StringIO) as capture:
+                self.store.seed_partial(self.public, self.root)
+            self.assertIn("sector_seed_skipped", capture.getvalue())
+            self.assertFalse((self.store.members / (INDEX+".json")).exists())
+        path.write_text(fixture)
+        self.store.seed_partial(self.public, self.root)
+        self.assertEqual(directory.mapping(self.store.members / (INDEX+".json"))["status"], "ready")
+
     def test_ths_timeout_does_not_block_other_feeds_or_a_fresh_reader(self):
         stamp=NOW.timestamp()
         with closing(self.store.connect()) as db, db:
