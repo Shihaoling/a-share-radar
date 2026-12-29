@@ -20,7 +20,13 @@ PAGE = """<!doctype html><html lang="zh-CN">
 <main class="main"><header class="topbar"><div class="market-search">
 <input id="market-search" type="search" placeholder="搜索"></div></header>
 <section class="panel" id="sample-card">板块行情</section><div id="overview-trend">{chart}</div><div id="overview-sector-trend">{chart}</div>
-</main></div></div></body></html>""".format(chart=CHART)
+<section id="quote-samples">
+<div id="index-rail"><span class="stat-quote"><span class="change up">+0.15%</span></span></div>
+<button class="sw-tile down"><span>银行</span><b><span class="quote-number">-1.32%</span></b></button>
+<table><tr><td class="field-price up"><span class="quote-number">38.10</span></td>
+<td class="neutral"><span class="quote-number">0.00%</span></td></tr></table>
+<div class="fund-down">-0.001234%</div><span class="chart-change"></span>
+</section></main></div></div></body></html>""".format(chart=CHART)
 
 
 def serve(route):
@@ -31,6 +37,33 @@ def serve(route):
         route.fulfill(path=WEB / key)
     else:
         route.abort()
+
+
+def check_quotes(page):
+    # Direction can flip in place as the chart cursor moves. Missing and flat values
+    # must clear the chip, while the sector label and table cells keep their own paint.
+    result = page.locator("#quote-samples").evaluate("""root => {
+      const paint = node => {
+        const style = getComputedStyle(node);
+        if (!style.getPropertyValue('--quote-tint')) return null;
+        if (!style.backgroundImage.includes('gradient') ||
+            (style.backdropFilter && style.backdropFilter !== 'none')) return 'invalid';
+        return [style.color, style.backgroundColor];
+      };
+      const read = sel => paint(root.querySelector(sel));
+      const cursor = root.querySelector('.chart-change');
+      const steps = ['up','down','neutral','up'].map((direction,i) => {
+        cursor.dataset.direction = direction;
+        cursor.textContent = ['+1%', '-1%', '0%', ''][i];
+        return paint(cursor);
+      });
+      return [read('.change'), read('.sw-tile .quote-number'), read('td.up span'),
+              read('.fund-down'), read('.neutral span'), read('td.up'), read('.sw-tile>span'), steps];
+    }""")
+    up, down, price, fund, flat, cell, name, steps = result
+    assert isinstance(up, list) and isinstance(down, list) and all(a != b for a, b in zip(up, down)), result
+    assert price == up and fund == down and (flat, cell, name) == (None, None, None), result
+    assert steps == [up, down, None, None], steps
 
 
 def check(browser, width, hour, quiet):
@@ -66,6 +99,7 @@ def check(browser, width, hour, quiet):
                 return [style.backgroundColor, style.backgroundImage]
             }""")
             assert panel[0] == plots[0][0] and panel[1].startswith("radial-gradient("), panel
+            check_quotes(page)
             palette[theme] = plots[0]
             decoration = page.locator(".market-search .search-snow")
             assert decoration.count() == int(snow)

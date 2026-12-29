@@ -158,7 +158,7 @@ async function openDetail() {
   let closeDate = '';
   const quoteCells = new Map(), hkTurnover = new Map();
   function updateQuoteCells() {
-    for (const [code, [price, change, time]] of quoteCells) {
+    for (const [code, [price, change, time, number]] of quoteCells) {
       const live = quotesByMember.get(code);
       const liveAt = observationTime(live?.quote_at);
       const closing = closesByMember.get(code);
@@ -176,7 +176,7 @@ async function openDetail() {
         turnover.title=valid?at+' · '+vol.toLocaleString('zh-CN')+' 股':'';
       }
       price.textContent = at && Number.isFinite(quote.price) && quote.price > 0 ? (hk?hkPrice:displayNumber).format(quote.price)+currency : '—';
-      change.textContent = at && Number.isFinite(pct) ? (pct > 0 ? '+' : '') + displayNumber.format(pct) + '%' : '—';
+      number.textContent = at && Number.isFinite(pct) ? (pct > 0 ? '+' : '') + displayNumber.format(pct) + '%' : '—';
       change.className = 'numeric quote-cell' + (at && Number.isFinite(pct) && pct !== 0 ? (pct > 0 ? ' up' : ' down') : '');
       time.textContent = at || '—';
     }
@@ -302,7 +302,10 @@ async function openDetail() {
           tr.append(cell);
           return cell;
         });
-        quoteCells.set(row.code,cells);
+        const number = document.createElement('span');
+        number.className = 'quote-number';
+        cells[1].append(number);
+        quoteCells.set(row.code,[...cells, number]);
       }
       contents.append(tr);
     }

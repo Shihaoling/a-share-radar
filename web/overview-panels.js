@@ -21,7 +21,7 @@ function heatmap(d,limit=12,comparison=sectorComparison(d.sectors),selectedId=st
    return h('button',{class:'sw-tile '+sign(value)+(selected?' selected-sector':''),id:'overview-industry-'+sec.id,
     type:'button','data-overview-focus':true,'aria-pressed':String(selected),'aria-controls':'overview-sector-trend',title:note,
     'data-strength':Math.min(3,Math.floor(Math.abs(value||0)*1.3)),
-    onClick:()=>chooseOverviewIndustry(sec.id)},h('span',{},sec.name),h('b',{},pct(value),
+    onClick:()=>chooseOverviewIndustry(sec.id)},h('span',{},sec.name),h('b',{},h('span',{class:'quote-number'},pct(value)),
      q.estimate&&!comparison.estimated?h('small',{},'估'):null));
   }
   const tile=h('button',{class:`heat-tile ${finite(value)?value>0?'positive':value<0?'negative':'':''} ${Math.abs(value)>1.8?'strong':''} ${selected?'selected-sector':''}`,
@@ -46,7 +46,7 @@ function leadersPanel(d,comparison=sectorComparison(d.sectors),selectedId=state.
  const row=({sector:x,q},i)=>h('button',{class:'leader-row overview-leader',type:'button',
   id:`overview-leader-${x.id}`,'aria-controls':'overview-sector-trend','aria-pressed':String(x.id===selectedId),
   onClick:()=>select(x.id)},h('span',{class:'leader-rank'},i+1),h('strong',{},x.name),
-  h('span',{class:`change ${sign(q.value)}`},pct(q.value),q.estimate?h('small',{class:'panel-subtitle',title:estimateLabel(x.intraday_estimate)},'（估算）'):null));
+  h('span',{class:`change ${sign(q.value)}`},h('span',{class:'quote-number'},pct(q.value)),q.estimate?h('small',{class:'panel-subtitle',title:estimateLabel(x.intraday_estimate)},'（估算）'):null));
  const rising=comparison.ranked.filter(({q})=>q.value>0).slice(0,3);
  const falling=comparison.ranked.filter(({q})=>q.value<0).reverse().slice(0,3);
  return panel(title?title+' · 涨跌排行':'行业焦点',null,h('div',{class:'leaders-grid'},

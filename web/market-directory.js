@@ -489,11 +489,12 @@
         }else if(key==='price'&&!q){
           td.textContent=idle?'未成交':'待更新';td.classList.add('stock-missing');
         }else{
-          td.textContent=value(v,key,market());
-          if(key==='price'||key==='change_pct'){
-            if(q?.change_pct>0)td.classList.add('up');
-            if(q?.change_pct<0)td.classList.add('down');
-          }
+          const label=value(v,key,market());
+          const change=key==='price'||key==='change_pct'?q?.change_pct:null;
+          if(Number.isFinite(v)&&(change>0||change<0)){
+            td.classList.add(change>0?'up':'down');
+            td.append(el('span','quote-number',label));
+          }else td.textContent=label;
           if(Number.isFinite(v)){
             const money=['price','amount','open','high','low','previous_close'].includes(key);
             td.title=v.toLocaleString('zh-CN',{maximumFractionDigits:4})+(money?' '+(other||(r.kind==='HK'?'港元':'元')):'');

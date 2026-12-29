@@ -690,3 +690,98 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
     background:linear-gradient(145deg,color-mix(in srgb,var(--almanac-link) 68%,var(--almanac-glow)),var(--almanac-link) 55%,var(--almanac-evening))
   }
 }
+
+/* A small, directional glass surface for quotes. Do not filter entire rows,
+   heat tiles or charts. The line of type keeps its original layout footprint. */
+@media screen and (forced-colors:none) {
+  :root[data-almanac] {
+    --gain-ink:#a50c30; --gain-tint:#ffc4cee8; --gain-rim:#b81b411f;
+    --loss-ink:#006346; --loss-tint:#aff0d9ef; --loss-rim:#038b641f;
+    --quote-light:#ffffffb0; --quote-glow:#ffffff68;
+  }
+  :root[data-almanac]:is([data-market-theme=night],[data-market-theme=dusk]) {
+    --gain-ink:#ffbdc7; --gain-tint:#65182de8; --gain-rim:#ff8ca545;
+    --loss-ink:#8bf1ca; --loss-tint:#074638eb; --loss-rim:#50e6af42;
+    --quote-light:#ffffff24; --quote-glow:#ffffff10;
+  }
+
+  :root[data-almanac] :is(.up,.fund-up,.heat-tile.positive,.capital-in,.pulse-advancing,
+      .io-amounts>div:first-child strong,.io-up,[data-direction=up]) {
+    --q-ink:var(--gain-ink); --q-fill:var(--gain-tint); --q-rim:var(--gain-rim)
+  }
+  :root[data-almanac] :is(.down,.fund-down,.heat-tile.negative,.capital-out,.pulse-declining,
+      .io-amounts>div:nth-child(2) strong,.io-down,[data-direction=down]) {
+    --q-ink:var(--loss-ink); --q-fill:var(--loss-tint); --q-rim:var(--loss-rim)
+  }
+
+  /* Quote wrappers separate the value from estimate notes. Keep the selector
+     restricted to numbers: headlines, legends, SVG series and flat quotes also
+     share some of these directional classes. */
+  :root[data-almanac] :is(
+    #app #index-rail .stat-quote .change:is(.up,.down),
+    :is(.ix-change,.chart-meta>span,.detail-top .change,.proxy-quote .change,.index-facts-row strong):is(.up,.down),
+    :is(.chart-change,.ac-change,.ac-current):is([data-direction=up],[data-direction=down]):not(:empty),
+    :is(.up,.down) .quote-number,.heat-tile:is(.positive,.negative)>.change,
+    :is(.stock-stat,.broad-chart li):is(.up,.down)>b,
+    :is(.pulse-advancing,.pulse-declining)>b,.capital-in,.capital-out,.fund-up,.fund-down,
+    .io-amounts>div:nth-child(-n+2) strong[title]:not([title=""]),.io-up,.io-down,
+    :is(span.numeric,strong.numeric,b.numeric,.breadth>strong,.trend-breadth-stats>strong,
+        .trend-breadth-stats>b,.trend-rank-row>b,.glance-reading strong,.broad-headline>strong,
+        .broad-ref b,.compass-counts b,.compass-part-note span,.etf-move-values>b,
+        .bench-legends b,.bench-rank b,.market-signal-list b,.metric-value,
+        #asset-change,#quote-change,#constituent-change):is(.up,.down)
+  ) {
+    --quote-tint:var(--q-fill);
+    color:var(--q-ink) !important;
+    background:
+      linear-gradient(153deg,var(--quote-light),transparent 43% 69%,var(--quote-glow)),
+      var(--quote-tint);
+    border-radius:.48em;
+    outline:1px solid var(--q-rim);
+    box-shadow:inset 0 1px var(--quote-light);
+    white-space:nowrap;
+    padding-inline:var(--quote-pad,.34em);
+    margin-inline:var(--quote-margin,calc(-1 * var(--quote-pad,.34em)));
+  }
+  :root[data-almanac] :is(.up,.down) .quote-number {
+    padding-block:.09em;font-weight:inherit;overflow-wrap:normal
+  }
+
+  /* Let the rim occupy the existing gutter, except when adjacent values share it. */
+  :root[data-almanac] :is(.sw-tile,.heat-tile,.leader-row,.io-amounts,.glance-reading,.trend-room,
+      .stock-stat,.fund-value,.broad-headline,.index-facts-row) {--quote-pad:.24em}
+  :root[data-almanac] :is(.glance-pair,.stock-stat,.leader-row,.trend-rank-row,.trend-breadth-stats,
+      .broad-headline,.index-facts-row,.ix-change,.ac-change,.chart-meta,.stat-quote) {--quote-margin:0}
+  :root[data-almanac] .chart-meta {--quote-pad:8px}
+  :root[data-almanac] .ac-change {--quote-pad:7px}
+  :root[data-almanac] :is(.ix-change,.stat-quote) {--quote-pad:5px}
+  :root[data-almanac] #app #index-rail .stat-quote .change:is(.up,.down) {padding-block:1px}
+  :root[data-almanac] :is(.fund-up,.fund-down,.capital-in,.capital-out,
+      :is(.metric-value,#asset-change,#quote-change,#constituent-change,.glance-reading strong,
+          .index-facts-row strong,.broad-headline>strong,.heat-tile>.change):is(.up,.down)) {width:max-content}
+  :root[data-almanac] :is(.fund-value>.fund-up,.fund-value>.fund-down,.ord-row>b.numeric:is(.up,.down),
+      .bench-rank b:is(.up,.down),.broad-chart li:is(.up,.down)>b) {
+    --quote-margin:auto calc(-1 * var(--quote-pad,.34em));justify-self:end
+  }
+  :root[data-almanac] .overview-leader .panel-subtitle {margin-inline-start:3px}
+  :root[data-almanac] .trend-return:is(.up,.down) {--quote-margin:.35em 0;text-align:center}
+  @media(max-width:775px) {
+    :root[data-almanac] .stat-quote {--quote-pad:3px}
+    :root[data-almanac] :is(.quote-number,.io-amounts,.glance-reading,.stock-stat,.trend-room) {--quote-pad:.2em}
+    :root[data-almanac] .trend-return:is(.up,.down) {--quote-margin:auto;width:fit-content}
+  }
+  /* In the compact three-column layout keep all six decimals inside the rim. */
+  @media(max-width:410px) {
+    :root[data-almanac] #app .fund-pane .fund-table:not(.otc-table) td.fund-value:nth-child(3) {padding-inline-start:3px}
+  }
+  @media(max-width:385px) {
+    :root[data-almanac] #app .fund-pane .fund-table:not(.otc-table) :is(th,td):nth-child(3) {width:96px}
+  }
+  /* SVG ticks have no CSS box. Paint a tint under the glyphs without covering
+     any bars or changing the plot's scale or pointer target. */
+  :root[data-almanac] .io-plot text:is(.io-positive,.io-negative) {
+    paint-order:stroke fill;stroke-width:5px;stroke-linejoin:round
+  }
+  :root[data-almanac] .io-plot text.io-positive {fill:var(--gain-ink);stroke:var(--gain-tint)}
+  :root[data-almanac] .io-plot text.io-negative {fill:var(--loss-ink);stroke:var(--loss-tint)}
+}

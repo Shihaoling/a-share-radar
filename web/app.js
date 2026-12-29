@@ -1226,7 +1226,7 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=9bc65fa1db63cecb'),fundAsset('/market-directory.css?v=0c72be77015f2477',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=9bb10d06ee6ecf3b'),fundAsset('/market-directory.css?v=0c72be77015f2477',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
@@ -1261,7 +1261,7 @@ function mountDirectory(){
 // the directory sort even while the reader is on the other end of the page.
 let indexPanel;
 function indexAssets(){
- return Promise.all([fundAsset('/index-room.js?v=0a8d134a16220607'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=9bc65fa1db63cecb')]);
+ return Promise.all([fundAsset('/index-room.js?v=0a8d134a16220607'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=9bb10d06ee6ecf3b')]);
 }
 function indicesPage(d){
  if(!indexPanel)indexPanel=h('div',{class:'index-room'});
@@ -1868,7 +1868,7 @@ function loadPanels(){
  if(panelLoading||window.GuanlanPanels||!window.navigator)return;
  panelLoading=true;panelFailed=false;
  fundAsset('/industry.css?v=6f2090c18ae4384f',true).catch(()=>{});
- fundAsset('/overview-panels.js?v=6ea67bfa4663ff01').catch(()=>{panelFailed=true;}).finally(()=>{
+ fundAsset('/overview-panels.js?v=6f0b21b34b239bc0').catch(()=>{panelFailed=true;}).finally(()=>{
   panelLoading=false;
   if(state.page==='overview')renderPublicationChange('panels');
  });

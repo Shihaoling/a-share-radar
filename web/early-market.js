@@ -205,7 +205,7 @@
     // Same URLs and fetch modes as the router. The browser shares them with
     // the client as soon as it can mount, without executing scripts twice.
     for(const href of ['/index-room.js?v=0a8d134a16220607','/index-room.css?v=b212a22271012723',
-                       '/market-directory.js?v=9bc65fa1db63cecb']){
+                       '/market-directory.js?v=9bb10d06ee6ecf3b']){
       const link=document.createElement('link');
       link.rel='preload';
       link.as=href.includes('.css?')?'style':'script';
