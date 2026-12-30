@@ -3,6 +3,7 @@ from datetime import date
 from http.client import HTTPException
 from time import monotonic, sleep
 import os
+from pathlib import Path
 
 import daily_flows as flows
 from pipeline.calendar import is_trading_day, shanghai_now

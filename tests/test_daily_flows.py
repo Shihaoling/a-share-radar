@@ -132,6 +132,20 @@ class TestIdleRepair(unittest.TestCase):
         self.path.parent.mkdir()
         self.put(26)
 
+    def test_idle_client_real_lock_and_shared_request_admission(self):
+        import os
+        from pipeline.stock_api import _Failure
+        env={"RADAR_SERVICE_GATE_FILE":str(self.root/"rate-gate.json")}
+        client=self.worker.Idle("",{"max_requests":1},self.now)
+        with patch.dict(os.environ,env),patch.object(self.worker,"shanghai_now",return_value=self.now):
+            first=client.reserve("moneyflow",{"primary":True,"bulk":True})
+            self.assertIsNotNone(first)
+            with self.assertRaises(_Failure) as denied:
+                client.reserve("moneyflow",{"primary":True,"bulk":True})
+            self.assertTrue(denied.exception.deferred)
+            self.assertTrue((self.root/"rate-gate.quotes.lock").is_file())
+            self.assertEqual(len(json.loads((self.root/"rate-gate.json").read_text())["request_window"]),1)
+
     def put(self,n):
         packet=flows.merge(self.end,{},[dict(date=d,a={"date":d,"matched":5200},
                              south={"date":d,"closed":True}) for d in self.days[:n]])
