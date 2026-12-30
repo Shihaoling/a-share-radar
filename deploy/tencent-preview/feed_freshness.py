@@ -229,7 +229,7 @@ class FeedFreshness:
         live("资讯窗口",[news],360 if active else 600,start)
         # A model can republish these files after the source has gone silent.
         notices = self.read("quote-output/company-announcements",lambda p:instant(p["collection_checked_at"]))
-        live("公告采集",[notices],240 if active else 720,start)
+        live("公告采集",[notices],360 if active else 720,start)
 
         # Allow the evening reconciliation to complete. Do not demand a new
         # NAV, statement or quarter's holdings from an issuer that has not filed.

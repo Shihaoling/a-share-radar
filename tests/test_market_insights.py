@@ -205,17 +205,19 @@ class MarketInsightsTests(unittest.TestCase):
 
     def test_collection_cadence_respects_market_breaks_and_holidays(self):
         for day, clock, news, announcements in (
-            ("2026-11-23", "09:32", True, False),
+            ("2026-11-23", "09:30", True, False),
+            ("2026-11-23", "09:35", True, False),
+            ("2026-11-23", "09:32", False, True),
             ("2026-11-23", "09:37", False, True),
             ("2026-11-23", "11:32", False, False),
             ("2026-11-23", "11:33", False, True),
             ("2026-11-23", "12:10", True, False),
-            ("2026-11-23", "12:14", True, False),
-            ("2026-11-23", "12:18", True, True),
-            ("2026-11-22", "10:08", True, True),
+            ("2026-11-23", "12:14", False, False),
+            ("2026-11-23", "12:18", False, True),
+            ("2026-11-22", "10:08", False, True),
             ("2026-11-22", "10:09", False, False),
-            ("2026-11-23", "13:02", True, False),
-            ("2026-11-23", "13:03", False, True),
+            ("2026-11-23", "13:02", False, True),
+            ("2026-11-23", "13:03", False, False),
             ("2026-11-23", "15:03", False, True),
             ("2026-11-22", "10:02", False, False),
             ("2026-10-05", "10:23", False, True),
@@ -224,7 +226,7 @@ class MarketInsightsTests(unittest.TestCase):
             with self.subTest(day=day, clock=clock):
                 at = datetime.fromisoformat(f"{day}T{clock}:00+08:00")
                 self.assertEqual(collection_due(at), news)
-                self.assertEqual(collection_due(at.replace(second=52), announcements=True), announcements)
+                self.assertEqual(collection_due(at.replace(second=22), announcements=True), announcements)
         self.assertFalse(collection_due(datetime.fromisoformat("2026-11-23T13:03:28+08:00"), announcements=True))
 
     def test_announcement_digest_remains_available_until_newer_batch_is_summarized(self):

@@ -1,11 +1,20 @@
 [Unit]
-Description=Backfill missing stock and board minutes during the midday break
+Description=Backfill stocks in released trading slots, at lunch and upon publication of closing bars
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 11:36:07 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 12:12:34 Asia/Shanghai
-AccuracySec=2s
-RandomizedDelaySec=4s
+# One low-priority admission at most. Alternate :52 with research reports.
+OnCalendar=Mon..Fri *-*-* 09:31..59/2:52 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:01/2:52 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:01..29/2:52 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 09:36/10:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:06/10:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:06..26/10:22 Asia/Shanghai
+# Verify availability before a full sweep. The evening reconciliation stays in place.
+OnCalendar=Mon..Fri *-*-* 15:12,32,52:37 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16..18:04/10:36 Asia/Shanghai
+AccuracySec=90ms
 Persistent=true
 Unit=ashare-stock-minute-recovery@midday.service
 

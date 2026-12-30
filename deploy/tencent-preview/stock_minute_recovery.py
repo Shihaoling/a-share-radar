@@ -288,7 +288,7 @@ def resume_boards(db, private, day, outcomes, deadline):
 
 
 @bounded_writes()
-def recover(state, day, request, *, budget=1250, morning_only=False, ledger=None):
+def recover(state, day, request, *, budget=1250, morning_only=False, published_early=False, ledger=None):
     output = state/"quote-output"
     private = state/"asset-research"
     outcomes = Counter()
@@ -318,12 +318,15 @@ def recover(state, day, request, *, budget=1250, morning_only=False, ledger=None
         rosters = read_rosters(output)
         targets = set().union(*rosters.values()) if rosters else set()
         daily = {r[0] for r in db.execute("SELECT code FROM bars WHERE kind='stock' AND day=? AND pre_close>0",(day,))}
-        if morning_only:
+        if morning_only or published_early:
             daily.update(r[0] for r in db.execute(
                 "SELECT code FROM board_stock_bases WHERE day=? AND previous_close>0",(day,)))
-            completed = {r[0] for r in db.execute("""SELECT code FROM chart_points WHERE kind='stock'
-                AND day=? AND minute BETWEEN ? AND ? GROUP BY code HAVING count(*)>=120""",
-                (day,day+"T09:30",day+"T11:30"))}
+        if morning_only:
+            # Use primary-key ranges by instrument. A day-only filter scans
+            # every retained session and counts 09:30 as a completed bar.
+            completed = {code for code in daily if db.execute("""SELECT count(*) FROM chart_points
+                 WHERE kind='stock' AND code=? AND day=? AND minute BETWEEN ? AND ?""",
+                 (code,day,day+"T09:31",day+"T11:30")).fetchone()[0]>=120}
             daily.difference_update(completed)
         dates = mapping(private/"evening-stock-suspensions.json")
         halted = set(dates.get("codes",[])) if dates.get("trade_date")==day else set()
@@ -449,9 +452,15 @@ def main():
     parser.add_argument("mode",choices=("latest","session","midday"))
     mode = parser.parse_args().mode
     now = shanghai_now()
-    morning_only = mode == "midday"
-    date = (now.date() if is_trading_day(now.date()) is True and 11*60+30 <= now.hour*60+now.minute < 12*60+35
-            else None) if morning_only else session(now,mode)
+    published_early = mode=="midday" and now.hour>=15
+    morning_only = mode=="midday" and not published_early
+    if mode=="midday":
+        from stock_opportunities import dispatch
+        if dispatch(STATE, now):
+            return
+        date=now.date()   # Same-day bars confirmed independently by dispatch.
+    else:
+        date=session(now, mode)
     if date is None:
         return
     private=STATE/"asset-research"
@@ -471,7 +480,7 @@ def main():
             with relay_guard():
                 client=_Client(token,{"max_requests":1,"timeout_seconds":14,"budget_seconds":24},shanghai_now())
                 return client.request_primary("stk_mins",params,bulk=True)
-        recover(STATE,date.isoformat(),request,morning_only=morning_only,
+        recover(STATE,date.isoformat(),request,morning_only=morning_only,published_early=published_early,
                 ledger=GapLedger(state=STATE))
 
 

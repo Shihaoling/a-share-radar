@@ -24,20 +24,21 @@
 | --- | --- | --- |
 | 个股大股东与指数基金 | `ashare-ownership.timer` | 每天 09:23、12:49、16:58、19:38、23:13，约在第 49 秒启动。晚间核对名册和港交所原表，周日晚补查变动历史 |
 | 境内行情与当日分时 | `ashare-preview-relay.service` | 盘中六个宽基指数预留四次，其他指数与个股各两次，每 60 秒至多六批，实际发起时间受共享预算和源端冷却影响 |
-| 即时资讯及 MiniMax | `ashare-preview-news@collect.timer`、`ashare-preview-news.path` | 盘中偶数分钟第 22 秒采集（每两分钟一次），其他时间每十分钟采集。收到新条目或补齐正文后唤醒分析。 |
+| 即时资讯及 MiniMax | `ashare-preview-news@collect.timer`、`ashare-preview-news.path` | 每 5 分钟第 22 秒采集，辅助渠道在分钟尾数为 1、4、8 时轮换。收到新条目或补齐正文后唤醒分析。 |
 | 快讯补充频道 | `ashare-news-context.timer` | 每个十分钟区间的第 1、5、7 分钟第 22 秒各查一个频道。同花顺、华尔街见闻与新浪轮换，同一时段复用已取得的待选稿，按额度和压力合计收录上限为 4、6、8 或 12 条。高优先级行情任务可以占用时隙 |
 | ETF 报价 | `ashare-etf-liquidity.timer` | 交易时段每分钟第 16、46 秒合查沪深。若单边缺失或显著低于近期覆盖，短时切回分市场轮询，保持每轮至多一次请求 |
 | 套餐采样 | ashare-model-plan.timer | 常态每 30 秒唤醒。若近五分钟没有模型请求且缓存不足 85 秒则跳过，当期有效读数最多沿用 150 秒 |
 | 日线、成分及观察数据 | `ashare-preview-daily.timer`、`ashare-preview-reference.timer`、`ashare-preview-model.timer` | 盘后分批采集收盘数据，交易日 07:41 和 08:41 补上一交易日缺项。盘中每五分钟保留对应分钟的真实观测与新闻因子 |
 | 趋势观察与简报 | `ashare-trend-observations.timer`、`ashare-trend-brief.timer` | 每五分钟从日线缓存生成完整趋势和申万首屏。10 日简报按北京时间周一至周五 07–08、20–23 时的第 12 和 42 分钟 17 秒检查，周末 10:12:17、15:12:17 补缺。相同交易日已有通过校验的简报时跳过调用 |
 | 盘后研究数据 | `ashare-cloud-research.timer` | 工作日 17:26、19:38、21:22，程序再次检查是否为交易日 |
-| 上市公司公告 | `ashare-company-announcements.timer` | 盘中奇数分钟第 52 秒查最新一页，盘外每十分钟错开采集并按需分页核对 |
+| 上市公司公告 | `ashare-company-announcements.timer` | 盘中每 5 分钟查最新一页，在分钟尾数 2、7 的第 22 秒运行。盘外每 5 分钟错开采集并按需分页核对 |
 | 研报目录与摘要 | `ashare-research-report-collect.timer`、`ashare-research-report-summary.timer` | 盘中偶数分钟第 52 秒收集目录，每日 08:42、12:22、15:27、18:27、21:27 的第 49 秒复查滚动七天。摘要独立排队 |
 | 研报正文与页码 | `ashare-research-report-index.timer` | 每小时第 1 分钟起每 3 分钟一次，第 8 秒触发。按交易阶段调整单批数量 |
 | 港美指数收盘核对 | `ashare-global-indices.timer` | 按市场当地时间收盘后核对。北京时间周一至周五 09:03:27 补查缺失的美股日线，已有完整日线的美股指数跳过。保留每天 12:18:43 和周末 09、15、19、23 点的 21 分 43 秒补查。港股和美股的盘末分时与正式日线分别监测，正式日线等待窗口分别到北京时间 23:30 和 12:25 |
 | 基金份额与估值 | `ashare-etf-share-moves.timer`、`ashare-fund-valuation.timer` | 复用早间已核对的 ETF 同日份额及净值。周一至周六 09:19:41 用本地数据刷新筛选，保留原有时段。只补缺值，净值须能匹配同日收盘价，不改写采集归档。 |
 | 港股和美股分时 | `ashare-global-intraday.timer` | 按交易所当地时段更新，休市时保留最近一场有效分时 |
 | 市场简评 | `ashare-market-reading.timer` | 09:31、11:30、13:01、15:00，同时检查快速行情变化和重大事件 |
+| 个股分时与日线 | `ashare-stock-minute-midday.timer` | 盘中奇数分钟第 52 秒和尾数为 6 的第 22 秒各预留一次机会。优先补近期查看过的缺口，每十分钟至少一次机会用于日线或估值历史。午间和盘后先检查上游是否已发布，再决定是否全量回补。保留 19、20、21 时复核。 |
 | 指数分钟补采 | `ashare-minute-recovery.timer` | 盘中分钟尾数为 3、9 时在第 22 秒启动，非交易时段每分钟第 55 秒检查 |
 | 交易所板块分钟补采 | 同一计时器的空闲时隙 | 核心指数已覆盖后，20:03 至次日 08:25 用主源 `idx_mins` 分批核对，每批最多 16 个，和指数共用每分钟一次的预算，避开晚间集中重试 |
 | 个股与板块分钟补采 | `ashare-stock-minute-midday.timer` | 午休 11:36:07 与 12:12:34，随机延迟最多 4 秒，避开第 55 秒的指数补采 |
@@ -299,3 +300,9 @@ journalctl -u ashare-preview-news@collect.service --since today --no-pager
 
 - 云主机既有的 `ashare-preview-web.service.d/50-bind-privileged-ports.conf` 只为以普通用户直接监听低端口的实例存档。已有上层反向代理、监听非特权端口的部署保留基础服务的安全设置。
 - 发布前运行 `python3 -B scripts/release_check.py calendar`。交易日历有效至 2027 年末，剩余 90 天会提示维护。更新时同时核对沪深、香港、美国休市和半日市、前端期望日期、三条细分指数历史窗口与年初的交易日回溯。发布后对比构建清单与实际文件的摘要。
+
+### 盘中补采
+
+补采只使用站内已配置的 SXData 主通道和全站限流器。每个空档最多一个请求，行情锁忙或超过入场时间就让出空档。单股当日累计分时采用[当日分钟接口](https://tushare.pro/document/2?doc_id=457)，按交易日期、代码、分钟频度、数值和交易时段过滤，保留原报价。未授权会暂停该项并给日线和估值让出后续空档。访问页面不会发起上游请求。收盘后原有[历史分钟](https://tushare.pro/document/2?doc_id=234)复核独立进行。
+
+检查本机私有状态文件 `asset-research/spare-repair.json` 了解最近一轮结果、暂停原因、当日补齐点数。按交易日核对 `stock_history_jobs` 的完整分钟数，日线按 `cycles.sqlite3` 中的有效回执检查。上游空包不会生成分钟或把当日标记为完整。

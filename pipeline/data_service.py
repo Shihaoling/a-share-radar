@@ -97,7 +97,7 @@ RELAY_LIMIT = 6
 EVENT_LIMIT = 64
 METERED_APIS = REGULAR_APIS | REALTIME_BATCHES | {
     "rt_etf_k", "rt_sw_k", "news", "major_news", "cctv_news", "anns_d", "idx_mins",
-    "sw_mins", "stk_mins", "index_weight", "index_dailybasic", "daily_info", "sz_daily_info", "margin",
+    "sw_mins", "stk_mins", "rt_min_daily", "index_weight", "index_dailybasic", "daily_info", "sz_daily_info", "margin",
     "ths_hot", "ths_daily", "ths_member", "stock_basic", "index_global",
     "research_report", "fund_basic", "fund_daily", "fund_share", "fund_portfolio", "fund_nav",
     "etf_basic", "etf_share_size", "hk_basic", "dividend", "fund_div",

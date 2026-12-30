@@ -1,0 +1,236 @@
+"""One optional read in a released slot. Never enqueue work behind the live relay."""
+from contextlib import closing
+from datetime import timedelta
+import json
+import os
+from pathlib import Path
+import sqlite3
+
+from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
+from pipeline.data_service import gate_state, reserve_request, primary_token
+from pipeline.stock_api import _Client, _Failure
+from market_fundamentals_history import idle_lock
+from relay_quotes import publish
+from research_valuation import read_packet
+import stock_minute_recovery as stock
+
+LIVE = "rt_min_daily"
+MINUTE_FIELDS = "ts_code,freq,time,close"
+GUARD_SECONDS = 1.3
+
+
+def slot(now):
+    m = now.hour*60 + now.minute
+    if not (570 <= m < 690 or 780 <= m < 900):
+        return None
+    if now.minute % 2 == 1:
+        second = 52
+    elif now.minute % 10 == 6:
+        second = 22
+    else:
+        return None
+    if 0 <= now.second + now.microsecond/1e6 - second < GUARD_SECONDS:
+        return (now.date(), m, second)
+    return None
+
+
+class SpareClient(_Client):
+    def __init__(self, now):
+        super().__init__("", {"max_requests":1, "timeout_seconds":7, "budget_seconds":9}, now)
+        self.request_fields = {LIVE:MINUTE_FIELDS, "stk_mins":"ts_code,trade_time,close"}
+
+    def reserve(self, api, options):
+        gate = Path(os.environ["RADAR_SERVICE_GATE_FILE"])
+        with idle_lock(gate.with_suffix(".lock")), idle_lock(gate.with_suffix(".quotes.lock")):
+            current = shanghai_now()
+            if slot(self.now):
+                if slot(current) != slot(self.now):
+                    raise _Failure("slot_expired", deferred=True)
+            elif api != "stk_mins" or not publication_slot(self.now) or (current-self.now).total_seconds() > 3:
+                raise _Failure("slot_expired", deferred=True)
+            cool,gap,reason,event = reserve_request(api,6,.000001,**options)
+            if cool or gap or reason or event is None:
+                raise _Failure(reason or "relay_busy",deferred=True)
+            return event
+
+
+def candidates(db, now, state):
+    """Bound all work to keyed reads. Look first at recently opened instruments."""
+    today=now.date().isoformat()
+    watch=[c for c, in db.execute("""SELECT code FROM watched WHERE kind='stock' AND stamp>=?
+              ORDER BY stamp DESC LIMIT 30""",(now.timestamp()-86400*3,))]
+    pool=[c for c, in db.execute("""SELECT code FROM board_stock_bases WHERE day=? AND code>?
+              AND previous_close>0 ORDER BY code LIMIT 32""",(today,state.get("cursor","")))]
+    state["cursor"]=pool[-1] if len(pool)==32 else ""
+    return [c for c in dict.fromkeys([*watch,*pool]) if isinstance(c,str) and stock.A_SHARE.fullmatch(c)],set(watch)
+
+
+def choose(db, now, codes, watched, state):
+    day=now.date().isoformat()
+    # A quote timestamp is not proof of a finished minute in the future.
+    until=(now-timedelta(seconds=65)).strftime("%H:%M")
+    wanted={m for m in stock.MINUTES if m<=until}
+    if not wanted or state.get("pause",0)>now.timestamp():
+        return None
+    prior=state.get("checked",{})
+    order=[]
+    for i,code in enumerate(codes):
+        if prior.get(code,0)>now.timestamp()-1800:
+            continue
+        rows={m[11:16] for m, in db.execute("""SELECT minute FROM chart_points
+               WHERE kind='stock' AND code=? AND day=?""",(code,day))}
+        holes=wanted-rows
+        if rows and holes:
+            order.append((code not in watched,-len(holes),i,code))
+        # No need to scan non-watchlist instruments once a viewed one qualifies.
+        if order and not order[0][0] and code not in watched:
+            break
+    return min(order)[-1] if order else None
+
+
+def completed(rows, code, now):
+    """Strictly end-labelled, dated 1MIN bars only. Reject conflicts and other instruments."""
+    day=now.date().isoformat()
+    sample=[]
+    for row in rows:
+        if (not isinstance(row,dict) or row.get("ts_code")!=code or str(row.get("freq","")).upper()!="1MIN"
+                or not isinstance(row.get("time"),str) or row["time"][11:16] not in stock.MINUTES
+                or row["time"][11:16]>now.strftime("%H:%M")):
+            continue
+        sample.append({"ts_code":code,"trade_time":row["time"],"close":row.get("close")})
+    return stock.checked_minutes(sample,{code},day)
+
+
+def repair(db,code,now,rows):
+    # Distinguish a live supplement from the independent after-hours reconciliation.
+    day=now.date().isoformat()
+    bars=completed(rows,code,now)
+    before=db.total_changes
+    with db:
+        db.executemany("INSERT OR IGNORE INTO chart_points VALUES('stock',?,?,?,?,?)",(
+            (c,day,day+'T'+m,day+'T'+m+':00+08:00',price) for (c,m),price in bars.items()))
+    return len(bars),db.total_changes-before
+
+
+def archive_job(db,now,codes):
+    from cycle_collect import Job, domestic_windows, DONE
+    day=previous_trading_day(now.date())
+    if not day:
+        return None
+    end=day.isoformat()
+    for code in codes:
+        for first,last in reversed(list(domestic_windows(end))):
+            for feed in ("daily","daily_basic"):
+                tag="/".join((feed,code,first))
+                receipt=db.execute("SELECT retry FROM receipts WHERE tag=?",(tag,)).fetchone()
+                if not receipt or receipt[0]<=now.timestamp():
+                    return Job(feed,first,last,code,tag=tag,retry=60*86400 if last>=end else DONE)
+    return None
+
+
+def historical(root,now,codes,client):
+    from cycle_collect import REQUEST_FIELDS, store, retry_job
+    folder=root/"cycles"
+    if not (folder/"cycles.sqlite3").is_file():
+        return "awaiting_archive"
+    with idle_lock(folder/"collector.lock"), closing(sqlite3.connect(folder/"cycles.sqlite3",timeout=.2)) as db:
+        job=archive_job(db,now,codes)
+        if not job:
+            return "no_history_gap"
+        client.request_fields.update(REQUEST_FIELDS)
+        try:
+            rows=client.request_primary(job.feed,job.params(),bulk=True)
+            with db:
+                count=store(db,job,rows,shanghai_now())
+        except _Failure as exc:
+            if not exc.deferred:
+                with db:
+                    retry_job(db,job,now,exc)
+            raise
+        return job.feed+" "+job.symbol+" "+str(count)
+
+
+def live(root,now,client,state):
+    with closing(sqlite3.connect(root/"research.sqlite3",timeout=.15)) as db:
+        codes,watched=candidates(db,now,state)
+        # Reserve one slot per ten minutes for long history, even on busy days.
+        if now.second>=52 and state.get("pause",0)<=now.timestamp() and not gate_state(LIVE)[0]:
+            code=choose(db,now,codes,watched,state)
+            if code:
+                try:
+                    rows=client.request_primary(LIVE,{"ts_code":code,"freq":"1MIN"})
+                except _Failure as exc:
+                    if not exc.deferred:
+                        delay=7*86400 if exc.code in ("api_denied","authorization_denied","invalid_payload") else 600
+                        state["pause"]=now.timestamp()+max(delay,exc.retry_seconds or 0)
+                        state["reason"]=exc.code
+                    raise
+                n,added=repair(db,code,now,rows)
+                state.setdefault("checked",{})[code]=now.timestamp()
+                if not n:
+                    state.update(pause=now.timestamp()+1800,reason="no_valid_live_bars")
+                else:
+                    state.pop("reason",None)
+                    state["filled"]=state.get("filled",0)+added
+                return f"{LIVE} {code} valid={n} missing_filled={added}"
+    return historical(root,now,codes,client)
+
+
+def publication_slot(now):
+    h,m=now.hour,now.minute
+    return (h,m) in ((11,36),(12,12)) or (h==15 and m in (12,32,52)) or (16<=h<=18 and m%10==4)
+
+
+def publication(root,now,client):
+    """Only launch full batches when the endpoint actually supplies a completed period."""
+    day=now.date().isoformat()
+    morning=now.hour<13
+    end="11:30" if morning else "15:00"
+    with closing(sqlite3.connect(root/"research.sqlite3",timeout=.2)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_history_jobs'").fetchone():
+            complete=db.execute("SELECT count(*) FROM stock_history_jobs WHERE day=? AND coverage>=?",(day,120 if morning else 240)).fetchone()[0]
+            expected=db.execute("SELECT count(*) FROM board_stock_bases WHERE day=?",(day,)).fetchone()[0]
+            if expected and complete>=expected:
+                return "current",False
+        codes=[row[0] for row in db.execute("""SELECT code FROM board_stock_bases WHERE day=? AND previous_close>0
+                   AND code IN ('600519.SH','601318.SH','000001.SZ','300750.SZ')""",(day,))]
+        if not codes:
+            return "no_session",False
+    rows=client.request_primary("stk_mins",{"ts_code":",".join(codes),"freq":"1min",
+             "start_date":day+" 09:30:00","end_date":day+" "+end+":00"},bulk=True)
+    valid=stock.checked_minutes(rows,set(codes),day)
+    ready=any((c,end) in valid and sum(k==c and m in stock.MINUTES for k,m in valid)>=(118 if morning else 238) for c in codes)
+    return "publication "+end+" "+str(len(valid)),ready
+
+
+def dispatch(state,now):
+    """True consumes this wake. A successful release check continues into the ordinary sweep."""
+    if is_trading_day(now.date()) is not True or not (slot(now) or publication_slot(now)):
+        return True
+    if not primary_token():
+        return True
+    root=state/"asset-research"
+    path=root/"spare-repair.json"
+    try:
+        with idle_lock(root/"stock-minute-recovery.lock"):
+            client=SpareClient(now)
+            if slot(now):
+                record=read_packet(path)
+                if record.get("date")!=now.date().isoformat():
+                    record={k:record[k] for k in ("pause","reason") if k in record}
+                    record["date"]=now.date().isoformat()
+                try:
+                    result=live(root,now,client,record)
+                    record["result"]=result
+                except _Failure as exc:
+                    result=record["result"]=exc.code
+                record["time"]=now.isoformat(timespec="seconds")
+                publish(path,record)
+                print("spare",result,flush=True)
+                return True
+            message,ready=publication(root,now,client)
+            print(message,ready,flush=True)
+            return not ready
+    except (_Failure,OSError,sqlite3.Error,KeyError,ValueError) as exc:
+        print("spare deferred",exc.code if isinstance(exc,_Failure) else type(exc).__name__,flush=True)
+        return True

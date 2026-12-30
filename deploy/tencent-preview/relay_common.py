@@ -46,14 +46,12 @@ def collection_due(now, *, announcements=False):
     """Select the active schedule from the systemd timer's combined slots."""
     now = shanghai_now(now)
     trading = market_session(now)["phase"] in {"morning", "afternoon", "closing_auction"}
+    if not announcements:
+        return now.minute % 5 == 0
+    # Suppress redundant wakes from the off-session :28 calendar.
     if trading:
-        # :28 also wakes on a ten-minute out-of-hours schedule. Suppress
-        # these redundant starts during trading, including on the odd :03.
-        if announcements:
-            return now.minute % 2 == 1 and now.second >= 52
-        return now.minute % 2 == 0
-    # Even slots only for CLS. The :08 announcement pass only reads the head.
-    return now.minute % 10 in ((3, 8) if announcements else (0, 4, 8))
+        return now.minute % 5 == 2 and 22 <= now.second < 27
+    return now.minute % 5 == 3
 
 
 @contextmanager

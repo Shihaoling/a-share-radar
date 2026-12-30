@@ -3,9 +3,9 @@ Description=Refresh A-share company announcements during and outside trading hou
 
 [Timer]
 OnCalendar=*-*-* *:03/10,08/10:28 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 09:31..59/2:52 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 10,13,14:01/2:52 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 11:01..29/2:52 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 09:32..57/5:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:02/5:22 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:02..27/5:22 Asia/Shanghai
 AccuracySec=150ms
 Persistent=true
 
