@@ -306,3 +306,7 @@ journalctl -u ashare-preview-news@collect.service --since today --no-pager
 补采只使用站内已配置的 SXData 主通道和全站限流器。每个空档最多一个请求，行情锁忙或超过入场时间就让出空档。单股当日累计分时采用[当日分钟接口](https://tushare.pro/document/2?doc_id=457)，按交易日期、代码、分钟频度、数值和交易时段过滤，保留原报价。未授权会暂停该项并给日线和估值让出后续空档。访问页面不会发起上游请求。收盘后原有[历史分钟](https://tushare.pro/document/2?doc_id=234)复核独立进行。
 
 检查本机私有状态文件 `asset-research/spare-repair.json` 了解最近一轮结果、暂停原因、当日补齐点数。按交易日核对 `stock_history_jobs` 的完整分钟数，日线按 `cycles.sqlite3` 中的有效回执检查。上游空包不会生成分钟或把当日标记为完整。
+
+### 每日资金动向历史
+
+现有资金采集器保留工作日 08、16、19、20、21 时第 18 分钟的当期采集。15:10 后每三分钟和 0 至 7 时每十分钟检查最近 60 个实际交易日，每个渠道每轮最多处理一个历史交易日。没有缺口时无上游请求。沪深数据的有效分页保存在服务器私有目录，只有校对末页、沪深样本和买卖金额一致性后才发布。南向采用港交所当日记录，明确休市和缺报分开处理。两类金额保留各自币种。检查 relay/capital-flows/history-progress.json 和 quote-output/capital-flows/overview.json，不能用定时器运行次数代替补齐日期数。

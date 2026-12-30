@@ -3,8 +3,12 @@ Description=Refresh post-close capital flows and retry delayed releases
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 08,16,19,20,21:18:36 Asia/Shanghai
+# The original :18 wake always refreshes current disclosures. The other
+# windows only fill missing fields in prior sessions, one day per channel.
+OnCalendar=*-*-* 15..23:01/3:12 Asia/Shanghai
+OnCalendar=*-*-* 00..07:01/10:12 Asia/Shanghai
 Persistent=true
-AccuracySec=15s
+AccuracySec=500ms
 
 [Install]
 WantedBy=timers.target

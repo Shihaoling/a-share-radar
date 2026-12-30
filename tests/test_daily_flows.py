@@ -115,3 +115,67 @@ class TestDailyFlows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestIdleRepair(unittest.TestCase):
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        from datetime import datetime
+        import flow_history
+        self.worker=flow_history
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root=Path(temp.name)
+        self.now=datetime.fromisoformat("2026-12-30T16:20:00+08:00")
+        self.end="2026-12-29"
+        self.days=list(flows.sessions(self.end,60))
+        self.path=self.root/"capital-flows/overview.json"
+        self.path.parent.mkdir()
+        self.put(26)
+
+    def put(self,n):
+        packet=flows.merge(self.end,{},[dict(date=d,a={"date":d,"matched":5200},
+                             south={"date":d,"closed":True}) for d in self.days[:n]])
+        self.path.write_text(json.dumps(packet))
+        return packet
+
+    def test_repair_extends_beyond_existing_26_sessions(self):
+        def a(day,*args):return {"date":day,"matched":5000}
+        def south(day):return {"date":day,"closed":True}
+        for _ in range(34):
+            self.worker.run(self.root,self.root/"history","stub",clock=lambda:self.now,read_a=a,read_south=south)
+        out=json.loads(self.path.read_text())
+        self.assertEqual([d["date"] for d in out["history"]],list(reversed(self.days)))
+        self.assertEqual(self.worker.plan(out,{},self.now),{})
+        self.assertIsNone(self.worker.run(self.root,self.root/"history","stub",clock=lambda:self.now,
+                          read_a=lambda *args:self.fail("no gap"),read_south=lambda *args:self.fail("no gap")))
+
+    def test_backoff_is_per_day_and_per_channel(self):
+        def a(day,*args):return {}
+        status=self.worker.run(self.root,self.root/"history","stub",clock=lambda:self.now,read_a=a,
+                                read_south=lambda day:{"date":day,"closed":True})
+        packet=json.loads(self.path.read_text())
+        self.assertNotIn("a",packet["history"][0])
+        self.assertTrue(packet["history"][0]["south"]["closed"])
+        self.assertEqual(self.worker.plan(packet,status,self.now),dict(a=self.days[27],south=self.days[27]))
+        self.assertEqual(self.worker.plan(packet,{},self.now),dict(a=self.days[26],south=self.days[27]))
+        self.assertFalse(self.worker.allowed(self.now.replace(hour=14)))
+        self.assertFalse(self.worker.allowed(self.now.replace(minute=18)))
+
+    def test_replay_confirmed_page_and_never_release_truncation(self):
+        from pipeline.stock_api import _Failure
+        samples=sample_rows()
+        calls=[]
+        def initial(query,*args):
+            if query["offset"]:raise _Failure("busy",deferred=True)
+            return samples[:2000]
+        with self.assertRaises(_Failure):
+            self.worker.domestic(DAY,self.root,self.now,"test",initial)
+        def next_page(query,*args):
+            offset=query["offset"]
+            calls.append(offset)
+            return samples[offset:offset+2000]
+        result=self.worker.domestic(DAY,self.root,self.now,"test",next_page)
+        self.assertEqual(result["matched"],len(samples))
+        self.assertEqual(calls,[2000,4000,len(samples)])
+        with self.assertRaises(_Failure):
+            self.worker.domestic(DAY,self.root,self.now,"test",lambda *args:samples[:200])

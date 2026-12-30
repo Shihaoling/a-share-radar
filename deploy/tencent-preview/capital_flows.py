@@ -446,4 +446,13 @@ def collect(quotes=QUOTES, cache=CACHE, now=None, fetch=request):
 
 
 if __name__ == "__main__":
-    collect()
+    import sys
+    now=shanghai_now()
+    if sys.argv[1:]==["--scheduled"] and now.minute!=18:
+        import flow_history
+        try:
+            flow_history.run(QUOTES,CACHE,APIS["moneyflow"])
+        except (_Failure,OSError,ValueError,KeyError,TypeError) as exc:
+            print("history deferred",exc.code if isinstance(exc,_Failure) else type(exc).__name__,flush=True)
+    else:
+        collect(now=now)
