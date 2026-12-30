@@ -678,6 +678,11 @@ class Published:
                                                        "fact_status": review.get("fact_status")})
         ranked = ([articles[v] for v in visible if v in articles] if visible is not None else
                   sorted(articles.values(), key=lambda item: (item[0], item[1]), reverse=True)[:14])
+        if not terms and not requested and visible is None and ranked:
+            from agency_news import media
+            featured=[v for v in articles.values() if (self.now-v[1]).total_seconds()<=86400 and media(v[2],self.now)]
+            first=sorted(featured,key=lambda item:item[1],reverse=True)[:2]
+            ranked=(first+[v for v in ranked if v not in first])[:14]
         if terms or requested or visible and len(visible)==1:
             for _, _, row, fields in ranked[:4]:
                 filename = sha256(row["id"].encode()).hexdigest() + ".json"
@@ -1039,10 +1044,11 @@ class Published:
         return Evidence("场外公募", "/funds/otc.html", latest, len(matches), facts)
 
     def policy(self, terms, requested):
+        import agency_news
         snapshot = self.load(self.out, "policy-watch.json")
         today = self.now.date().isoformat()
         rows, links = [], {}
-        for raw in snapshot.get("items", []):
+        for raw in agency_news.policy_rows(self,snapshot.get("items", [])):
             if not isinstance(raw, dict) or not isinstance(raw.get("title"), str):
                 continue
             day = date_of(raw.get("date"))
@@ -1051,6 +1057,9 @@ class Published:
             row = classify(raw)
             score = relevance(terms, row.get("title"), row.get("source"), row.get("topic"), row.get("stage"),
                               row.get("excerpt"))
+            office=agency_news.release(row)
+            if office and terms and any(t in agency_news.ALIASES[n] for t in terms for n in office["agencies"]):
+                score=max(score,2)
             if score or not terms:
                 entry = project(row, ("title", "date", "source", "topic", "stage", "regional", "draft"))
                 if url := government_link(row.get("url")):
@@ -1071,8 +1080,8 @@ class Published:
                                                             "hs300_change_pct":round(diff,2)}
                     if isinstance(row.get("excerpt"), str) and row["excerpt"].strip():
                         entry["excerpt"] = " ".join(row["excerpt"].split())[:140]
-                rows.append((score, day, entry))
-        rows.sort(key=lambda item: (item[0], item[1]), reverse=True)
+                rows.append((score, day, entry, bool(office)))
+        rows.sort(key=lambda item: (item[0], item[1],item[3]), reverse=True)
         publications = [r[2] for r in rows[:12]]
         return Evidence("政策动向", "/#news-policy", max((r[1] for r in rows), default=""), len(rows),
                         {"publications": publications,

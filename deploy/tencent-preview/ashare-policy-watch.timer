@@ -2,6 +2,9 @@
 Description=Refresh policy releases away from the market collection slots
 [Timer]
 OnCalendar=*-*-* 7..22:17:52 Asia/Shanghai
+# Only the original :17:52 turn uses the shared relay. Other turns read official public lists.
+OnCalendar=*-*-* 7..22:01/5:38 Asia/Shanghai
+OnCalendar=*-*-* 00..06,23:01/30:38 Asia/Shanghai
 AccuracySec=1s
 Persistent=true
 [Install]

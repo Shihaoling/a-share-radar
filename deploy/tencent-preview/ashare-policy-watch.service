@@ -10,7 +10,7 @@ Environment=PYTHONPATH=/opt/ashare-radar-preview/runtime
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=RADAR_SERVICE_GATE_FILE=/var/lib/ashare-radar-preview/relay/rate-gate.json
 LoadCredential=primary-data-token:/etc/ashare-radar-preview/primary-data-token
-ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/policy_watch.py
+ExecStart=/var/lib/ashare-radar-preview/venv/bin/python /opt/ashare-radar-preview/deploy/tencent-preview/policy_watch.py --scheduled
 TimeoutStartSec=180
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -1334,3 +1334,50 @@ body:has(#overview-map[open]) #overview-jump::after {transform:translateY(2px) r
   #app #overview-trend .panel-tools .segmented~.segmented {grid-area:3/1/4/-1}
   #app #overview-trend .panel-tools .cycle-launch {grid-area:2/3;justify-self:end}
 }
+
+/* A single brief, discrete slide. No perpetual transform or blur layer. */
+#app .agency-ribbon {
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;
+ margin:0;padding:6px 10px 6px 15px;min-width:0;min-height:48px;
+ border:1px solid var(--workspace-edge);border-radius:15px;
+ background:linear-gradient(102deg,color-mix(in srgb,var(--workspace-accent) 8%,transparent),transparent 52%),var(--workspace-base);
+ color:var(--market-ink);font-size:13px;line-height:1.45
+}
+#app .agency-ribbon[hidden],#app .agency-controls[hidden] {display:none}
+.agency-label,.agency-date,.agency-controls {display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.agency-label {color:var(--workspace-accent);font-weight:650;letter-spacing:.04em}
+.agency-ribbon svg {pointer-events:none}
+.agency-label svg {width:19px;height:19px}
+.agency-story {
+ display:grid;min-width:0;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+ padding:5px 4px 5px 13px;position:relative;column-gap:11px;color:inherit;text-decoration:none;
+}
+.agency-story::before {position:absolute;inset:22% auto 22% 0;width:1px;background:var(--workspace-edge);content:''}
+.agency-headline {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:520}
+.agency-office {white-space:nowrap;font-weight:650;color:var(--market-ink)}
+.agency-date,.agency-count {font-variant-numeric:tabular-nums;font-size:12px;color:var(--market-muted)}
+.agency-count {min-width:33px;text-align:center}
+.agency-controls {gap:2px}
+#app .agency-controls button {
+ color:var(--market-muted);width:31px;height:31px;min-width:0;min-height:0;border:0;
+ border-radius:9px;background:none;display:grid;place-items:center;padding:0;box-shadow:none;cursor:pointer;
+}
+#app .agency-controls button:is(:hover,:focus-visible) {color:var(--workspace-accent);background:var(--workspace-tint)}
+.agency-story:is(:hover,:focus-visible) .agency-headline {text-decoration:underline;text-underline-offset:3px}
+.agency-story:focus-visible,.agency-controls button:focus-visible {outline:2px solid var(--workspace-accent);outline-offset:2px}
+@media (max-width:1130px) {
+ #app .agency-ribbon {column-gap:5px;padding-left:12px}
+ .agency-story {column-gap:8px;padding-left:9px}
+ .agency-count {min-width:31px}
+}
+@media (max-width:810px) {
+ #app .agency-ribbon {grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:6px 10px 8px 13px;min-height:87px;border-radius:14px}
+ .agency-label {grid-row:1;grid-column:1;font-size:12px}
+ .agency-controls {grid-row:1;grid-column:2}
+ .agency-story {grid-column:1/-1;grid-row:2;grid-template-columns:minmax(0,1fr) auto;gap:4px;padding:0}
+ .agency-story::before {display:none}
+ .agency-office {min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis}
+ .agency-headline {grid-area:2/1/3/-1;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.5;min-height:3em}
+ .agency-date {font-size:11.5px}
+ #app .agency-controls button {width:34px;height:33px}
+}

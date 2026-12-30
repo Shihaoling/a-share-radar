@@ -236,4 +236,11 @@ def collect(output=OUTPUT):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=OUTPUT)
-    collect(parser.parse_args().output)
+    parser.add_argument("--scheduled",action="store_true")
+    args=parser.parse_args()
+    now=shanghai_now()
+    if args.scheduled and now.minute!=17:
+        import agency_news
+        agency_news.refresh(now,args.output,get_text,PBC,csrc_rows,publish)
+    else:
+        collect(args.output)

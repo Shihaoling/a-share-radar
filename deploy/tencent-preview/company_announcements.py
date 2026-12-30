@@ -384,6 +384,20 @@ def summarize_announcements(private, public, credentials, now):
                 publish_announcements(public,current,latest,shanghai_now())
 
 
+def head_only(now, trading, sessions):
+    """A confirmed day can be extended with one overlapping head every five minutes.
+
+    Preserve a full reconciliation twice per hour off session, including 15:03.
+    An unconfirmed head goes back to the deep queue in the next ten-minute slot.
+    """
+    if trading or now.minute%10==8:
+        return True
+    if now.minute%30==3:
+        return False
+    today=sessions.get(now.date().isoformat(),{})
+    return bool(today.get("complete") and today.get("timestamp_schema")==TIMESTAMP_SCHEMA)
+
+
 def main():
     now = shanghai_now()
     credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
@@ -398,7 +412,7 @@ def main():
     trading = market_session(now)["phase"] in {"morning","afternoon","closing_auction"}
     with private.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        collect_announcements(private,public,credentials,now,quick=scheduled and (trading or now.minute % 10 == 8),
+        collect_announcements(private,public,credentials,now,quick=scheduled and head_only(now,trading,mapping(private)),
                               book=shared_ledger())
     if not scheduled:
         summarize_announcements(private,public,credentials,now)

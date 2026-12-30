@@ -122,6 +122,16 @@ class FeedTests(unittest.TestCase):
         disclosures.publish_announcements(path,saved,"2026-12-28",later)
         self.assertEqual(self.rows("10:00")["公告采集"]["status"],"missing")
 
+    def test_full_disclosure_walk_shares_off_hours_with_idle_collection(self):
+        now=datetime.fromisoformat(self.now+"T15:03:28+08:00")
+        old={self.now:dict(complete=True,timestamp_schema=disclosures.TIMESTAMP_SCHEMA)}
+        slots=list(range(3,60,5))
+        self.assertEqual([m for m in slots if not disclosures.head_only(now.replace(minute=m),False,old)],[3,33])
+        self.assertFalse(disclosures.head_only(now.replace(minute=13),False,{}))
+        self.assertFalse(disclosures.head_only(now.replace(minute=43),False,{self.now:{"complete":False}}))
+        self.assertTrue(disclosures.head_only(now.replace(minute=8),False,{}))
+        self.assertTrue(disclosures.head_only(now.replace(hour=14,minute=32),True,{}))
+
     def test_announcement_transport_error_keeps_receipt_but_a_valid_empty_poll_advances(self):
         public = self.state/"quote-output/company-announcements.json"
         public.parent.mkdir()

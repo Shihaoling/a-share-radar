@@ -1368,6 +1368,12 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
     if store is None:
         store=snapshots(now)
     if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
+            and packet.get("suggested_skill") in (None,"policy","news","market")):
+        import agency_news
+        if bulletin:=agency_news.bulletin(store,packet["question"]):
+            emit("step",label="核对部门发布与媒体转述",detail="按发布日期去重，保留原文入口")
+            return finish(bulletin[0],bulletin[1],items=bulletin[2],tour=None)
+    if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
             and packet.get("suggested_skill") in (None,"instrument","funds","otc_funds","metrics","valuations")
             and re.search("分红|派息|派现|现金股息|除息|除净|股权登记日|发放日", packet["question"])):
         import research_dividends

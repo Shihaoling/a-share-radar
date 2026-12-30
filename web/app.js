@@ -1386,6 +1386,7 @@ function render(){
   const quoteFocus=focus?.matches?.('.index-select, .sw-tile, .overview-leader, [data-overview-focus]')?focus.id:null;
   const view=currentPageView();
   if(relayOnly&&!state.demo&&state.page==='overview')overviewIndexSessions=overviewSessionKey();
+  if(state.page!=='overview')agencyRibbon.reset();
   const {d,cov,body,conflict}=pageWithAvailableData(view),current=pages.find(x=>x[0]===state.page)||pages[0];
   const nav=mainNav(state.page);
   const sidebar=h('aside',{class:'sidebar'},h('div',{class:'brand'},h('button',{type:'button',class:'brand-symbol',title:'一叶小舟','aria-label':'观澜 一叶小舟'},icon('logo',23)),h('div',{class:'brand-text'},h('h1',{},'观澜'),h('small',{},'市场研究'))),nav,pageMenuButton(),document.getElementById('shore-art')?.content?.cloneNode(true),h('div',{class:'side-bottom'},h('div',{class:'small-divider'}),relayOnly&&!state.demo?[
@@ -2357,6 +2358,26 @@ function personalWatch(){
  watchDOM={node,data,page:watchPage,failed:watchFailed};
  return node;
 }
+// Load the optional reader only for an occupied overview. Its URL checks precede rendering.
+const agencyRibbon=(()=>{
+ let widget,busy;
+ function update(){
+  if(widget){widget.update();return;}
+  if(busy||!state.agencyNews?.items?.length||!relayOnly||state.demo||state.page!=='overview')return;
+  busy=import('/agency-news.js?v=4ef739e54b0b8c27').then(({createRibbon})=>{
+   widget=createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state});
+   const anchor=document.getElementById('agency-anchor');
+   if(anchor&&state.page==='overview'&&!state.demo)anchor.replaceWith(widget.mount());
+  }).catch(()=>{}).finally(()=>{busy=null;});
+ }
+ function mount(){
+  if(!relayOnly||state.demo)return null;
+  if(widget)return widget.mount();
+  update();
+  return h('div',{id:'agency-anchor',hidden:true});
+ }
+ return {update,mount,reset:()=>widget?.reset()};
+})();
 function overview(d,partial=false){
  const {items,selected}=overviewIndices(d);
  const pulse=overviewPulse();
@@ -2400,7 +2421,7 @@ function overview(d,partial=false){
       bonds:shown('bonds')&&state.chinaBondYields,etf:shown('etf')&&state.etfShareMoves,
       reading:state.marketReading,prior:priorMainlandSession},h,s,link):null;
  if(partial)return {items,selected,blocks,order,shown,volumeButton,drawTrend,glance,comparison};
- return h('div',{class:'market-overview'},h('h2',{class:'sr-only'},'市场总览'),
+ return h('div',{class:'market-overview'},h('h2',{class:'sr-only'},'市场总览'),agencyRibbon.mount(),
   h('section',{id:'overview-indices',class:'overview-section','aria-labelledby':'overview-indices-title'},
    h('header',{class:'overview-section-head'},h('div',{class:'overview-index-heading'},h('h3',{id:'overview-indices-title'},'大盘指数'),isGlobalIndex(selected)?globalSessionHours(selected):volumeButton),
     h('div',{class:'index-actions'},
@@ -2968,6 +2989,8 @@ const feeds=[
    Object.hasOwn(policyQuestions,row.topic)&&Boolean(safeURL(row.url)))&&record(p.sources)},
  reportIndexFeed,
  announcementWeekFeed,
+ {file:'agency-news',key:'agencyNews',label:'部门动态',interval:300000,pages:['overview'],source:'agency_news',
+  valid:p=>quoteTime(p.generated_at)!==null&&records(p.items)&&p.items.length<=12},
  {file:'market-reading',key:'marketReading',label:'市场简评',interval:30000,pages:['overview'],source:'minimax_market_reading',
   valid:validMarketReading},
  {file:'weekend-brief',key:'weekendBrief',label:'周度简报',interval:300000,pages:['overview','news'],source:'weekend_market_brief',
@@ -3075,6 +3098,7 @@ function visiblePublication(spec){
  if(spec.pages&&!spec.pages.includes(state.page))return false;
  if(spec.key==='marketFundamentals'||spec.key==='chinaBondYields')return relayOnly&&!state.demo&&Boolean(window.GuanlanFundamentals);
  if(spec.key==='etfShareMoves'||spec.key==='dailyFlows')return relayOnly&&!state.demo;
+ if(spec.key==='agencyNews')return relayOnly&&!state.demo;
  if(spec.key==='policyWatch')return relayOnly&&!state.demo&&['news','news-policy'].includes(newsPageView.section);
  if(spec===reportIndexFeed)return relayOnly&&!state.demo;
  if(spec===announcementWeekFeed){
@@ -3468,6 +3492,10 @@ async function updatePublication(spec,read){
   }
   task.failures=0;task.retryAt=0;
   if(spec===dashboardFeed||spec===overviewDashboardFeed)state.loading=false;
+  if(spec.key==='agencyNews'){
+   if(!document.hidden&&visiblePublication(spec))agencyRibbon.update();
+   return;
+  }
   const minutes=spec.key==='cloudDaily'&&value&&value.bars===previous?.bars;
   if(!state.demo&&visiblePublication(spec)&&(value||failures)){
    const key=minutes&&!failures&&state.page==='overview'
@@ -3485,7 +3513,9 @@ async function updatePublication(spec,read){
   const delay=Math.min(300000,15000*2**Math.min(5,failures));
   task.retryAt=Math.max(Date.now()+delay,error.retryAt||0);
   if(spec===dashboardFeed||spec===overviewDashboardFeed)state.loading=false;
-  if(!failures&&!state.demo&&visiblePublication(spec))renderPublicationChange();
+  if(!failures&&!state.demo&&visiblePublication(spec)){
+   if(spec.key==='agencyNews')agencyRibbon.update();else renderPublicationChange();
+  }
  }finally{
   task.pending=false;
   task.controller=null;
@@ -3534,7 +3564,7 @@ function refreshFeed(spec,regular){
   if((overviewCacheKeys.has(spec.key)||deskCacheKeys.has(spec.key))&&olderOverviewSnapshot(next,previous))return null;
   if(next.trade_date&&previous?.trade_date&&next.trade_date<previous.trade_date)return null;
   if(['etfShareMoves','chinaBondYields'].includes(spec.key)&&previous?.as_of>next.as_of)return null;
-  if(spec===trendFeed&&previous?.generated_at>next.generated_at)return null;
+  if((spec===trendFeed||spec.key==='agencyNews')&&previous?.generated_at>next.generated_at)return null;
   if(['minuteRecovery','indexRecovery','sectorQuotes','sectorReference'].includes(spec.key)&&previous?.trade_date===next.trade_date&&quoteTime(next.generated_at)<quoteTime(previous.generated_at))return null;
   if(['sectorCatalog','thsCatalog'].includes(spec.key)&&previous?.as_of>next.as_of)return null;
   if(spec.key==='sectorHot'&&previous?.trade_date===next.trade_date&&snapshotTime(next)<snapshotTime(previous))return null;
@@ -3583,7 +3613,7 @@ function overviewCoreFeed(spec){
    !/2g/.test(window.navigator?.connection?.effectiveType);
  return spec.key==='overviewIndexIntraday'||spec.key==='minuteRecovery';
 }
-const overviewNextKeys=['marketReading','weekendBrief','economicCalendar','cloudDaily','marketFundamentals','relayStocks','overviewData',
+const overviewNextKeys=['marketReading','agencyNews','weekendBrief','economicCalendar','cloudDaily','marketFundamentals','relayStocks','overviewData',
  'dailyFlows','chinaBondYields','etfShareMoves','relayIntraday','minuteRecovery','sectorHot','thsCatalog'];
 let overviewCoreReady=Promise.resolve();
 async function loadOverviewFeeds(specs,read=refreshFeed){
