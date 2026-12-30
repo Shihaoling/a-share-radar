@@ -45,11 +45,11 @@ class Opportunities(unittest.TestCase):
                 for second in (22,52):
                     t=at.replace(second=second)
                     lanes=([relay_common.collection_due(t), relay_common.collection_due(t,announcements=True),
-                            t.minute%10 in (1,3,4,8,9)] if second==22 else [not i%2])
+                            t.minute%10 in (1,3,4,8,9)] if second==22 else [not i%2,t.minute==17])
                     self.assertEqual(sum(lanes)+bool(spare.slot(t)),1,t)
                     count+=bool(spare.slot(t))
                     self.assertIsNone(spare.slot(t+timedelta(seconds=2)))
-        self.assertEqual(count,144)
+        self.assertEqual(count,140)
         self.assertIsNone(spare.slot(NOW.replace(hour=12)))
 
     def test_no_overwriting_observations_or_future_or_conflicting_bars(self):
@@ -87,6 +87,18 @@ class Opportunities(unittest.TestCase):
         self.db.execute("insert into receipts values(?,?)",(job.key(),NOW.timestamp()+3600))
         second=spare.archive_job(self.db,NOW,[CODE])
         self.assertEqual(second.feed,"daily_basic")
+
+    def test_complete_returned_schema_and_alternate_time_field(self):
+        c=spare.SpareClient(NOW)
+        for stamp in ("time","trade_time"):
+            fields=["ts_code",stamp,"close","vol","amount"]
+            row=[CODE,DAY+" 09:32:00",10,253,2530]
+            r=c.decode_rows(dict(code=0,data=dict(fields=fields,items=[row])),spare.LIVE,primary=True)
+            self.assertEqual(spare.completed(r,CODE,NOW),{(CODE,"09:32"):10})
+        with self.assertRaises(_Failure):
+            c.decode_rows(dict(code=0,data=dict(fields=["price"],items=[[1]])),spare.LIVE,primary=True)
+        with self.assertRaises(_Failure):
+            c.decode_rows(dict(code=2002),spare.LIVE,primary=True)
 
     def test_lock_and_preemption(self):
         with patch.dict(spare.os.environ,{"RADAR_SERVICE_GATE_FILE":str(self.root/"gate.json")}), \

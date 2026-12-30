@@ -15,13 +15,13 @@ from research_valuation import read_packet
 import stock_minute_recovery as stock
 
 LIVE = "rt_min_daily"
-MINUTE_FIELDS = "ts_code,freq,time,close"
+MINUTE_FIELDS = "ts_code,freq,time,open,close,high,low,vol,amount"
 GUARD_SECONDS = 1.3
 
 
 def slot(now):
     m = now.hour*60 + now.minute
-    if not (570 <= m < 690 or 780 <= m < 900):
+    if not (570 <= m < 690 or 780 <= m < 900) or now.minute==17:
         return None
     if now.minute % 2 == 1:
         second = 52
@@ -38,6 +38,38 @@ class SpareClient(_Client):
     def __init__(self, now):
         super().__init__("", {"max_requests":1, "timeout_seconds":7, "budget_seconds":9}, now)
         self.request_fields = {LIVE:MINUTE_FIELDS, "stk_mins":"ts_code,trade_time,close"}
+
+    def decode_rows(self, payload, api, *, primary=False):
+        if api!=LIVE or not isinstance(payload,dict) or payload.get("code")!=0:
+            return super().decode_rows(payload,api,primary=primary)
+        data=payload.get("data")
+        keys=data.get("fields") if isinstance(data,dict) else None
+        # Some forwards always return the whole minute row, irrespective of
+        # projection. Accept only a complete, known schema with a dated clock.
+        if isinstance(keys,list) and all(isinstance(k,str) for k in keys):
+            allowed=set(MINUTE_FIELDS.split(","))|{"trade_time","trade_date","volume","pre_close","change","pct_chg"}
+            print("minute schema",sorted(allowed.intersection(keys)),len(keys),flush=True)
+            if (len(keys)==len(set(keys)) and set(keys)<=allowed and {"ts_code","close"}<=set(keys)
+                    and len({"time","trade_time"}.intersection(keys))==1):
+                self.request_fields[LIVE]=",".join(keys)
+        rows=super().decode_rows(payload,api,primary=primary)
+        output=[]
+        for row in rows:
+            stamp=row.get("time",row.get("trade_time"))
+            if not isinstance(stamp,str):
+                continue
+            day=row.get("trade_date")
+            if day:
+                if str(day).replace("-","")!=self.now.strftime("%Y%m%d"):
+                    continue
+                if len(stamp)==8:
+                    stamp=self.now.date().isoformat()+" "+stamp
+            # The request fixes 1MIN. Reject a reported different frequency.
+            if not output:
+                print("minute response",len(rows),"clock length",len(stamp),
+                      "dated",stamp.startswith(self.now.date().isoformat()),"frequency",row.get("freq") in (None,"1MIN","1min"),flush=True)
+            output.append(dict(row,time=stamp,freq=row.get("freq","1MIN")))
+        return output
 
     def reserve(self, api, options):
         gate = Path(os.environ["RADAR_SERVICE_GATE_FILE"])
@@ -161,7 +193,7 @@ def live(root,now,client,state):
                     rows=client.request_primary(LIVE,{"ts_code":code,"freq":"1MIN"})
                 except _Failure as exc:
                     if not exc.deferred:
-                        delay=7*86400 if exc.code in ("api_denied","authorization_denied","invalid_payload") else 600
+                        delay=7*86400 if exc.code in ("api_denied","authorization_denied") else 600
                         state["pause"]=now.timestamp()+max(delay,exc.retry_seconds or 0)
                         state["reason"]=exc.code
                     raise
@@ -170,6 +202,7 @@ def live(root,now,client,state):
                 if not n:
                     state.update(pause=now.timestamp()+1800,reason="no_valid_live_bars")
                 else:
+                    state.pop("pause",None)
                     state.pop("reason",None)
                     state["filled"]=state.get("filled",0)+added
                 return f"{LIVE} {code} valid={n} missing_filled={added}"
@@ -217,8 +250,13 @@ def dispatch(state,now):
             if slot(now):
                 record=read_packet(path)
                 if record.get("date")!=now.date().isoformat():
-                    record={k:record[k] for k in ("pause","reason") if k in record}
+                    record={k:record[k] for k in ("pause","reason","schema") if k in record}
                     record["date"]=now.date().isoformat()
+                # Only a schema failure from the old projection is superseded.
+                # Shared transport, permission and host holds are never touched.
+                if not record.get("schema") and record.get("reason")=="invalid_payload":
+                    record.pop("pause",None)
+                record["schema"]=2
                 try:
                     result=live(root,now,client,record)
                     record["result"]=result
