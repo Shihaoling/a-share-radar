@@ -22,7 +22,7 @@ let artRequest,styleRequest,revision=0,tone,palette,badge,illustration,animation
 
 // On ordinary days the pavilion uses the season's colours without loading artwork.
 function graphics(){
-  return artRequest??=import('./festival-scenes.js?v=b38c6f000e5ff6f7').then(module=>{
+  return artRequest??=import('./festival-scenes.js?v=980e82cacc99bded').then(module=>{
     ({tone,palette,badge,illustration,animation,atmosphere,motionName}=module);
   });
 }
@@ -30,7 +30,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=a143382210348277';
+    css.href='/festivals.css?v=be57d0e5e2ac125b';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -217,7 +217,7 @@ function show(fest){
       for(const panel of [harbour,panorama,mini])paint(panel,artwork);
     }else if(standalone){
       standalone.classList.add('festival-wordmark');
-      charm.title=fest.name+' · 查看岁时画册';
+      charm.title=fest.name+' 查看岁时画册';
       charm.setAttribute('aria-label',charm.title);
       charm.append(panorama);
       paint(panorama,illustration(fest,day));
@@ -233,9 +233,9 @@ function show(fest){
   if(isWorkbench){
     // Do not replace a report, security or other page's live title.
     if(originalTitle.includes('A股研究工作台'))
-      document.title=fest?originalTitle.replace('观澜','观澜 · '+fest.name):originalTitle;
+      document.title=fest?originalTitle.replace('观澜','观澜 '+fest.name):originalTitle;
     const label=fest?.seal||'岁时';
-    const action=fest?(sample?'预览 · ':'')+fest.name+' · 查看岁时画册':'查看岁时画册';
+    const action=fest?(sample?'预览 ':'')+fest.name+' 查看岁时画册':'查看岁时画册';
     for(const b of [seal,small]){
       b.title=action;b.setAttribute('aria-label',action);
       b.textContent=label;
@@ -320,7 +320,7 @@ async function openAlbum(ev){
   const playBtn=button('fest-play','',()=>play(view,selected));
   const close=button('fest-close','×',()=>dialog.close());
   close.setAttribute('aria-label','关闭岁时画册');close.autofocus=true;
-  meta.append(el('span','','观澜 · 岁时'),date);
+  meta.append(el('span','','观澜 岁时'),date);
   copy.append(meta,title,poem);
   hero.append(view,copy,playBtn,close);
 
@@ -349,7 +349,7 @@ async function openAlbum(ev){
     paint(view,illustration(f,day));
     title.textContent=f.name;
     poem.replaceChildren(...f.caption.split('，').map(s=>el('span','',s)));
-    date.textContent=year+' · '+period(f.id);
+    date.textContent=year+' '+period(f.id);
     view.querySelector('.festival-effect')?.remove();
     playBtn.textContent=motionName(f);
     apply.textContent=active===f?'正在使用':'本次预览';
@@ -368,7 +368,7 @@ async function openAlbum(ev){
       item.classList.toggle('fest-today',todays.includes(f.id));
       const dates=book.dates.get(f.id);
       item.append(el('span','',f.name),el('small','',dates?.length?stamp(dates[0]):period(f.id)));
-      item.title=f.name+' · '+period(f.id);
+      item.title=f.name+' '+period(f.id);
       grid.append(item);
     }
     select(initial||options.find(f=>f===active)||options.find(f=>todays.includes(f.id))||

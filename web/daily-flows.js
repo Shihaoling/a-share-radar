@@ -95,7 +95,7 @@
         show(Math.max(0,Math.min(points.length-1,Math.floor(points.length*(e.clientX-bounds.left)/bounds.width))));
       });
       const chart=h('div',{id:'flow-chart'},
-        h('div',{class:'flow-chart-head'},h('strong',{},label+' · 每日净买入'),readout),bars,
+        h('div',{class:'flow-chart-head'},h('strong',{},label+' 每日净买入'),readout),bars,
         h('div',{class:'flow-axis'},h('span',{},visible[0].date.slice(5)),h('span',{},day.date.slice(5))));
       const counts=days.map(d=>d.a?.matched).filter(Number.isInteger);
       const coverage=counts.length===span?[...new Set([Math.min(...counts),Math.max(...counts)])].join('–')+' 只':'样本待齐';
@@ -419,7 +419,7 @@
     const fresh=Boolean(open&&stamp&&!stale&&(!failed||viaBrowser));
     const lastDay=p?.date!==day;
     const checking=stamp==='15:00:00'&&!lastDay&&(p?.closing==='pending'||!p?.closing&&hm<'15:02');
-    const status=failed&&!viaBrowser?'更新暂缓':!p||!stamp?'等待更新':lastDay?'最近交易日':stale?'数据延迟':fresh&&viaBrowser?'盘中 · 直连':
+    const status=failed&&!viaBrowser?'更新暂缓':!p||!stamp?'等待更新':lastDay?'最近交易日':stale?'数据延迟':fresh&&viaBrowser?'盘中 直连':
       hm>='15:00'?(checking?'收盘核对中':stamp==='15:00:00'?'已收盘':'等待收盘数据'):open?(stamp?'盘中':'等待更新'):'午间休市';
     const signature=[p?.collected_at,p?.points?.length,Boolean(live),status,pick,period,day,stamp].join('|');
     if(!force&&version===signature)return;
@@ -429,7 +429,7 @@
     tabs.children[0].id='order-minutes';tabs.children[1].id='order-days';
     setActive(tabs,period);
     const caption=h('div',{class:'flow-caption'},h('span',{class:fresh?'ord-status on':'ord-status'},
-      status+' · '+(p?.date||day)+(stamp?' '+stamp:'')+' · 沪深两市'));
+      status+' '+(p?.date||day)+(stamp?' '+stamp:'')+' 沪深两市'));
     if(!p){
       const wait=failed?'分时资金暂时无法读取':live?'等待当日首笔沪深资金数据':'正在读取沪深资金流向…';
       intraday.replaceChildren(caption,h('p',{class:'inline-note'},wait));
@@ -450,7 +450,7 @@
     }
     function choose(i,n){inspecting=false;pick=i;period=n;paintLive(true);}
     const info=h('details',{class:'flow-info','data-reader-key':'order-flow-method'},
-      h('summary',{},'东方财富 · 统计口径'),
+      h('summary',{},'东方财富 统计口径'),
       h('p',{},'沪深两市，单位为人民币亿元。主力为超大单与大单之和，不重复计入。表格是当日累计额，净流入为流入减流出。'),
       h('p',{},'分时曲线显示当日累计净流入，缺报时用实际采到的同源快照补充。收盘核对期间，图表末点与表格同步，金额可能随集合竞价结算更新。近 20 日显示每天收盘净额。盘后统计另按个股分档汇总，口径可能有差异。'),
       h('p',{},'盘中云端数据落后超过 1 分钟，查看本卡片时会尝试直连东方财富。直连结果只保留在本页。'),

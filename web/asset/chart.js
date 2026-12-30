@@ -178,7 +178,7 @@ window.AssetChart = (() => {
       header.append(el('h2','', '行情走势'),modes);
       this.readout=el('div','ac-readout'); this.time=el('span','ac-time');
       this.primary=el('strong','ac-current'); this.change=el('span','ac-change'); this.context=el('span','ac-context');
-      this.change.title='涨跌幅 · 相对上一交易日收盘';
+      this.change.title='涨跌幅 相对上一交易日收盘';
       this.previous=control('‹',()=>this.step(-1),'ac-arrow','上一个采样点');
       this.next=control('›',()=>this.step(1),'ac-arrow','下一个采样点');
       const arrows=el('span','ac-arrows'); arrows.append(this.previous,this.next);
@@ -195,7 +195,7 @@ window.AssetChart = (() => {
       this.selector.value=this.study;
       this.selector.addEventListener('change',()=>{this.study=this.selector.value;this.draw();});
       const subhead=el('div','ac-study-head'); this.studyValue=el('strong','ac-study-value');
-      this.relativeTitle=el('span','ac-relative-title','相对沪深300 · 涨跌差（百分点）');
+      this.relativeTitle=el('span','ac-relative-title','相对沪深300 涨跌差（百分点）');
       subhead.append(this.selector,this.relativeTitle,this.studyValue); this.sub=el('div','ac-plot ac-study-plot');
       this.subpanel.append(subhead,this.sub);
       this.note=el('div','ac-note');
@@ -272,7 +272,7 @@ window.AssetChart = (() => {
         const memberDay=partial?members.sample_trade_date:members?.trade_date;
         const recovered=members?.historical_recovered_count;
         const basis=partial?'仅代表已有报价的成分股':'成分股等权涨跌幅采样' +
-          (Number.isInteger(recovered)&&recovered>0?` · 历史分钟补采 ${recovered} 点`:'');
+          (Number.isInteger(recovered)&&recovered>0?` 历史分钟补采 ${recovered} 点`:'');
         this.modes.members.hidden=this.officialSector&&!complete&&!partial;
         this.modes.members.textContent=partial?'部分成分分时':'成分股分时';
         this.memberChart=read({intraday:{measure:'constituent_change_pct',day:memberDay,partial,
@@ -341,7 +341,7 @@ window.AssetChart = (() => {
       const peak=daily && this.points.find(r=>r.day===dd?.peak_day);
       const trough=daily && this.points.find(r=>r.day===dd?.trough_day);
       const showDrop=peak && trough && peak.x<trough.x && positive(dd.pct);
-      if(showDrop)this.legend.append(el('span','ac-key ac-dd-key','最大回撤 '+label(dd.pct,'%')+' · '+peak.day.slice(5)+' 至 '+trough.day.slice(5)));
+      if(showDrop)this.legend.append(el('span','ac-key ac-dd-key','最大回撤 '+label(dd.pct,'%')+' '+peak.day.slice(5)+' 至 '+trough.day.slice(5)));
       if(this.points.length) {
         this.mainGuides=this.plot(this.main,this.field,daily?['ma20']:[],baseline,false,showDrop?[peak,trough]:null);
       } else {
@@ -359,7 +359,7 @@ window.AssetChart = (() => {
       if(!daily&&days.test(data.intraday.day))note.push(data.intraday.day);
       const source=daily?data.daily.basis_label:(data.intraday.basis_label||data.intraday.basis);
       if(typeof source==='string'&&source)note.push(source);
-      this.note.textContent=note.join(' · ');this.note.hidden=!this.note.textContent;
+      this.note.textContent=note.join(' ');this.note.hidden=!this.note.textContent;
       this.display();
     }
     plot(host,field,extra,base,small,drop) {
@@ -423,7 +423,7 @@ window.AssetChart = (() => {
         if(data.daily.basis==='reference_linked' && positive(row.raw_close))context.push('原始收盘 '+label(row.raw_close));
       }
       if(row?.coverage)context.push(`样本 ${row.coverage[0]}/${row.coverage[1]} 只`);
-      this.context.textContent=context.join(' · ');
+      this.context.textContent=context.join(' ');
       // The server keys the spread to the asset observation, not to its benchmark tick.
       const paired=!daily && row ? data.relativeByTime.get(row.id) : null;
       const studyMissing=row&&(daily?inspectStudy&&!finite(row[this.study]):data.relative.length&&!paired);

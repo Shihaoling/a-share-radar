@@ -140,8 +140,8 @@
     const entries = item.evidence;
     const heading = node('div', undefined, 'holdviz-evidence-head');
     const close = action('收起', () => { filters.sector=''; industryView(output.parentElement, packet); });
-    heading.append(node('h4', item.name + ' · 持仓依据'), close);
-    const cap = node('p', item.companies.size + ' 家本期披露公司 · ' +
+    heading.append(node('h4', item.name + ' 持仓依据'), close);
+    const cap = node('p', item.companies.size + ' 家本期披露公司 ' +
       (prior ? item.comparable + ' 条可比，其中增持 ' + item.increases + ' 条、减持 ' + item.decreases + ' 条、持平 ' + item.flat + ' 条' : '本期具名记录 ' + item.count + ' 条'), 'holdings-caption');
     const wrap = node('div', undefined, 'holdings-overflow');
     wrap.setAttribute('data-list-scroll','holding-evidence-'+item.name);
@@ -159,7 +159,7 @@
     };
     for (const entry of entries.slice((filters.evidencePage-1)*pageSize,filters.evidencePage*pageSize)) {
       const tr = body.insertRow(), r = entry.row;
-      tr.insertCell().append(link(r.name || r.code, '/asset/?type=stock&code=' + encodeURIComponent(r.code)), node('small',r.code + ' · ' + r.holder));
+      tr.insertCell().append(link(r.name || r.code, '/asset/?type=stock&code=' + encodeURIComponent(r.code)), node('small',r.code + ' ' + r.holder));
       if (prior) disclosureCell(tr.insertCell(), entry.previous, prior.period);
       disclosureCell(tr.insertCell(), entry.current, packet.period);
       if (prior) {
@@ -201,7 +201,7 @@
       list, item => metric === 'value' ? item.value : item.companies.size, metric === 'value' ? yuan : n => n + ' 家',
       item => item.companies.size + ' 家，' + item.coverage + '/' + item.count + ' 条有期末价格',select,'stock');
     const total = list.reduce((s,r) => s+r.count,0), covered = list.reduce((s,r) => s+r.coverage,0);
-    dist.append(node('p', '期末 ' + packet.period + ' · 披露 ' + total + ' 条，' + covered + ' 条可按 A 股收盘价折算。', 'holdviz-foot'));
+    dist.append(node('p', '期末 ' + packet.period + ' 披露 ' + total + ' 条，' + covered + ' 条可按 A 股收盘价折算。', 'holdviz-foot'));
     const grids = node('div', undefined, 'holdviz-grid'); grids.append(dist);
     if (prior) {
       const dir = filters.direction;
@@ -210,11 +210,11 @@
       const change = ranking('季度持仓变化',
         picker('持仓变化排序',[['netUp','净增持额'],['netDown','净减持额'],['up','增持合计'],['down','减持合计'],['flat','持平记录']],dir,v => redraw('direction',v)),
         list, score, dir === 'flat' ? n => n + ' 条' : yuan, item =>
-          '增持 ' + item.increases + ' 条 · 减持 ' + item.decreases + ' 条 · 持平 ' + item.flat + ' 条',select,dir === 'netUp' ? 'up' : dir === 'netDown' ? 'down' : dir);
+          '增持 ' + item.increases + ' 条 减持 ' + item.decreases + ' 条 持平 ' + item.flat + ' 条',select,dir === 'netUp' ? 'up' : dir === 'netDown' ? 'down' : dir);
       const comparable = list.reduce((s,r) => s+r.comparable,0);
       const pricedChanges = evidence.filter(e => ['up','down'].includes(e.status) && priced(packet.securities[e.row.code]?.close)).length;
       const allChanges = evidence.filter(e => ['up','down'].includes(e.status)).length;
-      change.append(node('p', prior.period + ' → ' + packet.period + ' · 可比 ' + comparable + ' / ' + evidence.length +
+      change.append(node('p', prior.period + ' → ' + packet.period + ' 可比 ' + comparable + ' / ' + evidence.length +
         ' 条。' + (net ? '行业内的增持额与减持额相抵。' : '') + '增减 ' + allChanges + ' 条，其中 ' + pricedChanges + ' 条可按本期收盘价折算。', 'holdviz-foot'));
       grids.append(change);
     } else {
@@ -252,7 +252,7 @@
       const company = tr.insertCell();
       company.append(link(row.name || row.code, '/asset/?type=stock&code=' + encodeURIComponent(row.code)), node('small', row.code));
       const holder = tr.insertCell();
-      holder.append(node('span', row.holder), node('small', row.table === 'tradable' ? '前十大流通股东 · 流通股份' : '前十大股东 · 总持股'));
+      holder.append(node('span', row.holder), node('small', row.table === 'tradable' ? '前十大流通股东 流通股份' : '前十大股东 总持股'));
       tr.insertCell().textContent = integer.format(row.shares);
       tr.insertCell().textContent = row.total_percent == null ? '—' : percent.format(row.total_percent) + '%';
       tr.insertCell().append(node('span', row.disclosed_on), disclosure(row, packet.period));
@@ -280,7 +280,7 @@
     const packet = periods.find(p => p.period === filters.period) || periods[0];
     filters.period = packet.period;
     const title = node('h2', '国家队持仓');
-    const meta = node('p', '期末 ' + packet.period + ' · 已查 ' + integer.format(packet.companies_scanned) + ' 家 A 股公司的股东披露', 'holdings-caption');
+    const meta = node('p', '期末 ' + packet.period + ' 已查 ' + integer.format(packet.companies_scanned) + ' 家 A 股公司的股东披露', 'holdings-caption');
     const period = node('select');
     period.setAttribute('aria-label', '选择持仓报告期');
     for (const p of periods) {

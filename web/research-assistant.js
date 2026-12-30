@@ -4,7 +4,7 @@
   const page = entry?.dataset.assistantPage;
   if (!page && document.querySelector('meta[name="radar-live-quotes"]')?.content !== 'sxdata') return;
   document.body.insertAdjacentHTML('beforeend', `<div id="research-assistant" hidden>
-    <button id="assistant-toggle" class="assistant-toggle assistant-glass" type="button" title="研究助手 · 上下拖动或用方向键移位" aria-label="研究助手" aria-keyshortcuts="ArrowUp ArrowDown Home End" aria-expanded="false" aria-controls="assistant-dock">
+    <button id="assistant-toggle" class="assistant-toggle assistant-glass" type="button" title="研究助手 上下拖动或用方向键移位" aria-label="研究助手" aria-keyshortcuts="ArrowUp ArrowDown Home End" aria-expanded="false" aria-controls="assistant-dock">
       <span class="assistant-orb" aria-hidden="true"></span>
     </button>
     <div id="assistant-shade" class="assistant-shade" aria-hidden="true" hidden></div>
@@ -208,8 +208,8 @@
       context.page==='sectors'?document.querySelector('#sector-quote-scroll tr.selected th button:not([data-favorite-key])')?.textContent:
       context.page==='report-reader'?document.querySelector('main h1')?.textContent:null;
     const r=context.reading,active=r&&document.getElementById(({index:'fundamental-index-',glance:'glance-',bond:'bond-tenor-'})[r.view]+r.key);
-    const chosen=active&&[r.view==='index'?name:r.view==='bond'?'国债收益率':'A 股速览',active.querySelector('span')?.textContent,r.day].filter(Boolean).join(' · ');
-    const label=[context.section==='indices'?'指数':titles[context.page],context.report_page?'第 '+context.report_page+' 页':'',chosen||section||name||code].filter(Boolean).join(' · ');
+    const chosen=active&&[r.view==='index'?name:r.view==='bond'?'国债收益率':'A 股速览',active.querySelector('span')?.textContent,r.day].filter(Boolean).join(' ');
+    const label=[context.section==='indices'?'指数':titles[context.page],context.report_page?'第 '+context.report_page+' 页':'',chosen||section||name||code].filter(Boolean).join(' ');
     pageLabel.textContent=label;
     pageLabel.title=label;
     pageLabel.hidden=!label;
@@ -285,45 +285,24 @@
   let request, mode, viewer, current, before, loading = false, compression, retrySummaryAt = 0;
   let count = 0, summarized = 0, guestSummary = '', notice = '';
 
+  function displayLabel(text) {
+    return typeof text === 'string' && text.includes('·') ? text.replace(/[ \t　]+·[ \t　]+/g, ' ') : text;
+  }
   function node(tag, className, text) {
     const item = document.createElement(tag);
     if (className) item.className = className;
-    if (text) item.textContent = text;
+    if (text) item.textContent = className==='assistant-message assistant-question' ? text : displayLabel(text);
     return item;
   }
   async function loadCatalog() {
-    const list = get('catalog-entries'), filter = get('catalog-search'), status = get('catalog-status');
     try {
-      let metrics, committed = filter.value, composing = false;
-      function update() {
-        if (committed === filter.value) return;
-        committed = filter.value;
-        if (!metrics) return;
-        if (committed) document.body.style.minHeight = 'calc(100dvh + ' + Math.ceil(window.scrollY) + 'px)';
-        renderCatalog();
-        if (!committed) document.body.style.minHeight = '';
-      }
-      filter.addEventListener('compositionstart', () => { composing = true; });
-      filter.addEventListener('compositionend', () => { composing = false; update(); });
-      filter.addEventListener('input', e => { if (!composing && !e.isComposing) update(); });
-      ({metrics} = await getJSON('metrics'));
-      function renderCatalog() {
-        const query = committed.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-        const shown = metrics.filter(row => (row.label + ' ' + row.key).normalize('NFKC').toLowerCase()
-          .replace(/\s+/g, '').includes(query));
-        status.textContent = shown.length ? shown.length + ' 项指标' : '没有匹配的指标';
-        list.replaceChildren(...shown.map(row => {
-          const card = node('details');
-          card.append(node('summary', '', row.label + (row.unit ? ' · ' + row.unit : '')),
-            node('p', '', row.formula), node('p', '', row.description));
-          return card;
-        }));
-      }
-      renderCatalog();
+      const {showMetrics}=await import('/metrics/catalog.js?v=45cc7d99253dea87');
+      await showMetrics(get,node,getJSON);
     } catch {
-      status.textContent = '暂时无法读取指标口径';
+      get('catalog-status').textContent='暂时无法读取指标口径';
     }
   }
+  let checkingIdentity=false;
   function sync() {
     const busy = Boolean(request || loading);
     const disconnected=!mode&&!busy&&Boolean(notice);
@@ -337,8 +316,8 @@
     older.hidden = !before || turns.hidden;
     historyToggle.hidden = mode !== 'account';
     historyNote.title=mode==='guest'?'未登录时，对话仅保留在当前标签页。':'';
-    historyNote.textContent = notice || (mode === 'account' ? (summarized ? '已压缩前 ' + summarized + ' 轮 · 原文已保存' : '历史保存到当前账号') :
-      mode === 'guest' ? '未登录 · 临时会话' : '正在确认会话');
+    historyNote.textContent = checkingIdentity ? '正在确认会话，可先输入' : notice || (mode === 'account' ? (summarized ? '已压缩前 ' + summarized + ' 轮 原文已保存' : '历史保存到当前账号') :
+      mode === 'guest' ? '未登录 临时会话' : '正在确认会话');
   }
   const latest=get('assistant-latest');
   function updateJump(){
@@ -381,7 +360,7 @@
     scroll.following=requestAnimationFrame(move);
   }
   function answerText(text) {
-    return text.replace(/\bminimax(?:-[a-z0-9][a-z0-9._-]*)?\b/gi, '专属模型')
+    return displayLabel(text).replace(/\bminimax(?:-[a-z0-9][a-z0-9._-]*)?\b/gi, '专属模型')
       .replace(/(^|[。！？\n])\s*(?:以上(?:内容|分析|信息|研判|结论)?仅供参考|(?:以上(?:内容|分析|信息|研判|结论)?|本回答|本分析)不构成(?:任何)?投资建议|投资有风险[，、,]\s*入市需谨慎)[。！! ]*(?=\n|$)/g, '$1').trim();
   }
   let expanded = false, reveal = null;
@@ -406,7 +385,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=a52f65103efe61fb'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=128ff0b7cdabd23f'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;
@@ -428,7 +407,7 @@
     toggle.hidden = dock.hidden = false;
     if (open) {
       prepareViews();
-      if(!page&&!window.GuanlanQuickReads) import('/quick-reads.js?v=f0c594b381e62de0').catch(()=>{});
+      if(!page&&!window.GuanlanQuickReads) import('/quick-reads.js?v=85cbcdff15199c2a').catch(()=>{});
       paintEffort();
       syncPage();
       if (request) close.focus({preventScroll:true});
@@ -544,7 +523,7 @@
           const link=node('a','assistant-ref',hit?'原文 ↗':token);
           link.href=href;
           if(cited.kind==='web')link.classList.add('assistant-web-ref');
-          link.title=[cited.label,cited.basis,cited.date].filter(Boolean).join(' · ');
+          link.title=displayLabel([cited.label,cited.basis,cited.date].filter(Boolean).join(' '));
           link.setAttribute('aria-label','资料 '+ref[1]+' '+link.title);
           link.target='_blank';link.rel='noopener noreferrer';p.append(link);
         }else p.append(document.createTextNode(token));
@@ -601,8 +580,8 @@
     const unique=new Set((sources||[]).map(r=>r.ref)).size;
     const docs=items?.length||0;
     const online=sources?.filter(s=>webHref(s))||[];
-    const caption=online.length?'联网 · '+online[0].publisher+(unique>1?'等 '+unique+' 个来源':' · '+online[0].basis):
-      unique?unique+' 个来源'+(docs?' · '+docs+' 份材料':''):'查看引用资料';
+    const caption=online.length?'联网 '+online[0].publisher+(unique>1?'等 '+unique+' 个来源':' '+online[0].basis):
+      unique?unique+' 个来源'+(docs?' '+docs+' 份材料':''):'查看引用资料';
     const title=node('summary','',caption);
     title.setAttribute('aria-label','查看所用资料与原文，'+caption);
     section.append(title);
@@ -611,14 +590,14 @@
       for (const source of sources) {
         const item = node('li');
         const web=webHref(source);
-        const label = '[' + source.ref + '] ' + source.label + (web?'\u00a0↗':source.date?' · '+source.date:'');
+        const label = '[' + source.ref + '] ' + source.label + (web?'\u00a0↗':source.date?' '+source.date:'');
         const href = referenceHref(source);
         const link = node(href ? 'a' : 'span', '', label);
         if (href) { link.href=href;link.target='_blank';link.rel='noopener noreferrer'; }
         item.append(link);
         if(web){
           item.className='assistant-web-detail';
-          item.append(node('small','',[source.category,source.basis,source.date?'条目标注 '+source.date:'日期未标注'].filter(Boolean).join(' · ')));
+          item.append(node('small','',[source.category,source.basis,source.date?'条目标注 '+source.date:'日期未标注'].filter(Boolean).join(' ')));
         }
         list.append(item);
       }
@@ -635,7 +614,7 @@
         const shot = node('span', 'assistant-shot');
         shot.append(node('span', 'assistant-shot-bar'));
         const body = node('span', 'assistant-shot-body');
-        body.append(node('span', 'assistant-shot-kind', (source.kind || '资料') + (source.date ? ' · ' + source.date : '')));
+        body.append(node('span', 'assistant-shot-kind', (source.kind || '资料') + (source.date ? ' ' + source.date : '')));
         body.append(node('span', 'assistant-shot-title', source.title || ''));
         body.append(node('span', 'assistant-shot-excerpt', (source.excerpt || source.meta || '').slice(0, 86)));
         shot.append(body);
@@ -670,7 +649,7 @@
     }
     dialog.replaceChildren();
     const head = node('div', 'assistant-preview-head');
-    head.append(node('strong', '', (source.kind || '资料') + (source.date ? ' · ' + source.date : '')));
+    head.append(node('strong', '', (source.kind || '资料') + (source.date ? ' ' + source.date : '')));
     const close = node('button', 'assistant-control', '×');
     close.type = 'button';
     close.setAttribute('aria-label', '关闭预览');
@@ -701,7 +680,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=fc240fc7e2ed8508');
+  const guides=()=>import('/assistant-guide.js?v=d7168f58a8f8da07');
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,
@@ -714,7 +693,7 @@
   };
   function openRequestedPages(turn,event,fresh=false){
     if(event.progress?.guide)guides().then(g=>g.attach(turn,event,sourceHref,guideSession,()=>fresh&&expanded&&
-      turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!input.value.trim(),cancelFollow)).catch(()=>{});
+      turns.lastElementChild?.contains(turn.response)&&location.href===turn.url&&!composingDraft&&!input.value,cancelFollow)).catch(()=>{});
   }
   function resumeGuide(){
     try{
@@ -749,7 +728,7 @@
     turn.progress.classList.remove('is-working');
     const duration=Math.max(0,Number.isFinite(elapsed)?elapsed:performance.now()-turn.started);
     const measured=duration<100?'不到 0.1 秒':elapsedLabel(duration);
-    turn.summary.textContent=label+' · '+(clock==='saved'?'处理用时 ':clock==='local'?'本页查得 · 用时 ':'用时 ')+measured;
+    turn.summary.textContent=label+' '+(clock==='saved'?'处理用时 ':clock==='local'?'本页查得 用时 ':'用时 ')+measured;
     turn.progress.open=false;
     turn.readout?.remove();
   }
@@ -767,7 +746,7 @@
         if(!href||!text(row.publisher,40)||!text(row.title,140))continue;
         turn.online=true;
         panel.setAttribute('aria-label','已查到的公开资料');
-        const line=node('div'),link=node('a','',row.publisher+' · '+row.basis+' ↗');
+        const line=node('div'),link=node('a','',row.publisher+' '+row.basis+' ↗');
         link.href=href;link.target='_blank';link.rel='noopener noreferrer';
         const quote=text(row.quote,110)&&row.basis==='页面正文'&&['政务','市场机构'].includes(row.category);
         link.title=row.title;
@@ -786,7 +765,7 @@
         if(!/^\/(?:sector|asset)\/\?/.test(href))continue;
       }else if(!notice&&!story&&catalogs[kind]!==href)continue;
       const quote=page&&text(row.quote,100)?row.quote:'';
-      const label=kind+(catalogs[kind]?'标题':'')+' · '+date+(page?' · 第 '+page+' 页':'');
+      const label=kind+(catalogs[kind]?'标题':'')+' '+date+(page?' 第 '+page+' 页':'');
       const line=node('div'),link=node('a','',label+' ↗');
       link.href=href;link.target='_blank';link.rel='noopener noreferrer';
       link.title=title;
@@ -814,7 +793,7 @@
       const explanation=['服务端处理 '+elapsedLabel(service)];
       if(Number.isFinite(turn.evidenceMs))explanation.unshift((turn.online?'公开资料 ':'站内资料 ')+elapsedLabel(turn.evidenceMs));
       if(Number.isFinite(turn.firstEvent))explanation.unshift('首条响应 '+elapsedLabel(turn.firstEvent));
-      turn.progress.append(node('p','assistant-duration',explanation.join(' · ')));
+      turn.progress.append(node('p','assistant-duration',explanation.join(' ')));
     }
     setComplete(turn,'分析过程 '+turn.steps.children.length+' 步',total,local?'local':'screen');
   }
@@ -841,7 +820,7 @@
       const recent=turn.recent??=[];
       for(const text of recent)turn.readout.append(node('span','',text));
       turn.summary.append(turn.readout);
-      recent.push(detail?event.label+' · '+detail:event.label);
+      recent.push(detail?event.label+' '+detail:event.label);
       if(recent.length>2)recent.shift();
     } else if (event.type === 'answer') {
       turn.readout?.remove();
@@ -910,12 +889,21 @@
     if (!response.ok) throw new Error('读取历史失败');
     return response.json();
   }
-  async function sessionIndex(allowGuest) {
-    const site=allowGuest&&window.GuanlanFavorites;
+  async function sessionIndex(allowGuest,resumeGuest) {
+    const site=(allowGuest||resumeGuest)&&window.GuanlanFavorites;
     const anonymous={mode:'guest',items:[]};
-    if(site?.confirmedGuest?.())return anonymous;
+    if(allowGuest&&site?.confirmedGuest?.())return anonymous;
     const pending=site?.pendingGuest?.();
     if(!pending)return getJSON('conversations');
+    // A tab coming back already issued a fresh session check. Give it a
+    // short head start. A previous tab's cached identity cannot unlock Send.
+    if(resumeGuest){
+      let delay;
+      try {
+        const verified=await Promise.race([pending,new Promise(resolve=>{delay=setTimeout(resolve,180,false);})]);
+        if(verified&&site.confirmedGuest())return anonymous;
+      } finally { clearTimeout(delay); }
+    }
     // Both requests can be in flight on first open. A verified anonymous
     // receipt can finish the guest path. Only the history API may open an account.
     const controller=new AbortController();
@@ -960,13 +948,14 @@
     if (loading || request) return;
     const oldMode = mode;
     const oldViewer = viewer;
+    checkingIdentity = true;
     loading = true;
     turns.hidden = true;
     older.hidden = true;
     notice = '';
     sync();
     try {
-      const result=await sessionIndex(onOpen&&oldMode!=='account');
+      const result=await sessionIndex(onOpen&&oldMode!=='account',!onOpen&&oldMode==='guest');
       if(!['guest','account'].includes(result?.mode)||!Array.isArray(result.items))throw Error('会话状态不可用');
       mode = result.mode;
       viewer = result.viewer;
@@ -995,6 +984,7 @@
       viewer = null;
       notice = '未能确认会话，已保留输入。';
     } finally {
+      checkingIdentity = false;
       loading = false;
       turns.hidden = false;
       delete thread.dataset.resuming;
@@ -1102,7 +1092,7 @@
         // The displayed readout is temporary. Only the authenticated server
         // may confirm the answer, update the history, and return references.
         turn.preview=node('aside','assistant-local-preview');
-        turn.preview.append(node('span','','本页已公布数据 · 正在核对'),
+        turn.preview.append(node('span','','本页已公布数据 正在核对'),
           node('p','',shortcut.answer.replace(/\s*\[1\]$/,'')));
         turn.progress.after(turn.preview);
         scroll(true);

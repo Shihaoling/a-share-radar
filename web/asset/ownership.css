@@ -95,7 +95,7 @@
 .ow .ow-column i{display:block;position:absolute;left:22%;width:56%;top:50%;background:currentColor;border-radius:0 0 3px 3px;opacity:.82}
 .ow .ow-column.ow-up i{top:auto;bottom:50%;border-radius:3px 3px 0 0}
 .ow .ow-column:not(.ow-up):not(.ow-down):not(.ow-missing) i{height:2px!important;background:var(--ow-muted)}
-.ow .ow-missing::after{content:'·';position:absolute;top:0;left:0;right:0;color:var(--ow-muted)}
+.ow .ow-missing::after{content:'—';position:absolute;top:0;left:0;right:0;color:var(--ow-muted)}
 .ow .ow-directory-feed{margin:10px 0}
 .ow .ow-activity{display:grid;grid-template-columns:minmax(90px,1fr) minmax(90px,2fr) minmax(140px,1fr);text-decoration:none;align-items:center;gap:6px 16px;border-bottom:1px solid var(--ow-line);padding:10px 0;color:var(--ow-ink);font-size:14px}
 .ow .ow-activity:hover>div:first-child b{text-decoration:underline}

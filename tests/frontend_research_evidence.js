@@ -9,7 +9,7 @@ const vm = require('node:vm');
   const range=vm.runInNewContext(sections.slice(start,sections.indexOf('function announcementAnalysisCard',start))+';readingRange');
   assert.equal(range({basis:'title',source_chars:0}),'仅据公告标题');
   assert.equal(range({basis:'title',source_chars:1100,pages:[1,3]}),'引文来自公告标题');
-  assert.equal(range({basis:'original',source_chars:1100,pages:[1,1,3]}),'公告原文节选 · 第 1、3 页 · 1,100 字符');
+  assert.equal(range({basis:'original',source_chars:1100,pages:[1,1,3]}),'公告原文节选 第 1、3 页 1,100 字符');
 }
 const source=fs.readFileSync('web/research-assistant.js','utf8');
 function fragment(start,end){

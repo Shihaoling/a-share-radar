@@ -204,8 +204,8 @@
   if(page==='indices'){
     // Same URLs and fetch modes as the router. The browser shares them with
     // the client as soon as it can mount, without executing scripts twice.
-    for(const href of ['/index-room.js?v=0a8d134a16220607','/index-room.css?v=b212a22271012723',
-                       '/market-directory.js?v=9bb10d06ee6ecf3b']){
+    for(const href of ['/index-room.js?v=c935109e0f1176b8','/index-room.css?v=b212a22271012723',
+                       '/market-directory.js?v=77bd2fe8417ee99c']){
       const link=document.createElement('link');
       link.rel='preload';
       link.as=href.includes('.css?')?'style':'script';
@@ -266,7 +266,7 @@
       const stamp=String(Math.floor(rowTime/60)).padStart(2,'0')+':'+String(rowTime%60).padStart(2,'0');
       cursor.setAttribute('x1',x(m));cursor.setAttribute('x2',x(m));
       cursor.style.display='';readout.className='';
-      if(!row){readout.textContent=stamp+' · 未采集到数据';readout.className='opening-rise';return;}
+      if(!row){readout.textContent=stamp+' 未采集到数据';readout.className='opening-rise';return;}
       const delta=Number.isFinite(ref)&&ref>0?(row.value/ref-1)*100:null;
       const change=document.createElement('strong');
       if(delta!==null){
@@ -275,7 +275,7 @@
       }
       readout.replaceChildren(row.stamp+'  '+row.value.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2}),change);
     }
-    const reset=()=>{cursor.style.display='none';readout.className='';readout.textContent=day+' · '+first.stamp.slice(0,5)+'–'+last.stamp.slice(0,5);};
+    const reset=()=>{cursor.style.display='none';readout.className='';readout.textContent=day+' '+first.stamp.slice(0,5)+'–'+last.stamp.slice(0,5);};
     graph.addEventListener('pointermove',e=>{
       const box=graph.getBoundingClientRect(),at=(e.clientX-box.left)/box.width*240;
       const minute=at>239.5?330:at>120?Math.floor(at)+90:at>119.5?120:Math.floor(at);
@@ -387,7 +387,7 @@
     let facts='沪深成交量 '+(volume.trading_volume/1e8).toLocaleString('zh-CN',{maximumFractionDigits:2})+' 亿股';
     const breadth=data.quick?.metrics?.advancing_pct;
     if(breadth?.[0]===volume.date&&Number.isFinite(breadth[1])&&breadth[1]>=0&&breadth[1]<=100)
-      facts+=' · 上涨占比 '+breadth[1].toFixed(1)+'%';
+      facts+=' 上涨占比 '+breadth[1].toFixed(1)+'%';
     details.textContent=facts;
   }
   preview();
@@ -425,14 +425,14 @@
         if(!/^[a-f0-9]{24}$/.test(row.id))continue;
         item.href='./reports/?id='+row.id;
       }
-      date.textContent=row.date+' · '+(policy?[row.stage,row.topic].filter(Boolean).join(' · '):row.broker||'研报');
+      date.textContent=row.date+' '+(policy?[row.stage,row.topic].filter(Boolean).join(' '):row.broker||'研报');
       title.textContent=row.title;
       item.append(date,title);
       box.append(item);
     }
     if(box.childElementCount){
       box.classList.add('opening-library');
-      document.getElementById('opening-facts').textContent=policy?'政策选读 · 点击标题查看原文':'最新研报 · 点击标题阅读';
+      document.getElementById('opening-facts').textContent=policy?'政策选读 点击标题查看原文':'最新研报 点击标题阅读';
     }
   }
   const initial = {

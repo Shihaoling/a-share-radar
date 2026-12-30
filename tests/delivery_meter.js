@@ -118,5 +118,5 @@ env.displayVisitors({arrivals_7d:[{
   kind:'news',day:'2026-12-18',session:'open',source:{n:2},request:{n:5,p50_ms:0,p95_ms:50},
   delivery:{n:5,p50_ms:2000,p90_ms:5000,p95_ms:6000}
 }]});
-assert.deepEqual(cells['visitor-arrivals'].rows[0],['2026-12-18 · 快讯 · 盘中','5','2','样本不足','—','＜0.01 秒 / 0.05 秒','—','2 秒 / 5 秒 / 6 秒']);
+assert.deepEqual(cells['visitor-arrivals'].rows[0],['2026-12-18 快讯 盘中','5','2','样本不足','—','＜0.01 秒 / 0.05 秒','—','2 秒 / 5 秒 / 6 秒']);
 console.log('Anonymous foreground delivery checks passed.');

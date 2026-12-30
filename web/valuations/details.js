@@ -115,20 +115,20 @@ window.GuanlanValuations = (() => {
       const fact=(datedIndex&&facts.find(f=>f.m.as_of===visibleDay))||facts.find(f=>f.now)||facts[0];
       if(!fact){node.textContent=datedIndex?'成交暂不可用':'';node.title='';return;}
       const {m,label,now}=fact;
-      const sample=Number.isInteger(m.sample_count)&&m.sample_count<m.total_count?' · '+m.sample_count+'/'+m.total_count+' 只':'';
+      const sample=Number.isInteger(m.sample_count)&&m.sample_count<m.total_count?' '+m.sample_count+'/'+m.total_count+' 只':'';
       const text=m.turnover_basis?label+'（'+m.turnover_basis+'）':sample?'样本'+label:label;
       const stamp=now?m.as_of.slice(5,16).replace('T',' '):m.as_of.slice(5,10);
       const sameClose=kind==='index'&&visibleDay&&visibleDay===m.as_of&&(!now||reported);
       // Keep both the estimate coverage and its timestamp on the small card.
       // The day can be elided only when it matches the dated quote beside it.
-      const brief=compact&&m.turnover_basis?.match(/^成分估算\s*·\s*(\d+\/\d+)\s*只$/);
+      const brief=compact&&m.turnover_basis?.match(/^成分估算(?:\s*·\s*|\s+)(\d+\/\d+)\s*只$/);
       const time=compact&&now&&m.as_of.slice(0,10)===(visibleDay||quote?.quote_date)?stamp.slice(-5):stamp;
       const prefix=brief?'估算 '+brief[1]:text;
       const amount=fmt(m.value,m.unit,m.key)+sample;
-      const when=sameClose?'':' · '+time;
+      const when=sameClose?'':' '+time;
       if(compact)node.replaceChildren(el('span',prefix),' ',el('span',amount),when?el('span',when):'');
       else node.textContent=prefix+' '+amount+when;
-      node.title=(m.label||text)+' '+fmt(m.value,m.unit,m.key)+sample+' · '+m.as_of;
+      node.title=(m.label||text)+' '+fmt(m.value,m.unit,m.key)+sample+' '+m.as_of;
     }
     if(kind==='fund'&&!cash){
       node.dataset.etfFlow=code;
@@ -139,7 +139,7 @@ window.GuanlanValuations = (() => {
       node.refreshEtfFlow=async()=>{const [daily,live]=await Promise.all([close,read(liveUrl).catch(()=>store.get(liveUrl)?.value||{})]);paint(daily,live.items?.[code]);};
       close.then(daily=>paint(daily,lastLive()));void node.refreshEtfFlow();
     }else{
-      const live={}, at=quote?.turnover_at||quote?.quote_timestamp,turnover_basis=quote?.turnover_basis;
+      const live={}, at=quote?.turnover_at||quote?.quote_timestamp,turnover_basis=quote?.turnover_basis?.replace(/[ \t　]+·[ \t　]+/g,' ');
       if(quote?.provider==='stock_api'&&typeof at==='string'&&(!datedIndex||at.slice(0,10)===visibleDay)
          &&(kind!=='index'||!/^39900[16]\.SZ$/.test(code)||turnover_basis)){
         if(Number.isFinite(quote.amount)&&quote.amount>=0)live.amount={value:quote.amount,unit:'元',as_of:at,turnover_basis};
@@ -203,7 +203,7 @@ window.GuanlanValuations = (() => {
       };
       if(window.GuanlanValuationHistory){ready();return;}
       const tag=document.createElement('script');
-      tag.src='/valuations/history.js?v=3801ac7fe68ded65';
+      tag.src='/valuations/history.js?v=54c4485d78c03c9b';
       tag.onload=ready;
       tag.onerror=()=>{tag.remove();reject(Error('history renderer'));};
       document.head.append(tag);
@@ -237,7 +237,7 @@ window.GuanlanValuations = (() => {
       if(live?.[field]===info&&daily&&daily.as_of.slice(0,10)<info.as_of.slice(0,10)){
         item.append(el('small',daily.as_of.slice(5,10)+' 收盘 '+fmt(daily.value,daily.unit),'val-prior'));
       }
-      if(info.basis||info.source)item.title=[info.source,info.basis].filter(Boolean).join(' · ');
+      if(info.basis||info.source)item.title=[info.source,info.basis].filter(Boolean).join(' ');
       grid.append(item);
     }
     if(grid.childElementCount)box.append(grid);
@@ -348,7 +348,7 @@ window.GuanlanValuations = (() => {
       if((kind==='stock'||kind==='fund')&&host.ownerDocument) {
         const box=el('section','正在读取现金分红…','val-muted');
         body.prepend(box);
-        const open=()=>import('/distributions.js?v=3836445d5d65a5ef').then(m=>m.mount(box,kind,code,read)).catch(()=>{
+        const open=()=>import('/distributions.js?v=05de80e312f23008').then(m=>m.mount(box,kind,code,read)).catch(()=>{
           const retry=el('button','重试');retry.type='button';retry.onclick=open;
           box.replaceChildren('现金分红暂不可用 ',retry);
         });

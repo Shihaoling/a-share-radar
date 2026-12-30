@@ -37,7 +37,7 @@
     const seconds=n=>known(n)?(n/1000).toFixed(2)+' 秒':'—';
     const samples=(data?.overview_24h||[]).filter(item=>item.count>0);
     if($('visitor-timings'))$('visitor-timings').replaceChildren(...(samples.length?samples.map(v=>row(
-      (v.width==='narrow'?'窄屏':'宽屏')+(v.cached?' · 缓存':' · 网络'),
+      (v.width==='narrow'?'窄屏':'宽屏')+(v.cached?' 缓存':' 网络'),
       [count(v.count),seconds(v.ttfb_ms),seconds(v.preview_ms),seconds(v.median_ms),seconds(v.p90_ms),count(v.retried),count(v.waiting),count(v.left)]
     )):[row('暂无样本',Array(8).fill('—'))]));
     const arrivals=data?.arrivals_7d||[];
@@ -49,7 +49,7 @@
       return (all?[50,90,95]:[50,95]).map(p=>duration(metric['p'+p+'_ms'])).join(' / ');
     };
     $('visitor-arrivals')?.replaceChildren(...(arrivals.length?arrivals.map(v=>row(
-      v.day+' · '+(v.kind==='quote'?'指数':'快讯')+' · '+(v.session==='open'?'盘中':'盘外'),
+      v.day+' '+(v.kind==='quote'?'指数':'快讯')+' '+(v.session==='open'?'盘中':'盘外'),
       [count(v.delivery?.n),count(v.source?.n||0),ranges(v.source,v.kind==='news'?10000:1000),
        ranges(v.poll),ranges(v.request,10),ranges(v.paint,10),ranges(v.delivery,1000,true)]
     )):[row('暂无可见更新样本',Array(7).fill('—'))]));
@@ -137,7 +137,7 @@
     const selected=stage==='all'?day:day?.scopes?.[stage];
     const levels=Object.entries(selected?.efforts||{}).map(([k,n])=>effortLabels[k]+'档 '+count(n)).join('，');
     const issues=Object.entries(selected?.failures||{}).sort((a,b)=>b[1]-a[1]).map(([k,n])=>(issueNames[k]||'其他')+' '+count(n));
-    $('model-failures').textContent=selected&&known(selected.samples)?'近 24 小时 · '+count(selected.samples)+' 次有耗时记录'+(levels?' · 思考强度　'+levels:'')+(issues.length?' · 失败原因　'+issues.join('，'):''):'';
+    $('model-failures').textContent=selected&&known(selected.samples)?'近 24 小时 '+count(selected.samples)+' 次有耗时记录'+(levels?' 思考强度　'+levels:'')+(issues.length?' 失败原因　'+issues.join('，'):''):'';
     const observed=day?.observed_seconds;
     const age=observed<60?count(observed)+' 秒':count(Math.floor(observed/60))+' 分钟';
     const coverage=known(observed)&&observed<86400?'秒级计量已覆盖 '+age+'，较长窗口仍在累积。':'';
@@ -151,15 +151,15 @@
     if(item?.public_prompt)body+='\n\n联网检索（自动档短答和独立核验用低档）\n'+item.public_prompt;
     if(item?.computed_prompt)body+='\n\n已有完整计算结果\n'+item.computed_prompt;
     if(item?.retry_prompt)body+='\n\n周报精简重试\n'+item.retry_prompt;
-    if(item?.corrections?.length)body+='\n\n单条复核时按失败原因追加一条\n'+item.corrections.map(s=>'· '+s).join('\n');
+    if(item?.corrections?.length)body+='\n\n单条复核时按失败原因追加一条\n'+item.corrections.map(s=>'— '+s).join('\n');
     $('prompt-template').textContent=body;
-    $('prompt-inputs').textContent=item?'发送材料 · '+item.inputs:'';
+    $('prompt-inputs').textContent=item?'发送材料 '+item.inputs:'';
     const draft=item && drafts.get(item.id);
     $('prompt-note').value=item?(draft?.note??item.note):'';
     options('prompt-effort',item?.reasoning_effort_fixed?[
-      ['', '固定 · '+effortLabel(item.reasoning_effort)],
+      ['', '固定 '+effortLabel(item.reasoning_effort)],
     ]:item?[
-      ['', (item.reasoning_effort?'自动':'默认')+' · '+effortLabel(item.automatic_reasoning_effort||
+      ['', (item.reasoning_effort?'自动':'默认')+' '+effortLabel(item.automatic_reasoning_effort||
         (!item.reasoning_effort_override&&item.reasoning_effort)||item.default_reasoning_effort)],
       ...efforts.map(effort=>[effort,effortLabel(effort)]),
     ]:[],draft?.effort??item?.reasoning_effort_override??'');
@@ -167,7 +167,7 @@
     $('prompt-effort').disabled=promptSaving||!item||item.reasoning_effort_fixed;
     $('prompt-save').disabled=promptSaving||!item;
     $('prompt-stage').disabled=promptSaving;
-    hint('prompt-state',item?.saved_at?'最近保存 '+stamp(item.saved_at)+' · 北京时间':'');
+    hint('prompt-state',item?.saved_at?'最近保存 '+stamp(item.saved_at)+' 北京时间':'');
   }
   function displayPrompts(data){
     if(!Array.isArray(data.stages)||!data.stages.length||!Array.isArray(data.reasoning_efforts))throw Error('模型设置暂不可用。');
@@ -226,7 +226,7 @@
       at=Math.max(0,Math.min(i,last));
       const [sec,value]=samples[at];
       quotaSelection=pin?sec:null;
-      const message=clock(sec)+' · 已用 '+rate(value)+'% · 剩余 '+rate(100-value)+'%';
+      const message=clock(sec)+' 已用 '+rate(value)+'% 剩余 '+rate(100-value)+'%';
       label.textContent=message;
       marker.style.left=(x(sec)/10)+'%';
       marker.style.top=(y(value)/1.3)+'%';
@@ -263,11 +263,11 @@
       state.dataset.open=String(limit.reason==='ok');
       let note='剩余需高于 '+rate(limit.floor)+'%';
       if(limit.reason==='reserve'&&known(limit.eligible_at)&&limit.eligible_at<interval.end)
-        note+=' · 余量不变时，约 '+clock(limit.eligible_at)+' 达标';
+        note+=' 余量不变时，约 '+clock(limit.eligible_at)+' 达标';
       if(limit.reason==='spacing'&&known(limit.eligible_at))
-        note+=' · 节流中，最早 '+clock(limit.eligible_at);
+        note+=' 节流中，最早 '+clock(limit.eligible_at);
       if(limit.reason==='burst'&&known(limit.burst_limit))
-        note+=' · 近 10 分钟已减少至少 '+rate(limit.burst_limit)+' 个百分点';
+        note+=' 近 10 分钟已减少至少 '+rate(limit.burst_limit)+' 个百分点';
       item.append(cell('strong',name),state,cell('small',note));
       rows.push(item);
     }
@@ -276,16 +276,16 @@
   function showBenchmarkChecks(checks,asOf){
     const panel=$('benchmark-checks');
     if(!panel)return;
-    const names={SPX:'标普 500 · 道富',DJI:'道琼斯工业 · 道富',IXIC:'纳斯达克综合 · 富达'};
+    const names={SPX:'标普 500 道富',DJI:'道琼斯工业 道富',IXIC:'纳斯达克综合 富达'};
     const status={pending_close:'待披露收盘日数据',reported:'已核实',partial:'仅部分指标可核实',
       not_disclosed:'来源未披露',unrecognized:'来源格式或基准待核对',fetch_failed:'采集失败',write_failed:'写入失败'};
     const items=Array.isArray(checks)?checks.filter(v=>names[v?.code] && status[v.status]):[];
     panel.hidden=!items.length;
     const stale=entry=>Date.parse(asOf)-Date.parse(entry.checked_at)>30*3600e3;
     const count=items.filter(v=>v.status!=='reported'||stale(v)).length;
-    $('benchmark-checks-title').textContent='美股指数估值披露'+(count?' · '+count+' 项待跟进':'');
+    $('benchmark-checks-title').textContent='美股指数估值披露'+(count?' '+count+' 项待跟进':'');
     $('benchmark-checks-rows').replaceChildren(...items.map(v=>row(names[v.code],[
-      (stale(v)?'检查已过期 · ':'')+status[v.status],v.pe_date||'—',v.yield_date||'—',
+      (stale(v)?'检查已过期 ':'')+status[v.status],v.pe_date||'—',v.yield_date||'—',
       v.close_date||'月度披露',stamp(v.checked_at)])));
   }
   const quotePeriodIds=['quote-cadence-period','quote-quality-period'];
@@ -294,19 +294,19 @@
     stats?.windows?.[quotePeriod]||stats?.periods?.[quotePeriod];
   function showCadence(stats,asOf){
     const names={indices:'大盘指数',industry:'交易所行业',sector:'板块目录',core:'核心股',universe:'全市场个股',
-      estimated:'申万估算',ths:'同花顺成分等权',etf:'ETF 成交与报价 · 全量',etf_active:'ETF · 当日成交额达 1 亿',
-      etf_other:'ETF · 有成交未达 1 亿',etf_zero:'ETF · 零成交',etf_unknown:'ETF · 成交口径待核实'};
+      estimated:'申万估算',ths:'同花顺成分等权',etf:'ETF 成交与报价 全量',etf_active:'ETF 当日成交额达 1 亿',
+      etf_other:'ETF 有成交未达 1 亿',etf_zero:'ETF 零成交',etf_unknown:'ETF 成交口径待核实'};
     const all=Array.isArray(stats?.groups)?stats.groups.filter(g=>g&&Object.hasOwn(names,g.group)):[];
     const rows=quoteRows(stats);
     const series=Array.isArray(rows)?rows.filter(g=>g&&Object.hasOwn(names,g.group)):[];
     $('quote-cadence').hidden=!all.length;
-    $('quote-cadence-title').textContent='行情实际发布间隔'+(all.length?' · '+stats.day:'');
+    $('quote-cadence-title').textContent='行情实际发布间隔'+(all.length?' '+stats.day:'');
     const clock=t=>known(t)&&t<4102444800?stamp(new Date(t*1000).toISOString()).slice(-8):'—';
     const seconds=t=>known(t)?count(t)+' 秒':'—';
     const live=all.filter(g=>known(g.monitored)&&g.monitored>0&&known(g.fresh60)&&g.fresh60<=g.monitored);
     const freshness=$('quote-freshness');
     freshness.hidden=!live.length;
-    freshness.textContent=live.length?'截至 '+stamp(asOf).slice(-8)+'，近 60 秒有新报价　'+live.map(g=>names[g.group]+' '+count(g.fresh60)+' / '+count(g.monitored)).join('　·　'):'';
+    freshness.textContent=live.length?'截至 '+stamp(asOf).slice(-8)+'，近 60 秒有新报价　'+live.map(g=>names[g.group]+' '+count(g.fresh60)+' / '+count(g.monitored)).join('　'):'';
     $('quote-cadence-rows').replaceChildren(...series.map(g=>row(names[g.group],[
       g.pairs?seconds(g.median)+' / '+seconds(g.p95):'—',known(g.within60)?rate(g.within60)+'%':'—',seconds(g.lag90),
       clock(g.from_at)+' – '+clock(g.last_at),count(g.updates),count(g.pairs),
@@ -332,7 +332,7 @@
     if(!stale&&known(info.recent_boards)){
       parts.push(info.recent_boards?'近 3 分钟有报价 '+count(info.recent_boards)+' 个板块':'近 3 分钟尚无有效板块报价');
     }
-    hint('capture-state',parts.join(' · '),stale||!!failed.length||info.recent_boards===0);
+    hint('capture-state',parts.join(' '),stale||!!failed.length||info.recent_boards===0);
   }
   function showQuotePanels(data){
     quoteView=data;
@@ -345,8 +345,8 @@
     const records=quoteRows(quotes);
     const feedGroups=Array.isArray(records)?records.filter(g=>g&&Object.hasOwn(feeds,g.api)):[];
     $('quote-quality').hidden=!quotes?.groups?.length;
-    $('quote-quality-title').textContent='盘中行情请求 · '+stamp(quotes?.through).slice(0,16);
-    $('quote-quality-rows').replaceChildren(...feedGroups.map(g=>row(feeds[g.api]+(g.route==='primary'?' · 主源':' · 历史备用'),[
+    $('quote-quality-title').textContent='盘中行情请求 '+stamp(quotes?.through).slice(0,16);
+    $('quote-quality-rows').replaceChildren(...feedGroups.map(g=>row(feeds[g.api]+(g.route==='primary'?' 主源':' 历史备用'),[
       count(g.ok)+' / '+count(g.requests),count(g.timeout),count(g.limited),count(g.empty),count(g.invalid),
       count(g.other),timeCost(g.median_ms)+' / '+timeCost(g.p90_ms)
     ])));
@@ -389,7 +389,7 @@
             td.dataset.error=String(['failed','partial','interrupted'].includes(v.status));
             const seconds=known(v.seconds)?Math.floor(v.seconds/60)+'分'+String(v.seconds%60).padStart(2,'0')+'秒':'';
             const extra=known(v.missing)?'余 '+count(v.missing)+' 项':'';
-            if(seconds||extra)td.append(cell('small',[seconds,extra].filter(Boolean).join(' · ')));
+            if(seconds||extra)td.append(cell('small',[seconds,extra].filter(Boolean).join(' ')));
             td.title=[stamp(v.at),v.finished_at&&stamp(v.finished_at),v.origin==='journal'?'系统日志':'核对回执'].filter(Boolean).join(' / ');
           }
           tr.append(td);
@@ -401,8 +401,8 @@
     $('recovery-boards').hidden=!rows.length||!!(recovery?.attempts?.day&&recovery.attempts.day!==recovery.day);
     if(rows.length){
       const total=rows.length===recovery.boards_pending&&rows.every(v=>known(v.open_days))?sum(rows,'open_days'):null;
-      $('recovery-boards-title').textContent='同花顺 · '+count(recovery.boards_pending??rows.length)+' 个板块缺日线'+
-        (total?' · 历史合计 '+count(total)+' 条待核':'');
+      $('recovery-boards-title').textContent='同花顺 '+count(recovery.boards_pending??rows.length)+' 个板块缺日线'+
+        (total?' 历史合计 '+count(total)+' 条待核':'');
       const next=Date.parse(recovery.next_check)>Date.now()?'下次全量核对预计从 '+stamp(recovery.next_check)+' 开始。':'';
       $('recovery-boards-note').textContent=(recovery.boards_pending>rows.length?'优先列出 '+rows.length+' 个。':'')+next+
         '长期缺失的板块分批单查。仅统计成分股覆盖达 80% 的估算点，正式日线仍待核实。';
@@ -422,13 +422,13 @@
     const labels={running:'核对中',partial:'部分完成',ready:'已核对',failed:'失败',interrupted:'未完成'};
     const reasons={queue_busy:'写入排队',not_ready:'尚未就绪',database_busy:'数据库繁忙',database_error:'数据库异常',unavailable:'暂时不可用',deferred:'已延后'};
     const steps={minutes:'分时',ledger:'日线核销',sweep:'本轮任务',daily:'日线补采',valuation:'估值补采'};
-    const status=e=>[(e.local?'本地复查 · ':'')+(labels[e.status]||'已核对'),...Object.entries(e.issues||{}).map(([k,v])=>steps[k]+reasons[v])].join(' · ');
+    const status=e=>[(e.local?'本地复查 ':'')+(labels[e.status]||'已核对'),...Object.entries(e.issues||{}).map(([k,v])=>steps[k]+reasons[v])].join(' ');
     const current=attempts?.day||recovery.day, words=[];
     const title=$('recovery-runs-title');
     const online=runs.findLast(e=>e.local===false), lastIssue=e=>['partial','failed','interrupted'].includes(e?.status);
     const both=online?.status==='ready'&&latest?.local&&latest.status==='ready';
     title.textContent=['盘后补采',current,both?'在线核对与本地复查完成':online?'在线'+status(online):null,
-      !both&&latest&&latest!==online?status(latest):null].filter(Boolean).join(' · ');
+      !both&&latest&&latest!==online?status(latest):null].filter(Boolean).join(' ');
     title.classList.toggle('negative',lastIssue(online)||lastIssue(latest));
     const sameDay=current===recovery.day, all=new Map((sameDay?checks:[]).map(e=>[e.at,e]));
     for(const entry of runs)all.set(entry.at,{...all.get(entry.at),...entry});
@@ -472,12 +472,12 @@
     const local=s=>stamp(new Date(s*1000).toISOString());
     const short=s=>local(s).slice(11,16);
     const longest=w=>w.gaps>0?(w.longest_gap>=60?rate(Math.round(w.longest_gap/6)/10)+' 分钟':count(w.longest_gap)+' 秒'):'无';
-    const interval=w=>known(w.max_interval)?'最长间隔 '+rate(w.max_interval)+' 秒 · 超过 45 秒 '+count(w.late_intervals)+' 次':'';
+    const interval=w=>known(w.max_interval)?'最长间隔 '+rate(w.max_interval)+' 秒 超过 45 秒 '+count(w.late_intervals)+' 次':'';
     panel.hidden=!current&&!rows.length;
-    $('quota-health').textContent=current?'最近一期有效采样 '+count(current.samples)+' 次 · '+short(current.first_at)+' 至 '+short(current.last_at)+
-      (interval(current)?' · '+interval(current):'')+' · 最长空档 '+longest(current)+(current.increases?' · 剩余比例回升 '+count(current.increases)+' 次':''):'';
+    $('quota-health').textContent=current?'最近一期有效采样 '+count(current.samples)+' 次 '+short(current.first_at)+' 至 '+short(current.last_at)+
+      (interval(current)?' '+interval(current):'')+' 最长空档 '+longest(current)+(current.increases?' 剩余比例回升 '+count(current.increases)+' 次':''):'';
     $('quota-windows-rows').replaceChildren(...rows.map(w=>row(local(w.start).slice(5,16)+' – '+short(w.end),[
-      rate(w.initial)+'% → '+rate(w.remaining)+'%'+(w.increases?' · 有回升':''),rate(w.minimum)+'%',count(w.samples),interval(w)||'—',longest(w),
+      rate(w.initial)+'% → '+rate(w.remaining)+'%'+(w.increases?' 有回升':''),rate(w.minimum)+'%',count(w.samples),interval(w)||'—',longest(w),
       count(w.requests),known(w.requests)?count(w.token_receipts)+' / '+count(w.requests):'—',count(w.total_tokens)
     ])));
     panel.querySelector?.('table')?.toggleAttribute?.('hidden',!rows.length);
@@ -537,7 +537,7 @@
     const issue=plan?.poll_error;
     const reason={network:'连接失败',response:'响应格式异常',provider:'服务端未返回用量',window:'时间窗或百分比异常',auth:'认证失败',storage:'本机存储异常'};
     const failure=issue&&known(issue.at)&&known(issue.failures)&&Object.hasOwn(reason,issue.reason)?
-      '最近采样 '+stamp(new Date(issue.at*1000).toISOString())+' · '+reason[issue.reason]+' · 连续 '+count(issue.failures)+' 次':'';
+      '最近采样 '+stamp(new Date(issue.at*1000).toISOString())+' '+reason[issue.reason]+' 连续 '+count(issue.failures)+' 次':'';
     box.hidden=!valid&&!failure;
     planHours=0;
     $('quota-rate').textContent='';
@@ -556,23 +556,23 @@
     showCurve(fresh?plan:null);
     bar.hidden=!fresh;
     bar.value=fresh?interval.remaining:0;
-    $('quota-title').textContent=fresh?'剩余 '+rate(interval.remaining)+'% · 已用 '+rate(interval.used)+'%':'等待新读数';
-    const active=fresh&&plan.in_flight?' · '+count(plan.in_flight)+' 次请求处理中':'';
-    const weekly=fresh&&plan.weekly?' · 本周剩余 '+rate(plan.weekly.remaining)+'%':'';
-    $('quota-window').textContent='官方用量更新于 '+at(plan.checked_at)+(fresh?' · 本期 '+planHours+' 小时 · 窗口结束 '+at(interval.end)+weekly+active:'')+(failure?' · '+failure:'');
+    $('quota-title').textContent=fresh?'剩余 '+rate(interval.remaining)+'% 已用 '+rate(interval.used)+'%':'等待新读数';
+    const active=fresh&&plan.in_flight?' '+count(plan.in_flight)+' 次请求处理中':'';
+    const weekly=fresh&&plan.weekly?' 本周剩余 '+rate(plan.weekly.remaining)+'%':'';
+    $('quota-window').textContent='官方用量更新于 '+at(plan.checked_at)+(fresh?' 本期 '+planHours+' 小时 窗口结束 '+at(interval.end)+weekly+active:'')+(failure?' '+failure:'');
     const paused=quotaGroups.filter(([id])=>slots?.[id]===false).map(([,label])=>label);
     const pace=plan.recent;
     const protection=plan.pace==='reserve'?'已为对话保留额度，自动回答调至中档，行情与周报调至低档':
       plan.pace==='fast'?'用量偏快，资讯、公告、研报摘要、周报及选工具的自动档降至低档':'';
     if(fresh&&pace?.seconds>=30&&known(pace.drop)){
       const elapsed=pace.seconds<60?count(pace.seconds)+' 秒':rate(Math.round(pace.seconds/6)/10)+' 分钟';
-      $('quota-rate').textContent='最近 '+elapsed+' · 账户额度减少 '+rate(pace.drop)+' 个百分点';
+      $('quota-rate').textContent='最近 '+elapsed+' 账户额度减少 '+rate(pace.drop)+' 个百分点';
     }
-    if(fresh&&protection&&slots?.chat)$('quota-rate').textContent+=($('quota-rate').textContent?' · ':'')+protection+'，手选档位保留';
+    if(fresh&&protection&&slots?.chat)$('quota-rate').textContent+=($('quota-rate').textContent?' ':'')+protection+'，手选档位保留';
     $('quota-tasks').textContent=expiredHere?'当前读数已过期，等待新读数核对余量和调度状态。':
       !fresh?'额度暂未确认，后台生成暂缓，行情采集仍独立运行。':
       !slots?.chat?'当前套餐额度已用尽，助手仍可直接查阅站内数据。':
-      paused.length?'额度调度 · 暂缓'+paused.join('、'):'额度充足 · 所有环节按优先级错峰运行';
+      paused.length?'额度调度 暂缓'+paused.join('、'):'额度充足 所有环节按优先级错峰运行';
   }
   function showPlanStages(data){
     const stats=planHours&&data.rolling?.plan;
@@ -614,18 +614,18 @@
       const value=v.median<1?'<1 秒':duration(Math.round(v.median));
       return value+(v.n<total?'（'+count(v.n)+' 条）':'');
     };
-    $('news-stages-rows').replaceChildren(...stages.map(v=>row(v.source+(v.lane==='repair'?' · 补采':' · 常规'),
+    $('news-stages-rows').replaceChildren(...stages.map(v=>row(v.source+(v.lane==='repair'?' 补采':' 常规'),
       [count(v.samples),...['arrival','admission','file','digest'].map(k=>timing(v[k],v.samples))])));
     $('news-delay-table').hidden=!items.length;
     $('news-polls').replaceChildren(...polls.map(v=>{
       const item=cell('li','');
       const title=cell('strong',v.source);
       const tail=v.state==='error'?'本次请求未取得有效数据':
-        '接口最新 '+short(v.latest)+' · 有效 '+count(v.valid)+' · 本次收录或补全 '+count(v.added)+(v.state==='partial'?' · 部分返回':'');
+        '接口最新 '+short(v.latest)+' 有效 '+count(v.valid)+' 本次收录或补全 '+count(v.added)+(v.state==='partial'?' 部分返回':'');
       item.append(title,cell('span','查询于 '+short(v.checked)),cell('small',tail));
       return item;
     }));
-    $('news-delay-day').textContent=items.length?[day,'各来源已收录的最新快讯及当日耗时'].filter(Boolean).join(' · '):'';
+    $('news-delay-day').textContent=items.length?[day,'各来源已收录的最新快讯及当日耗时'].filter(Boolean).join(' '):'';
     const titles=items.length?Array.from($('news-delay-table').querySelectorAll('thead th'),th=>th.textContent):[];
     table.replaceChildren(...items.map(v=>{
       const item=row(v.source,[count(v.samples),short(v.published),short(v.received),
@@ -646,7 +646,7 @@
   function renderQueueDays(){
     const current=queueView?.[$('queue-select').value];
     const days=Array.isArray(current?.days)?current.days.slice(0,7):[];
-    $('queue-range').textContent=current?'自 '+stampShort(current.first_at)+' 记录 · 更新于 '+stampShort(current.as_of):
+    $('queue-range').textContent=current?'自 '+stampShort(current.first_at)+' 记录 更新于 '+stampShort(current.as_of):
       queueView?'该队列还没有可核对的记录':'';
     const delta=n=>Number.isFinite(n)?(n>0?'+':'')+numbers.format(n):'—';
     $('queue-days').replaceChildren(...days.map(d=>{
@@ -672,21 +672,21 @@
         lane?.reason==='idle'?'待采集任务确认排期':laneReasons[lane?.reason]||laneReasons.unknown;
       const gate=[state,known(lane?.floor)?'额度预留 '+rate(lane.floor)+'%':null,
         known(lane?.eligible_at)?'下次检查 '+epochClock(lane.eligible_at):null].filter(Boolean);
-      const ready=cell('span',gate.join(' · '));
+      const ready=cell('span',gate.join(' '));
       ready.dataset.ready=String(lane?.reason==='ok');
       const oldest=stats.oldest_at?stampShort(stats.oldest_at)+' 入队':stats.oldest?'披露于 '+stats.oldest:'';
       const today=stats.days?.[0];
       const summary=today?.day&&today.day===stats.as_of?.slice(0,10)?
-        '当日新增 '+count(today.added)+' · 已完成 '+count(today.completed)+' · 到期移出 '+count(today.expired):null;
+        '当日新增 '+count(today.added)+' 已完成 '+count(today.completed)+' 到期移出 '+count(today.expired):null;
       const info=['已到排期 '+count(stats.due),'重要待办 '+count(stats.important_pending),'暂缓 '+count(stats.blocked),
         oldest?'最早待办 '+oldest:null].filter(Boolean);
       li.append(head);
       if(summary)li.append(cell('small',summary));
       if(known(stats.untried)&&known(stats.attempted_pending)&&known(stats.retry_due)){
-        li.append(cell('small','尚未处理 '+count(stats.untried)+' 篇 · 已尝试仍待完成 '+count(stats.attempted_pending)
+        li.append(cell('small','尚未处理 '+count(stats.untried)+' 篇 已尝试仍待完成 '+count(stats.attempted_pending)
           +' 篇，其中 '+count(stats.retry_due)+' 篇已到重试时间'));
       }
-      li.append(cell('small',info.join(' · ')),ready);
+      li.append(cell('small',info.join(' ')),ready);
       return li;
     });
     $('queue-lanes').replaceChildren(...lanes);
@@ -702,7 +702,7 @@
     const lag=seconds=>!known(seconds)?'—':seconds<1?'<1秒':
       seconds<60?count(seconds)+'秒':seconds<3600?(seconds/60).toFixed(1)+'分':(seconds/3600).toFixed(1)+'时';
     const time=v=>v?.n?[lag(v.median),lag(v.p90)].join(' / '):'—';
-    const items=rows.map(v=>row(v.source+' · '+sessionNames[v.session],[count(v.polls),
+    const items=rows.map(v=>row(v.source+' '+sessionNames[v.session],[count(v.polls),
       receipt(v.candidates,v.admitted),receipt(v.projected,v.included),time(v.arrival),time(v.admission),
       time(v.file),time(v.digest)]));
     if(!rows.length&&deliveryView)items.push(row('暂无该时段的样本',Array(7).fill('—')));
@@ -753,7 +753,7 @@
         notes.push(grouped?'单条暂缓，可合并处理至少 3 条符合条件的快讯':'因额度暂缓');
       }
       if(r.complete===false)notes.push('仍在收录');
-      item.append(detail,figures,cell('small',notes.filter(Boolean).join(' · ')));
+      item.append(detail,figures,cell('small',notes.filter(Boolean).join(' ')));
       rows.push(item);
     }
     const n=progress?.news;
@@ -790,23 +790,23 @@
       eligible:'等待下一次实际请求验证恢复情况'};
     $('model-availability').textContent=!status||status.state==='open'?'':
       [status.reason,status.origin,status.attempts>1?'连续 '+status.attempts+' 次':null,description[status.state]]
-        .filter(Boolean).join(' · ');
+        .filter(Boolean).join(' ');
     rolling=minimax.rolling||{};
     options('rolling-stage',[['all','全部环节'],...Object.entries(minimax.scope_labels||{})],$('rolling-stage').value);
     renderRolling();
     const saved=[history.news_analysis,history.training_labels].filter(r=>r && typeof r==='object');
     const tokens=saved.filter(r=>known(r.usage_responses) && r.usage_responses>0);
-    $('as-of').textContent='最近更新 '+stamp(data.as_of)+' · 北京时间';
+    $('as-of').textContent='最近更新 '+stamp(data.as_of)+' 北京时间';
     $('relay-total').textContent=count(primary.cumulative?.requests);
     const costs=primary.latency;
-    $('relay-latency').textContent=costs?.samples?'行情与资讯主接口 · 最近 '+count(costs.samples)+' 次已计时调用，中位 '+timeCost(costs.median_ms)+'，P90 '+timeCost(costs.p90_ms)+'，最慢 '+timeCost(costs.high_ms):'';
+    $('relay-latency').textContent=costs?.samples?'行情与资讯主接口 最近 '+count(costs.samples)+' 次已计时调用，中位 '+timeCost(costs.median_ms)+'，P90 '+timeCost(costs.p90_ms)+'，最慢 '+timeCost(costs.high_ms):'';
     showQuotePanels({publication:data.relay?.publication_timing,quality:data.relay?.intraday_quality,capture:data.relay?.capture,at:data.as_of});
     const checks=Array.isArray(data.relay?.freshness)?data.relay.freshness:[];
     if($('feed-checks')){
       $('feed-checks').hidden=!checks.length;
       const names={ready:'正常',warming:'等待首批',late:'延迟',missing:'缺少观测'};
       const delayed=checks.filter(item=>['late','missing'].includes(item.status));
-      $('feed-title').textContent='采集时效 · '+checks.length+' 项'+(delayed.length?' · 待检查 '+delayed.map(i=>i.name).join('、'):'');
+      $('feed-title').textContent='采集时效 '+checks.length+' 项'+(delayed.length?' 待检查 '+delayed.map(i=>i.name).join('、'):'');
       $('feed-rows').replaceChildren(...checks.map(item=>{
         const date=item.latest?(item.expected?item.latest:stamp(item.latest)):'—';
         return row(item.name,[names[item.status]||'待核对',date,item.expected||item.limit+' 秒',
@@ -819,12 +819,12 @@
     $('relay-limit').textContent=known(primary.limit_per_minute)?'共享上限 '+count(primary.limit_per_minute)+' 次 / 60 秒':'';
     $('model-count').textContent=count(sum(saved,'requests'));
     $('model-tokens').textContent=count(sum(tokens,'total_tokens'));
-    $('token-split').textContent=tokens.length?'输入 '+count(sum(tokens,'input_tokens'))+' · 输出 '+count(sum(tokens,'output_tokens')):'暂无用量回执';
+    $('token-split').textContent=tokens.length?'输入 '+count(sum(tokens,'input_tokens'))+' 输出 '+count(sum(tokens,'output_tokens')):'暂无用量回执';
     $('historical-note').textContent='行情与资讯请求按实际发往主接口的次数累计。模型 Token 按回执统计。';
     const end=Date.parse(data.as_of),start=Date.parse(primary.since);
     const lower=Number.isFinite(end) && Number.isFinite(start) && known(coverage.window_hours)
       ?new Date(Math.max(start,Math.floor(end/60000)*60000-coverage.window_hours*3600000)).toISOString():primary.since;
-    $('coverage').textContent=stamp(lower)==='—'?'主接口明细观测窗口建立中。':'主接口明细 '+stamp(lower)+' 至 '+stamp(primary.through)+' · 北京时间';
+    $('coverage').textContent=stamp(lower)==='—'?'主接口明细观测窗口建立中。':'主接口明细 '+stamp(lower)+' 至 '+stamp(primary.through)+' 北京时间';
     const periodRows=[];
     for(const [service,label] of [[primary,'主接口'],[minimax,'专属模型']]){
       for(const [key,name] of [['trading','盘中'],['other','盘外']]){
@@ -847,11 +847,11 @@
         const span=known(item.indexed)?'可检索 '+count(item.pages)+' 页':
           item.from&&item.through?(item.from===item.through?item.from:item.from+' 至 '+item.through):'季度持仓';
         const progress=known(item.indexed)?count(item.indexed)+' / '+count(item.eligible)+' 篇'+
-          (item.incomplete?' · 部分页 '+count(item.incomplete)+' 篇':'')+(item.deferred?' · 待重试 '+count(item.deferred)+' 篇':''):
+          (item.incomplete?' 部分页 '+count(item.incomplete)+' 篇':'')+(item.deferred?' 待重试 '+count(item.deferred)+' 篇':''):
           known(item.groups)?count(item.complete)+' / '+count(item.groups)+' 组':
-          known(item.reports)?count(item.reports)+' 篇 · 变动 '+count(item.changed)+' 篇':'—';
+          known(item.reports)?count(item.reports)+' 篇 变动 '+count(item.changed)+' 篇':'—';
         const tr=row(item.name,['',span,progress,stamp(item.checked_at),stamp(item.retry_at)]);
-        const label=cell('span',[statusNames[item.state],item.reason].filter(Boolean).join(' · '));
+        const label=cell('span',[statusNames[item.state],item.reason].filter(Boolean).join(' '));
         label.className='source-state';
         label.dataset.state=item.state==='ready'?'ok':item.state==='partial'?'unknown':'error';
         tr.children[1].append(label);
@@ -899,7 +899,7 @@
     $('policy-limit').max=String(Math.min(100,Number.isInteger(next.maximum)?next.maximum:100));
     if(!dirty)$('policy-limit').value=String(next.limit_60s);
     $('policy-limit').disabled=saving;$('policy-save').disabled=saving;
-    const updated=next.updated_at?' · 最近修改 '+stamp(next.updated_at):'';
+    const updated=next.updated_at?' 最近修改 '+stamp(next.updated_at):'';
     hint('policy-state','当前上限 '+count(next.limit_60s)+' 次'+updated);
   }
   async function refresh(settings=true){

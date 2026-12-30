@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="same-origin">
-  <title>管理后台 · 观澜</title>
+  <title>管理后台 观澜</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="../account/account.css?v=927234144ec44be3">
   <link rel="stylesheet" href="./admin.css?v=fb5394b321b112b3">
-  <script defer src="./scheduler.js?v=1691f997af76d686"></script>
-  <script defer src="./admin.js?v=ff14abf07a282490"></script>
-  <link rel="stylesheet" href="../market-theme.css?v=fdf9b6b22618ab84">
+  <script defer src="./scheduler.js?v=df780b658e41f037"></script>
+  <script defer src="./admin.js?v=8fcbdfcf95d44786"></script>
+  <link rel="stylesheet" href="../market-theme.css?v=f1bb0df1b027023d">
   <script src="../market-theme.js?v=fc2a05116f84fdb4"></script>
   <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
   <script defer src="/list-scroll.js?v=433c252152453456"></script>
   <link rel="stylesheet" href="../research-assistant.css?v=61a42bd3c126b26d">
-  <script defer src="../research-assistant.js?v=ae69a502ed6aa786" data-assistant-page="admin"></script>
+  <script defer src="../research-assistant.js?v=841a9e56b25cb974" data-assistant-page="admin"></script>
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script fetchpriority="high" src="/navigation.js?v=aad570091504aa05"></script>
 </head>
@@ -285,17 +285,17 @@
         <div><dt>近 7 天请求</dt><dd id="v-req-7d">—</dd><small>次</small></div>
         <div><dt>近 7 天独立访客</dt><dd id="v-ip-7d">—</dd><small>个 IP</small></div>
       </dl>
-      <details><summary>首页加载体验 · 最近 24 小时</summary>
+      <details><summary>首页加载体验 最近 24 小时</summary>
         <div class="scroll" data-list-scroll tabindex="0" aria-label="首页访问速度分布"><table>
           <thead><tr><th scope="col">屏幕和入口</th><th scope="col">样本</th><th scope="col">首字节</th><th scope="col">首批指数</th><th scope="col">总览中位</th><th scope="col">总览 P90</th><th scope="col">重试</th><th scope="col">15 秒未就绪</th><th scope="col">提前离开</th></tr></thead>
           <tbody id="visitor-timings"></tbody>
         </table></div>
         <p class="section-note">按首页文档是否命中缓存分组。总览耗时按成功显示的样本计算，P90 表示其中 90% 在此时间内显示。超时和提前退出单列，浏览器未收到入口脚本时无法计时。</p>
       </details>
-      <details><summary>新行情与快讯到达时间 · 近 7 日</summary>
+      <details><summary>新行情与快讯到达时间 近 7 日</summary>
         <p class="section-note">按北京时间和 A 股交易时段分组。各阶段展示中位数和 P95，末列增加 P90。每项至少 5 份样本才显示耗时。</p>
         <div class="scroll" data-list-scroll tabindex="0" aria-label="前台可见更新的分段耗时"><table>
-          <thead><tr><th scope="col">日期与时段</th><th scope="col">样本</th><th scope="col">有源时间</th><th scope="col">源时间至文件</th><th scope="col">文件至轮询</th><th scope="col">请求与解析</th><th scope="col">页面呈现</th><th scope="col">文件至呈现 · P50 / P90 / P95</th></tr></thead>
+          <thead><tr><th scope="col">日期与时段</th><th scope="col">样本</th><th scope="col">有源时间</th><th scope="col">源时间至文件</th><th scope="col">文件至轮询</th><th scope="col">请求与解析</th><th scope="col">页面呈现</th><th scope="col">文件至呈现 P50 / P90 / P95</th></tr></thead>
           <tbody id="visitor-arrivals"></tbody>
         </table></div>
         <p class="section-note">每次打开仅对首个符合条件的可见更新抽样。样本来自总览的 A 股指数价格变化和快讯首页的新标题。源时间取报价或消息标注时间，文件时间取本次响应的修改时间。消息可能在后续版本中再次发布。</p>

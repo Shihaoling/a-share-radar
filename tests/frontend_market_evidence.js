@@ -46,7 +46,7 @@ const context={
 vm.createContext(context);
 for(const name of ['market-pulse.js','market-fundamentals.js'])vm.runInContext(file(name),context);
 vm.runInContext([
-  part('function h(tag','function icon('),part('function safeURL(','function go('),
+  part('function displayLabel(','function icon('),part('function safeURL(','function go('),
   part('function marketSignalDetails(','function marketCompass(')
 ].join('\n'),context);
 const source=(id,title,text,props={})=>({id,title,text,date:day,source:'公开数据',...props});
@@ -237,7 +237,7 @@ const plot=node=>node.all('div').find(n=>n.attrs.role==='slider');
   assert.match(page.textContent,/早前简评/);
   const last=await open(page.all('details').find(n=>n.attrs['data-reader-key']==='market-proof-'+day));
   await open(get(last,'checks'));
-  assert.match(last.textContent,/同日对照 · 2026-12-18.*指数方向与多数股票相反/);
+  assert.match(last.textContent,/同日对照 2026-12-18.*指数方向与多数股票相反/);
   await open(get(last,'indices'));
   assert.match(last.textContent,/正式收盘/);
   assert.doesNotMatch(last.textContent,/盘中权重股估算|申万行业/);
@@ -245,7 +245,7 @@ const plot=node=>node.all('div').find(n=>n.attrs.role==='slider');
   assert.match(earlier.textContent,/成文时资料/);
   const weekend={trade_date:next,status:'closed',model:'local',recent_close:{trade_date:day,summary,as_of:stamp,news:[]},
     recent_evidence:original,last_trade_reading:day};
-  assert.match((await draw(weekend)).textContent,/成文时资料 · 2026-12-18/);
+  assert.match((await draw(weekend)).textContent,/成文时资料 2026-12-18/);
   request=async()=>({ok:true,json:async()=>({...weekend,schema_version:1,source:'minimax_market_reading',
     recent_close:{...weekend.recent_close,summary_version:6}})});
   assert.match((await draw({...weekend,model:null,recent_evidence:null})).textContent,/仅列当前公开读数/);
@@ -261,8 +261,8 @@ const plot=node=>node.all('div').find(n=>n.attrs.role==='slider');
   request=async()=>({ok:true,json:async()=>fullBrief});
   const weekly=await open(box);
   assert.equal(fetches,calls+1);
-  assert.match(weekly.textContent,/成文时行情 · 5 个交易日.*2026-12-11.*2026-12-18/);
-  assert.match(weekly.textContent,/指数周涨跌 · 2 项.*申万行业周涨跌 · 31.*ETF 单日份额 · 2026-12-17 → 2026-12-18/);
+  assert.match(weekly.textContent,/成文时行情 5 个交易日.*2026-12-11.*2026-12-18/);
+  assert.match(weekly.textContent,/指数周涨跌 2 项.*申万行业周涨跌 31.*ETF 单日份额 2026-12-17 → 2026-12-18/);
   assert.equal(weekly.all('li').length,0);
   for(const key of ['indices','industries','turnover','etf','outlook'])await open(get(weekly,key));
   assert.match(weekly.textContent,/创业板指.*\+0\.925%.*1,000 → 1,009\.25 点.*-0\.095%.*同起止日/);

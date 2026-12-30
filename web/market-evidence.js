@@ -99,7 +99,7 @@
       if(key!=='spread')return row;
       const rate=yields.get(date),div=row.dividend_yield;
       if(!number(rate)||date===day&&(rate!==signal.bond_yield_10y||div!==signal.dividend_yield))return {date};
-      return {date,spread:div-rate,comparison:'全 A 股息率 '+fmt(div,4)+'% · 10 年国债 '+fmt(rate,4)+'%'};
+      return {date,spread:div-rate,comparison:'全 A 股息率 '+fmt(div,4)+'% 10 年国债 '+fmt(rate,4)+'%'};
     });
     const last=rows.at(-1);
     if(!last||last.date!==day||!number(last[key]))return null;
@@ -130,14 +130,14 @@
     const buttons=options.map(([key,field,date='date'],i)=>{
       const metric=key==='spread'?spread:api.metrics.find(m=>m.key===key);
       const day=signal[date];
-      const label=metric.label+(day!==signal.date?' · '+day:'');
+      const label=metric.label+(day!==signal.date?' '+day:'');
       return h('button',{type:'button',onClick:()=>{
         buttons.forEach((button,j)=>button.setAttribute('aria-pressed',String(i===j)));
         const rows=matchingRows(packet,bonds,signal,key,signal[field],day);
         const method=key==='spread'?'同日全 A 股息率减十年国债收益率。':packet.methodology?.[key];
         output.replaceChildren(rows?api.chart(rows,metric,h,s,{index:true,cursorId:prefix+'-'+key}):
           h('p',{class:'panel-subtitle'},day+' 暂无与读数相符的日线。'),
-          h('small',{},'当前公布口径 · '+(method||metric.label)));
+          h('small',{},'当前公布口径 '+(method||metric.label)));
       }},label);
     });
     heading.append(...buttons);
@@ -173,15 +173,15 @@
     }
     if(week){
       const origin={captured:'成文时行情',matched:'行情与原稿输入一致，补充数值取自核对时记录',current:'原稿未核实，仅列当前同区间读数'};
-      content.append(note(saved?origin[saved.origin]+' · '+saved.sessions.length+' 个交易日。以 '+saved.previous_date+
+      content.append(note(saved?origin[saved.origin]+' '+saved.sessions.length+' 个交易日。以 '+saved.previous_date+
         ' 收盘为基准，统计至 '+through+' 收盘。':'本期暂无可核对的周涨跌数据。'));
-    }else content.append(note(saved?(item.date?'A 股收盘记录':'A 股 · 成文时资料')+' · '+through:
+    }else content.append(note(saved?(item.date?'A 股收盘记录':'A 股 成文时资料')+' '+through:
       '未核对到成文时记录。以下仅列当前公开读数，各自标注日期。'));
 
     function shareMoves(etf){
       if(item.date||!dated(etf?.as_of)||!dated(etf.previous_date)||etf.previous_date>=etf.as_of||
         etf.as_of>through||week&&!saved.sessions.includes(etf.as_of))return;
-      fold('etf',(week?'ETF 单日份额':'ETF 份额')+' · '+etf.previous_date+' → '+etf.as_of,()=>{
+      fold('etf',(week?'ETF 单日份额':'ETF 份额')+' '+etf.previous_date+' → '+etf.as_of,()=>{
         const funds=items(etf.funds).filter(r=>number(r.delta_shares)&&/^\d{6}\.(SH|SZ)$/.test(r.code)).map(r=>{
           const href='/?code='+r.code+'#funds';
           const amount=number(r.nav)&&r.nav>0&&number(r.estimated_net_amount)&&
@@ -191,13 +191,13 @@
           return h('li',{},h('strong',{},local(r.name+' '+r.code,href)),h('span',{title:shares},
             week&&Math.abs(r.delta_shares)>=1e4?scaled:shares),
             h('small',{title:amount?fmt(r.estimated_net_amount)+' 元':null},
-              amount?'单位净值 '+fmt(r.nav,6)+' 元 · 折算 '+money(r.estimated_net_amount):'净值折算暂不可用'));
+              amount?'单位净值 '+fmt(r.nav,6)+' 元 折算 '+money(r.estimated_net_amount):'净值折算暂不可用'));
         });
         for(const [key,label] of [['daily','单日'],['five_day','五日']]){
           const b=etf.broad_market?.[key];
           if(b?.as_of===etf.as_of&&number(b.estimated_net_amount)&&dated(b.previous_date)&&b.previous_date<b.as_of){
-            funds.push(h('li',{},h('strong',{title:fmt(b.estimated_net_amount)+' 元'},'宽基 ETF · '+label+'折算 '+money(b.estimated_net_amount)),
-              h('small',{},b.previous_date+' → '+b.as_of+' · '+b.compared+' / '+b.eligible+' 只')));
+            funds.push(h('li',{},h('strong',{title:fmt(b.estimated_net_amount)+' 元'},'宽基 ETF '+label+'折算 '+money(b.estimated_net_amount)),
+              h('small',{},b.previous_date+' → '+b.as_of+' '+b.compared+' / '+b.eligible+' 只')));
           }
         }
         return [note('两日可比 '+etf.compared+' 只。份额变化 × 当日单位净值，含实物申赎。现金净流入暂无披露。'),
@@ -208,7 +208,7 @@
 
     if(item.date&&saved&&Array.isArray(item.checks)){
       const lines=item.checks.filter(text=>typeof text==='string'&&text).slice(0,3);
-      if(lines.length)fold('checks','同日对照 · '+through,()=>lines.map(note));
+      if(lines.length)fold('checks','同日对照 '+through,()=>lines.map(note));
     }
     function quotes(key,rows){
       const bound=Math.max(...rows.map(r=>Math.abs(r.change_pct)))||1;
@@ -220,15 +220,15 @@
         const bar=value?h('i',{class:value>0?'increase':'decrease'}):null;
         if(bar)bar.style.width='max(2px,'+Math.abs(value)/bound*49+'%)';
         return h('li',{},h('strong',{},local(r.name,href)),
-          h('span',{},!week&&number(r.price)?fmt(r.price,4)+' 点 · ':'',h('b',{class:tone},change+'%')),
+          h('span',{},!week&&number(r.price)?fmt(r.price,4)+' 点 ':'',h('b',{class:tone},change+'%')),
           h('span',{class:'balance-axis','aria-hidden':'true'},bar),
           h('small',{},week?(r.basis==='trend'?'同起止日的趋势窗口':fmt(r.previous_close,4)+' → '+fmt(r.close,4)+' 点'):
-            r.as_of.slice(11,19)+' · '+r.basis));
+            r.as_of.slice(11,19)+' '+r.basis));
       });
       if(key==='indices'){
         for(const move of items(saved.moves)){
           if(move.start?.slice(0,10)!==through||move.end?.slice(0,10)!==through||!number(move.change_pct))continue;
-          cards.push(h('li',{},h('strong',{},move.index+' · 区间变化 '+signed(move.change_pct,3)+'%'),
+          cards.push(h('li',{},h('strong',{},move.index+' 区间变化 '+signed(move.change_pct,3)+'%'),
             h('small',{},move.start.slice(11,19)+' → '+move.end.slice(11,19))));
         }
       }
@@ -240,15 +240,15 @@
         (!item.date||r.basis==='正式收盘'));
       const count=week&&key==='industries'&&saved?.industry_coverage>rows.length?
         saved.industry_coverage+' 个行业中的前后各 3 项':rows.length+' 项';
-      if(rows.length)fold(key,label+(week?'周涨跌':'')+' · '+count+(week?'':' · '+through),()=>quotes(key,rows));
+      if(rows.length)fold(key,label+(week?'周涨跌':'')+' '+count+(week?'':' '+through),()=>quotes(key,rows));
     }
 
-    const releases=rows=>list(rows.map(row=>h('li',{},h('strong',{},row.name+' · '+row.period),
+    const releases=rows=>list(rows.map(row=>h('li',{},h('strong',{},row.name+' '+row.period),
       h('span',{},row.text),h('small',{},row.at.slice(0,16).replace('T',' ')+' 北京时间',
       row.href?economicSource('官方数据',row.href,'text-button',row.period):null))));
     if(week){
       const source=items(saved?.signals).find(r=>r.id==='turnover'&&r.date===through);
-      if(source||number(saved?.amount_vs20))fold('turnover','单日成交额与成交量 · '+through,()=>{
+      if(source||number(saved?.amount_vs20))fold('turnover','单日成交额与成交量 '+through,()=>{
         const cards=[];
         for(const [key,label,render] of [['amount','成交额',v=>money(v,false)],['volume','成交量',v=>fmt(v/1e8)+' 亿股']]){
           const value=source?.[key],base=source?.[key+'_comparison'];
@@ -264,15 +264,15 @@
           cards.push(h('li',{},h('strong',{title:hasValue?exact(value):null},label+(hasValue?' '+render(value):'')),
             number(pct)?h('span',{title:signed(pct,4)+'%'},'较前 20 日中位数 '+pct.toLocaleString('zh-CN',
               {signDisplay:'exceptZero',minimumFractionDigits:1,maximumFractionDigits:1})+'%'):null,
-            usable?h('small',{title:exact(base.median)},base.start+' 至 '+base.through+' · 中位数 '+render(base.median)):null,
+            usable?h('small',{title:exact(base.median)},base.start+' 至 '+base.through+' 中位数 '+render(base.median)):null,
             differs?h('small',{},'收盘记录为 '+signed(recorded,3)+'%，两项读数不一致。'):null));
         }
-        return [note('沪深 A 股 ·（当日读数 ÷ 前 20 个交易日中位数 − 1）× 100%。'),list(cards),
+        return [note('沪深 A 股（当日读数 ÷ 前 20 个交易日中位数 − 1）× 100%。'),list(cards),
           source?curves(source,history(),bonds(),prefix,h,s):null];
       });
       shareMoves(saved?.etf);
       const outlook=week.outlook;
-      if(outlook)fold('outlook','展望资料 · 下个交易日 '+outlook.next_trade_day,()=>{
+      if(outlook)fold('outlook','展望资料 下个交易日 '+outlook.next_trade_day,()=>{
         const indicators=items(outlook.indicators).filter(row=>Date.parse(row.at)<=Date.parse(outlook.cutoff));
         const basis=outlook.market_summary?'本周行情沿用摘要。':'本周行情依据指数和行业数据。';
         const workweek=outlook.news_summary?'工作日资讯和公告沿用摘要。周末样本含快讯 ':
@@ -290,25 +290,25 @@
     if(phase?.date===through&&phase.explanation)content.append(note(phase.explanation));
     for(const row of items(saved?.signals||packet.signals)){
       if(!dated(row.date)||row.date>through)continue;
-      fold(row.id,row.title+' · '+row.date,()=>{
+      fold(row.id,row.title+' '+row.date,()=>{
         const source=row.href==='/#overview'||!row.href?row.source:
           ['/#news-announcements','/#news-holdings'].includes(row.href)?local(row.source,row.href):link(row.source+' ↗',row.href);
         const parts=[h('p',{},row.text)];
         const base=row.amount_comparison;
         if(number(base?.median)&&base.median>0&&base.sessions===20&&dated(base.start)&&dated(base.through)&&
            base.start<=base.through&&base.through<row.date){
-          parts.push(note(base.start+' 至 '+base.through+' · 前 20 个同口径交易日成交额中位数 '+money(base.median,false)+'。'));
+          parts.push(note(base.start+' 至 '+base.through+' 前 20 个同口径交易日成交额中位数 '+money(base.median,false)+'。'));
         }
         const sample=row.history;
         if(dated(sample?.from)&&sample.from<=row.date&&(!sample.through||sample.through===row.date)&&
            Number.isInteger(sample.valid_days)&&sample.valid_days>0&&sample.valid_days<=sample.total_days){
-          parts.push(note(sample.from+' 至 '+row.date+' · 同口径 '+sample.valid_days+'/'+sample.total_days+
+          parts.push(note(sample.from+' 至 '+row.date+' 同口径 '+sample.valid_days+'/'+sample.total_days+
             ' 个交易日。分位为不高于当日读数的样本占比。'));
         }
         if(row.id==='policy'){
           for(const doc of items(row.documents)){
             if(!dated(doc.date)||doc.date>through||!/^https?:\/\/(?:[\w-]+\.)+gov\.cn\//i.test(doc.href))continue;
-            parts.push(h('p',{},link(doc.title+' ↗',doc.href),' · '+doc.date+' · '+doc.source+' · '+doc.stage));
+            parts.push(h('p',{},link(doc.title+' ↗',doc.href),' '+doc.date+' '+doc.source+' '+doc.stage));
           }
           if(!row.documents?.length&&/^https?:\/\/(?:[\w-]+\.)+gov\.cn\//i.test(row.href))parts.push(h('small',{},source));
         }else{
@@ -324,7 +324,7 @@
     }
 
     const indicators=items(saved?saved.released_indicators:packet.released_indicators).filter(row=>dated(row.at?.slice(0,10))&&row.at.slice(0,10)<=through);
-    if(indicators.length)fold('release','已公布经济指标 · '+indicators.length+' 项',()=>[releases(indicators)]);
+    if(indicators.length)fold('release','已公布经济指标 '+indicators.length+' 项',()=>[releases(indicators)]);
     if(!content.querySelector('details'))content.append(note('本期暂无可核对的行情读数。'));
     body.replaceChildren(content);
   };

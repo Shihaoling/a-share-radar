@@ -10,7 +10,7 @@ assert.equal(disclosedBalances({...receipt,financing_balance:1152846000000}),'')
 assert.equal(disclosedBalances({...receipt,financing_by_exchange:{SSE:'1152846000000'}}),'');
 const whole={exchanges:['SSE','SZSE','BSE'],financing_balance:2000000000,
   financing_by_exchange:{SSE:1150000000,SZSE:800000000,BSE:50000000}};
-assert.equal(disclosedBalances(whole),'上交所 11.50 亿元 · 深交所 8.00 亿元 · 北交所 0.50 亿元');
+assert.equal(disclosedBalances(whole),'上交所 11.50 亿元 深交所 8.00 亿元 北交所 0.50 亿元');
 assert.equal(disclosedBalances({...whole,financing_balance:2000000001}),'');
 const day = '2026-12-18', stamp = t=>day+'T'+t+'+08:00';
 const row = {date:day,as_of:stamp('10:00:00'),sh_amount:4,sz_amount:5,trading_amount:9,
@@ -77,8 +77,8 @@ for(const invalid of [{exchanges:undefined},{market_cap:undefined},{financing_ba
   assert.ok(!validReading({...leverage,...invalid},'financing_pct'));
 const handover={...closed.row,estimates:{...row.estimates,observations:{pe_ttm:{as_of:stamp('14:59:55'),stock_count:178}}}};
 ticker.paint(sample('15:00:22',handover));
-assert.equal(ticker.history(partial,'pe_ttm').at(-1).snapshot,'估算 · 14:59:55');
-assert.equal(ticker.history(before,'trading_amount').at(-1).snapshot,'收盘快照 · 15:00:00');
+assert.equal(ticker.history(partial,'pe_ttm').at(-1).snapshot,'估算 14:59:55');
+assert.equal(ticker.history(before,'trading_amount').at(-1).snapshot,'收盘快照 15:00:00');
 for(const as_of of [stamp('15:00:01'),'2026-12-17T15:00:00+08:00',stamp('12:00:00'),'wrong']){
   handover.estimates.observations.pe_ttm.as_of=as_of;
   assert.equal(sample('15:00:22',handover).estimates,null);

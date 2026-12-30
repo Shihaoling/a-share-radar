@@ -110,7 +110,7 @@ window.GuanlanMountRanks = host => {
     if(!m){value.append(node('span','ip-muted','—'));return value;}
     if(m.field==='pe_ttm')value.append(node('small','ip-ttm','TTM'));
     value.append(node('span','',ratio.format(m.value)));
-    value.title=measure(m)+' · '+m.value+' 倍';return value;
+    value.title=measure(m)+' '+m.value+' 倍';return value;
   }
   function rankCell(s,m,key){
     const host=cell('ip-position');
@@ -126,7 +126,7 @@ window.GuanlanMountRanks = host => {
     track.style.setProperty('--at',x.rank+'%');
     const pct=ratio.format(x.rank)+'%';
     line.append(track,node('b','',pct));
-    const desc=key+' 分位 '+pct+' · '+x.first+' 至 '+x.last+' · '+count(s,x);
+    const desc=key+' 分位 '+pct+' '+x.first+' 至 '+x.last+' '+count(s,x);
     line.title=desc;host.append(line);
     if(short(s,x))host.append(node('small','ip-sample',count(s,x)+'样本'));
     return host;
@@ -144,9 +144,9 @@ window.GuanlanMountRanks = host => {
       return box;
     }
     const label=measure(m);
-    box.append(node('strong','',label+'  '+m.value+' 倍 · '+m.date));
+    box.append(node('strong','',label+'  '+m.value+' 倍 '+m.date));
     if(x.count){
-      box.append(node('span','',x.first+' 至 '+x.last+' · '+count(s,x)));
+      box.append(node('span','',x.first+' 至 '+x.last+' '+count(s,x)));
       box.append(node('span','','最低 '+ratio.format(x.low)+'　中位 '+ratio.format(x.median)+'　最高 '+ratio.format(x.high)));
     }else box.append(node('span','','所选区间没有可比较的历史样本。'));
     if(!finite(x.rank))box.append(node('span','',m.value<=0?'本次为非正值，不计算分位。':'历史样本少于 3 个，不计算分位。'));
@@ -158,7 +158,7 @@ window.GuanlanMountRanks = host => {
     const body=cell('ip-facts');
     body.setAttribute('aria-colspan','6');
     const more=node('div','ip-more');
-    const origin=[s.code,source(s),s.frequency==='month'?'月度样本':'日度样本',s.aliases.length?'另用代码 '+s.aliases.join('、'):''].filter(Boolean).join(' · ');
+    const origin=[s.code,source(s),s.frequency==='month'?'月度样本':'日度样本',s.aliases.length?'另用代码 '+s.aliases.join('、'):''].filter(Boolean).join(' ');
     const href=node('a','',s.group==='hk'||s.group==='us'?'查看市场行情 ↗':'查看指数详情 ↗');
     href.href=s.group==='hk'||s.group==='us'?'/?index='+s.code+'#overview':'/asset/?type=index&code='+encodeURIComponent(s.code);
     more.append(node('span','',origin),href);
@@ -215,7 +215,7 @@ window.GuanlanMountRanks = host => {
     $('rows').replaceChildren(...rows);
     const caption=list.length?'共 '+list.length.toLocaleString('zh-CN')+' 个指数':'0 个指数';
     const coverage=k=>list.filter(s=>finite(stat(s[k])?.rank)).length;
-    $('count').textContent=caption+(list.length?' · PE 分位 '+coverage('pe')+' 个 · PB 分位 '+coverage('pb')+' 个':'');
+    $('count').textContent=caption+(list.length?' PE 分位 '+coverage('pe')+' 个 PB 分位 '+coverage('pb')+' 个':'');
     const page=$('page');
     if(page.options.length!==pages){
       page.replaceChildren(...Array.from({length:pages},(_,i)=>new Option((i+1)+' / '+pages,String(i))));

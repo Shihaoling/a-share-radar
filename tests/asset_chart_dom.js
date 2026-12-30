@@ -92,7 +92,7 @@ assert.equal(choices[1].attrs['aria-pressed'],'true');
 assert.equal(main.attrs['aria-valuemax'],'4');
 assert.equal(nodes(main,'ac-area').length,0);
 assert.equal(nodes(main,'ac-drawdown').length,1);assert.equal(nodes(main,'ac-peak').length,2);
-assert.match(words(host),/最大回撤 15.79% · 11-12 至 11-13/);
+assert.match(words(host),/最大回撤 15.79% 11-12 至 11-13/);
 lines=nodes(main,'ac-line').filter(n=>classes(n).includes('ac-average'));
 assert.equal(lines.length,1);assert.equal((lines[0].attrs.d.match(/M/g)||[]).length,2);
 assert.match(main.attrs['aria-valuetext'],/2026-11-13.*涨跌幅 -15\.79%.*MA20 85/);

@@ -86,7 +86,7 @@ function showCollectionCooldown() {
 
 function showMetrics(data) {
   const end = new Date(dateFromKey(data.end_day_exclusive).getTime() - 86400000).toISOString().slice(0, 10);
-  get('scope').textContent = `${data.start_day} 至 ${end} · ${data.total_days} 天 · ${data.source}`;
+  get('scope').textContent = `${data.start_day} 至 ${end} ${data.total_days} 天 ${data.source}`;
   get('message').textContent = `更新于 ${dateTime(data.generated_at)} 北京时间`;
   get('queried').textContent = `${fmt(data.audited_days)} / ${fmt(data.total_days)} 天`;
   get('with-news').textContent = `剩余 ${fmt(data.total_days - data.audited_days)} 天`;
@@ -104,12 +104,12 @@ function showMetrics(data) {
   const labelCooldown = get('label-cooldown');
   labelCooldown.hidden = !data.label_error;
   labelCooldown.textContent = data.label_error
-    ? `标注待重试 · ${dateTime(data.label_retry_at)} 后可重试` : '';
+    ? `标注待重试 ${dateTime(data.label_retry_at)} 后可重试` : '';
   labelCooldown.title = data.label_error || '';
   const archive = data.final_archived_at
-    ? `正式归档已校验 · ${dateTime(data.final_archived_at)}`
-    : `等待正式归档 · 上次阶段导出 ${dateTime(data.export_at)}`;
-  get('sampling').textContent = `最近采集 ${dateTime(data.latest_collection?.checked_at)} · ${archive}`;
+    ? `正式归档已校验 ${dateTime(data.final_archived_at)}`
+    : `等待正式归档 上次阶段导出 ${dateTime(data.export_at)}`;
+  get('sampling').textContent = `最近采集 ${dateTime(data.latest_collection?.checked_at)} ${archive}`;
 }
 
 function showBadge(id, status) {
@@ -120,7 +120,7 @@ function showBadge(id, status) {
 
 function showDetailLine(id, parts) {
   const element = get(id);
-  element.textContent = parts.join(' · ');
+  element.textContent = parts.join(' ');
   element.hidden = parts.length === 0;
 }
 
@@ -128,7 +128,7 @@ function renderDetail(day, inFlight) {
   get('selected-date').textContent = dateFormat.format(dateFromKey(day.day));
   showBadge('collection-status', collectionState(day, inFlight));
   showBadge('label-status', labelState(day));
-  get('collection-summary').textContent = `已核验 ${fmt(verifiedWindows(day))} / ${fmt(day.windows)} 个窗口 · 入库 ${fmt(day.collected)} 条`;
+  get('collection-summary').textContent = `已核验 ${fmt(verifiedWindows(day))} / ${fmt(day.windows)} 个窗口 入库 ${fmt(day.collected)} 条`;
   const sources = [];
   if (day.returned != null) sources.push(`源回包 ${fmt(day.returned)} 条`);
   if (day.occurrences > day.collected) sources.push(`同文不同时间 ${fmt(day.occurrences - day.collected)} 条`);
@@ -190,7 +190,7 @@ function renderCalendar() {
     const button = dateButtons.get(day.day);
     const status = view === 'collection' ? collectionState(day, inFlight) : labelState(day);
     button.dataset.tone = status.tone;
-    button.title = `${day.day} · ${status.label}`;
+    button.title = `${day.day} ${status.label}`;
     button.setAttribute('aria-label', button.title);
     button.setAttribute('aria-pressed', String(day.day === selectedDay));
     if (day.day === selectedDay) renderDetail(day, inFlight);

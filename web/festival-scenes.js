@@ -1,4 +1,4 @@
-// 观澜 · 岁时. Original cut-paper scenes on one 680 × 260 drawing board.
+// 观澜 岁时. Original cut-paper scenes on one 680 × 260 drawing board.
 // The harbour, masthead and full card look through different windows onto it.
 // Shapes are built exclusively from this file's paths and palette, never from
 // user input or market data. No external images, per-frame JS or SVG filters.

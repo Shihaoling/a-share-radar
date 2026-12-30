@@ -172,7 +172,7 @@
       captions,h('div',{class:'bench-frame'},labels,plot),
       h('div',{class:'bench-axis'},h('span',{},axis[0]),h('span',{},mid),h('span',{},axis[end])),
       h('div',{class:'bench-note'},h('span',{},'共同区间 '+axis[0]+' 至 '+axis[end]+
-        ' · 各指数以区间首个共同收盘日为 0%，按价格指数计算。'),
+        ' 各指数以区间首个共同收盘日为 0%，按价格指数计算。'),
         h('span',{},'按收盘价计算最大回撤')),ranking(h,axis,rows));
   }
   function build(h,s,data,code){

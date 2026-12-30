@@ -58,7 +58,7 @@
     }
     if (counts.size < 2) return null;
     return h('p',{class:'fundamental-volume-bases',id:'fundamental-volume-bases'},
-      '区间成交口径 · '+Array.from(counts,([name,count])=>name+' '+count+' 天').join(' · '));
+      '区间成交口径 '+Array.from(counts,([name,count])=>name+' '+count+' 天').join(' '));
   }
 
   function periodRows(rows, period) {
@@ -76,7 +76,7 @@
       const absent=Object.keys(venues).filter(k=>!row.exchanges.includes(k));
       if (absent.length && absent.length<3) {
         const parts=key==='financing_balance'&&disclosedBalances(row);
-        return (parts?parts+' · ':'')+'尚缺'+absent.map(k=>venues[k]).join('、')+'融资余额';
+        return (parts?parts+' ':'')+'尚缺'+absent.map(k=>venues[k]).join('、')+'融资余额';
       }
     }
     if (key!=='trading_volume' && key!=='trading_amount') return '';
@@ -88,17 +88,17 @@
     if (!labels.length) return '';
     const unit=key==='trading_amount'?'亿元':'亿股';
     const disclosed=Number.isFinite(part.reported_after)&&part.reported_after>=0&&ex.some(k=>part.missing[k]<part.counts[k])
-      ?' · 已披露盘后成交 '+(part.reported_after>=1e6?number(part.reported_after,{scale:1e8},2)+' '+unit
+      ?' 已披露盘后成交 '+(part.reported_after>=1e6?number(part.reported_after,{scale:1e8},2)+' '+unit
         :number(part.reported_after,{scale:1},0)+' '+unit.slice(1)):'';
     const values=['SH_A','SH_STAR','主板A股','创业板A股'].map(code=>row.board_amounts?.[code]);
     const extra=key==='trading_amount'&&values.every(v=>Number.isFinite(v)&&v>0)
-      ?' · 另据交易所分板块汇总约 '+number(values.reduce((a,b)=>a+b,0),{scale:1e8},2)+' 亿元（不同口径，不计入曲线）':'';
-    return labels.join('、')+'缺盘后数据 · 仅普通成交 '+number(part.regular,{scale:1e8},2)+' '+unit+disclosed+extra;
+      ?' 另据交易所分板块汇总约 '+number(values.reduce((a,b)=>a+b,0),{scale:1e8},2)+' 亿元（不同口径，不计入曲线）':'';
+    return labels.join('、')+'缺盘后数据 仅普通成交 '+number(part.regular,{scale:1e8},2)+' '+unit+disclosed+extra;
   }
 
   function compareReadings(previous, current, metric) {
     const before=valueOf(previous,metric),after=valueOf(current,metric);
-    const prefix=current.date+' 较 '+previous.date+' · ';
+    const prefix=current.date+' 较 '+previous.date+' ';
     if (before===null || after===null) return prefix+'数据未齐';
     const basis=metric.key==='trading_volume'?'volume_basis':metric.key==='trading_amount'?'amount_basis':null;
     if (basis && (!previous[basis] || previous[basis]!==current[basis]))
@@ -229,7 +229,7 @@
         n++;
         if(values[j]<=value)below++;
       }
-      rank.textContent=n>=5?'区间分位 '+(100*below/n).toFixed(1)+'% · '+n+' 日':'区间分位 —';
+      rank.textContent=n>=5?'区间分位 '+(100*below/n).toFixed(1)+'% '+n+' 日':'区间分位 —';
       return [stats.textContent,rank.textContent].filter(Boolean).join('，');
     }
     function choose(n){
@@ -252,8 +252,8 @@
     const estimated=series.filter(p=>p.row.origin==='估算').length;
     const observations = h('span',{class:'fundamental-coverage',
       title:series.length ? '首末观测日期：'+series[0].row.date+' 至 '+series.at(-1).row.date : undefined},
-      estimated ? '官方 '+(series.length-estimated)+' 日 · 估算 '+estimated+' 日' : index ? series.length+' 期有效观测' : bond ? '有数据 '+series.length+' 天' :
-        '区间共 '+rows.length+' 个交易日 · 有数据 '+series.length+' 天');
+      estimated ? '官方 '+(series.length-estimated)+' 日 估算 '+estimated+' 日' : index ? series.length+' 期有效观测' : bond ? '有数据 '+series.length+' 天' :
+        '区间共 '+rows.length+' 个交易日 有数据 '+series.length+' 天');
     if (!series.length) return h('div',{},observations,h('p',{class:'fundamental-empty'},'所选区间暂无' + name + '数据。'));
     const values = series.map(p => p.row[metric.key]);
     const min = Math.min(...values), max = Math.max(...values);
@@ -302,12 +302,12 @@
         readout.className = Number.isFinite(value) ? '' : 'fundamental-missing';
         let sample = Number.isFinite(value)||bond||index?'':missingReason(row,metric.key);
         if (Number.isFinite(value) && metric.key==='trading_volume') {
-          sample = exchangeVolumes(row,metric)+' · '+(row.volume_basis||'口径未标注');
+          sample = exchangeVolumes(row,metric)+' '+(row.volume_basis||'口径未标注');
         }
         if (Number.isFinite(value) && metric.key==='trading_amount')
-          sample = '沪市 '+number(row.sh_amount,{scale:1e8},2)+' 亿元 · 深市 '+number(row.sz_amount,{scale:1e8},2)+' 亿元 · '+row.amount_basis;
+          sample = '沪市 '+number(row.sh_amount,{scale:1e8},2)+' 亿元 深市 '+number(row.sz_amount,{scale:1e8},2)+' 亿元 '+row.amount_basis;
         if (Number.isFinite(value) && metric.key==='advancing_pct' && Number.isInteger(row.up_count))
-          sample = row.up_count+' 涨 · '+row.down_count+' 跌 · '+row.flat_count+' 平';
+          sample = row.up_count+' 涨 '+row.down_count+' 跌 '+row.flat_count+' 平';
         if (Number.isFinite(value) && ['below_book_pct','pb'].includes(metric.key) && Number.isInteger(row.pb_count))
           sample = '破净 '+row.below_book_count+' / '+row.pb_count.toLocaleString('zh-CN')+' 只正净资产样本';
         if (Number.isFinite(value) && metric.key==='financing_balance')sample=disclosedBalances(row);
@@ -316,13 +316,13 @@
         if (Number.isFinite(value) && metric.key==='financing_pct' && Number.isFinite(row.market_cap))
           sample = '同日 A 股总市值 '+number(row.market_cap,metrics[0],2)+' 万亿元';
         if (Number.isFinite(value) && ['market_cap','financing_pct'].includes(metric.key) && row.market_cap_basis)
-          sample = [sample,row.market_cap_basis].filter(Boolean).join(' · ');
+          sample = [sample,row.market_cap_basis].filter(Boolean).join(' ');
         if (Number.isFinite(value) && (metric.key==='pe_ttm'||metric.key==='dividend_yield')) {
           const count = row[metric.key==='pe_ttm'?'pe_count':'dividend_count'];
           if (Number.isInteger(count) && Number.isInteger(row.stock_count))
             sample = (metric.key==='pe_ttm'?'盈利样本 ':'披露样本 ')+count.toLocaleString('zh-CN')+' / '+row.stock_count.toLocaleString('zh-CN')+' 只';
         }
-        if(row.snapshot)sample=[row.snapshot,sample].filter(Boolean).join(' · ');
+        if(row.snapshot)sample=[row.snapshot,sample].filter(Boolean).join(' ');
         if(row.comparison)sample=row.comparison;
         coverage.textContent = sample;
         plot.setAttribute('aria-valuenow',i+1);
@@ -415,15 +415,15 @@
         box.append(h('strong',{},'—'),h('small',{},loading?'正在核对明细…':missing||fallback));
       }
       for (const m of supplied) {
-        const published = ['pe','pe_ttm','dv_ttm'].includes(m.key) ? '发布值 · ' : '';
+        const published = ['pe','pe_ttm','dv_ttm'].includes(m.key) ? '发布值 ' : '';
         const label = published+(m.label || api.labels[m.key] || column.label);
         const n = m.sample_count ?? m.stock_count, total = m.total_count ?? m.disclosed_stock_count;
-        const count = Number.isInteger(n) && Number.isInteger(total)?' · 样本 '+n+'/'+total:'';
-        const holdings = m.key.startsWith('holding_') && m.report_date?' · 持仓期 '+m.report_date:'';
-        const cap = m.key==='partial_dv_ttm'?' · 已知成分市值覆盖 '+api.fmt(m.known_cap_coverage_pct,'%'):'';
+        const count = Number.isInteger(n) && Number.isInteger(total)?' 样本 '+n+'/'+total:'';
+        const holdings = m.key.startsWith('holding_') && m.report_date?' 持仓期 '+m.report_date:'';
+        const cap = m.key==='partial_dv_ttm'?' 已知成分市值覆盖 '+api.fmt(m.known_cap_coverage_pct,'%'):'';
         box.append(h('div',{title:m.basis||null},h('span',{},label),
           h('strong',{},api.fmt(m.value,m.unit||column.unit,m.key)),
-          h('small',{},(m.as_of || '日期未披露')+(m.estimated?' · 估算':'')+holdings+count+cap)));
+          h('small',{},(m.as_of || '日期未披露')+(m.estimated?' 估算':'')+holdings+count+cap)));
       }
       return box;
     };
@@ -432,7 +432,7 @@
       for (const m of detail?.metrics||[]) fields.set(m.key,m);
       const group = row.taxonomy || (row.kind==='fund'?(row.code.endsWith('.OF')?'场外公募':'场内基金'):kinds[row.kind]);
       const meta = h('div',{class:'fundamental-asset-identity'},
-        h('strong',{},row.name||row.code),h('span',{},group+' · '+row.code));
+        h('strong',{},row.name||row.code),h('span',{},group+' '+row.code));
       const link = window.GuanlanFavorites?.destination(row);
       if (link) meta.append(h('a',{href:link},'研究详情 ↗'));
       result.replaceChildren(meta,h('div',{class:'fundamental-pair'},columns.map(c=>field(row,c,fields,detail,loading))));
@@ -467,11 +467,11 @@
       const pageCount = Math.max(1,Math.ceil(matches.length/pageSize));
       page=Math.max(0,Math.min(pageCount-1,page));
       const slice = matches.slice(page*pageSize,(page+1)*pageSize);
-      choice.replaceChildren(...slice.map(row=>h('option',{value:row.code},(row.name||row.code)+' · '+row.code)));
+      choice.replaceChildren(...slice.map(row=>h('option',{value:row.code},(row.name||row.code)+' '+row.code)));
       choice.disabled=!slice.length;
       pager.hidden=pageCount===1;
       prev.disabled=page===0;next.disabled=page+1===pageCount;
-      note.textContent=matches.length?'匹配 '+matches.length.toLocaleString('zh-CN')+' 个'+(pageCount>1?' · '+(page+1)+' / '+pageCount+' 页':''):'没有匹配的标的。';
+      note.textContent=matches.length?'匹配 '+matches.length.toLocaleString('zh-CN')+' 个'+(pageCount>1?' '+(page+1)+' / '+pageCount+' 页':''):'没有匹配的标的。';
       const row=slice.find(r=>r.code===selected[kind])||slice[0];
       if(row)choice.value=row.code;
       showAsset(row);
@@ -552,10 +552,10 @@
         'aria-controls':'fundamental-graphic','data-overview-focus':true,onClick:()=>choose(m.key)},
         h('span',{class:'fundamental-label'},m.label),h('strong',{},latest?number(latest.value,m):'—',
           latest?h('small',{},m.unit):null),
-        latest?h('time',{datetime:latest.date},volume||m.key.startsWith('financing_')?h('span',{class:'fundamental-close-label'},volume?'最近收盘 · ':'披露值 · '):null,latest.date):h('span',{},volume?'暂无沪深同日收盘量':'暂无数据'),
+        latest?h('time',{datetime:latest.date},volume||m.key.startsWith('financing_')?h('span',{class:'fundamental-close-label'},volume?'最近收盘 ':'披露值 '):null,latest.date):h('span',{},volume?'暂无沪深同日收盘量':'暂无数据'),
         volumeRow?h('span',{class:'fundamental-volume-split'},exchangeVolumes(volumeRow,m)):
         pending?h('span',{class:'fundamental-pending',title:pending,'aria-label':tail.date+' '+pending},
-          tail.date.slice(5)+' · '+(disclosedBalances(tail)?'已披露 '+tail.exchanges.length+'/3':pending)):null);
+          tail.date.slice(5)+' '+(disclosedBalances(tail)?'已披露 '+tail.exchanges.length+'/3':pending)):null);
       ticker.track(select,m,latest?.date);
       return select;
     });
@@ -580,7 +580,7 @@
       kind:'market',code:'CN',name:'A 股成交、融资与估值',metric:view.key.replace('trading_','individual_'),
       alternate:view.key,
       requestedLabel:metrics.find(m=>m.key===view.key)?.label,
-      metrics:metrics.map(m=>({key:m.key.replace('trading_','individual_'),label:m.label+(m.key.startsWith('trading_')?' · 逐股合计':''),basis:packet.methodology[m.key],
+      metrics:metrics.map(m=>({key:m.key.replace('trading_','individual_'),label:m.label+(m.key.startsWith('trading_')?' 逐股合计':''),basis:packet.methodology[m.key],
         unit:m.key==='trading_volume'?'股':m.scale?'元':m.unit,
         points:packet.history.filter(r=>m.key!=='trading_volume'||String(r.volume_basis||'').startsWith('逐股')).map(r=>({date:r.date,value:r[m.key]}))}))
     }),'2015 至今');
@@ -618,7 +618,7 @@
     if(!entry){
       const node=h('section',{id:'market-fundamentals',class:'panel fundamentals-panel','aria-labelledby':'fundamentals-title',
         'data-index-code':code});
-      const header=scopeHeader(item.name+' · 成交、融资与估值','index',onScope,h);
+      const header=scopeHeader(item.name+' 成交、融资与估值','index',onScope,h);
       const strip=h('div',{class:'fundamental-strip fundamental-index-strip',role:'group','aria-label':'选择指数指标'});
       const heading=h('h4',{}), graphic=h('div',{id:'fundamental-index-graphic'});
       const ranges=h('div',{class:'fundamental-periods',role:'group','aria-label':'指数指标历史区间'});
@@ -664,7 +664,7 @@
           const [digits,unit]=(indexValue(row)?api.fmt(row.value,row.unit,row.key):'—').split(/ (.+)/);
           button.replaceChildren(h('span',{class:'fundamental-label'},field.liquidity?field.label:row?.label||field.label),
             h('strong',{class:digits.length>8?'long-number':''},digits,unit?h('small',{},' '+unit):''),
-            indexValue(row)?h('time',{datetime:row.as_of},row.as_of.length>10?(row.basis||'快照')+' · '+row.as_of.slice(0,16).replace('T',' '):row.as_of+(row.estimated?' · 估算':'')):
+            indexValue(row)?h('time',{datetime:row.as_of},row.as_of.length>10?(row.basis||'快照')+' '+row.as_of.slice(0,16).replace('T',' '):row.as_of+(row.estimated?' 估算':'')):
               h('span',{},entry.status==='loading'?'读取中':'暂不可用'));
         }
         const at=indexFields.findIndex(field=>field.key===activeKey), row=rows[at], field=indexFields[at];
@@ -757,7 +757,7 @@
         if (!button.parentNode) strip.append(button);
       });
       const tenor=bondTenors[bondView.tenor];
-      heading.textContent=year+' 年 · '+tenor+'期收益率';
+      heading.textContent=year+' 年 '+tenor+'期收益率';
       graphic.replaceChildren(chart(rows.map(row=>({date:row.date,yield:row.rates[bondView.tenor]})),
         {key:'yield',label:tenor+'期国债收益率',unit:'%',digits:4},h,s,{cursorId:'bond-yield-cursor',bond:true}));
     }
@@ -768,7 +768,7 @@
           metrics:bondTenors.map((tenor,i)=>({key:'yield'+i,label:tenor+'期国债收益率',unit:'%',basis:'人民币国债到期收益率，采用中债日终数据。',
             points:Object.values(packet.years).flat().map(row=>({date:row.date,value:row.rates[i]}))}))
         }),'2015 至今'))),graphic,
-      h('footer',{class:'fundamental-footer'},h('span',{},'人民币国债到期收益率 · 官方日终数据'),
+      h('footer',{class:'fundamental-footer'},h('span',{},'人民币国债到期收益率 官方日终数据'),
         h('a',{href:'https://yield.chinabond.com.cn/cbweb-cbrc-web/cbrc/showCbrc',target:'_blank',rel:'noopener noreferrer'},'中债官方数据 ↗')));
     update();
     return section;
@@ -825,7 +825,7 @@
     const paired=rows.map(r=>{
       const date=r.date,bond=yields.get(date),div=r.dividend_yield;
       if(!Number.isFinite(bond)||!validReading(r,'dividend_yield')||r._snapshots?.dividend_yield)return {date};
-      return {date,spread:div-bond,div,bond,comparison:'全 A 股息率 '+div.toFixed(2)+'% · 10 年国债 '+bond.toFixed(2)+'%'};
+      return {date,spread:div-bond,div,bond,comparison:'全 A 股息率 '+div.toFixed(2)+'% 10 年国债 '+bond.toFixed(2)+'%'};
     });
     series({key:'spread',label:'股息率与十年国债之差',unit:'个百分点',digits:2},paired);
     glanceCache={inputs,result};
@@ -864,7 +864,7 @@
    const body=h('div',{class:'etf-moves-body'},window.GuanlanCompass?.broadEtf?.(packet,h,sign),
     h('div',{class:'etf-cash-note'},h('span',{},'折算金额 = 份额变化 × 当日单位净值，含实物申赎'),h('span',{},'现金净流入 ',h('b',{},'暂无披露'))),
     h('div',{class:'etf-moves-columns'},side('increases','份额增加'),side('decreases','份额减少')),rules);
-   const node=panel('ETF 份额异动',packet.previous_date+' → '+packet.as_of+' · 两日可比 '+compared+' / '+eligible+' 只',body,null,'etf-moves');
+   const node=panel('ETF 份额异动',packet.previous_date+' → '+packet.as_of+' 两日可比 '+compared+' / '+eligible+' 只',body,null,'etf-moves');
    etfMovesCache={packet,node};
    return node;
   }

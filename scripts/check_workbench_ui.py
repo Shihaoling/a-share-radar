@@ -436,7 +436,7 @@ async def check_opening_session(browser,url):
                 assert ("14.65 倍" in await metrics.inner_text())==(mode!="mobile")
                 rect=await graph.bounding_box()
                 tip=page.locator("#opening-session>div span")
-                for minute,expected in [(29.5,"1,005.00 +0.50%"),(30.5,"10:00 · 未采集到数据"),
+                for minute,expected in [(29.5,"1,005.00 +0.50%"),(30.5,"10:00 未采集到数据"),
                                         (119.9,"11:30:00"),(120.5,"13:00:00"),(239.85,"990.00 -1.00%")]:
                     # Fractional coordinates keep adjacent minutes distinct even on narrow screens.
                     await graph.dispatch_event("pointermove",{"clientX":rect["x"]+rect["width"]*minute/240,

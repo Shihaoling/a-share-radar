@@ -78,9 +78,9 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
     const details = [];
     if (traffic?.since) details.push('累计计量始于 ' + stamp(traffic.since));
     if (known(traffic?.realtime_gap_seconds)) details.push('当前实时行情批次最小间隔 ' + traffic.realtime_gap_seconds + ' 秒');
-    el('schedule-traffic-note').textContent = details.join(' · ') || '等待共享请求计量。';
+    el('schedule-traffic-note').textContent = details.join(' ') || '等待共享请求计量。';
     const waits = Object.entries(traffic?.deferred_by_reason || {}).sort((a,b) => b[1]-a[1]);
-    el('schedule-deferrals').textContent = waits.map(([key,value]) => (reasons[key] || key) + ' ' + number(value)).join(' · ');
+    el('schedule-deferrals').textContent = waits.map(([key,value]) => (reasons[key] || key) + ' ' + number(value)).join(' ');
     const rows = [...(traffic?.recent || [])].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map(event =>
       tableRow([stamp(event.at), event.api || '—', event.worker || '—', outcomes[event.outcome] || event.outcome || '—', known(event.duration_ms) ? duration(event.duration_ms / 1000) : '—']));
     table('schedule-requests', rows, 5, traffic ? '近期样本中没有请求。' : '请求计量暂不可用。');
@@ -129,10 +129,10 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
     const rows = lanes.map(({task, runs}) => {
       const row = make('div'), track = make('div'), name = make('span', task.label);
       row.className = 'schedule-lane'; track.className = 'schedule-track';
-      name.title = task.label + ' · ' + runs.length + ' 轮';
+      name.title = task.label + ' ' + runs.length + ' 轮';
       for (const {began, ended, status} of runs) {
         const bar = make('i');
-        bar.title = task.label + ' · ' + (statuses[status] || statuses.unknown) + ' · ' +
+        bar.title = task.label + ' ' + (statuses[status] || statuses.unknown) + ' ' +
           date.format(began) + ' 至 ' + (status === 'running' ? '观测时刻' : date.format(ended));
         bar.setAttribute('role','img'); bar.setAttribute('aria-label',bar.title);
         const left = (Math.max(start,began)-start)/span*100;
@@ -158,7 +158,7 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
         const {published, expected, reason} = task.delivery;
         const labels = {quota:'等待模型额度',cooldown:'等待冷却',validation:'核验后重试',retry:'等待重试',waiting:'待发布'};
         if (reason !== 'ready' && task.status === 'success') result.textContent = '已检查';
-        if (reason !== 'ready') result.append(make('small', expected+' · '+(labels[reason]||'待发布')));
+        if (reason !== 'ready') result.append(make('small', expected+' '+(labels[reason]||'待发布')));
         result.append(make('small',published?'已发布至 '+published:'尚无已发布简报'));
       }
       if (['failed','skipped'].includes(task.status) && task.last_result) {
@@ -192,7 +192,7 @@ globalThis.GuanlanScheduler = function ({api, authError}) {
     select.replaceChildren(...items.map(task => { const option = make('option', task.label); option.value = task.id; return option; }));
     if (items.some(task => task.id === previous)) select.value = previous;
     el('schedule-results').hidden = false;
-    el('schedule-time').textContent = snapshot.generated_at ? '观测于 ' + stamp(snapshot.generated_at) + ' · 北京时间' : '尚未取得观测时间';
+    el('schedule-time').textContent = snapshot.generated_at ? '观测于 ' + stamp(snapshot.generated_at) + ' 北京时间' : '尚未取得观测时间';
     const partial = (snapshot.unavailable || []).map(s => sources[s] || s).join('、');
     const note = snapshot.unavailable?.includes('initializing') ? '正在采集首份调度快照…' :
       [snapshot.stale ? '部分观测尚未更新。' : '', partial ? '暂缺' + partial + '。' : ''].join('');

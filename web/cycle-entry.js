@@ -16,7 +16,7 @@
   }
   function load() {
     return ready ||= Promise.all([asset('/cycle-charts.css?v=828c4509b0d1c440',true),
-      asset('/cycle-charts.js?v=0933d4a791a1416d')]).catch(e=>{ready=null;throw e;});
+      asset('/cycle-charts.js?v=f04fda472b681e79')]).catch(e=>{ready=null;throw e;});
   }
   async function open(config,entry) {
     if(opening || !config?.kind || !config?.code)return;
@@ -46,7 +46,7 @@
   async function find(query){
     directory ||= Promise.all([
       asset('/funds/names.js?v=0ceff2ae11765592',false,()=>window.GuanlanFundNames).catch(()=>{}),
-      asset('/market-directory.js?v=9bb10d06ee6ecf3b',false,()=>window.GuanlanDirectory?.lookup)
+      asset('/market-directory.js?v=77bd2fe8417ee99c',false,()=>window.GuanlanDirectory?.lookup)
     ]).catch(e=>{directory=null;throw e;});
     await directory;
     return window.GuanlanDirectory.lookup(query);
@@ -54,7 +54,7 @@
   function button(spec,label='长周期',direct=false) {
     const b=document.createElement('button');
     b.type='button';b.className=direct?'benchmark-toggle cy-compare-direct':'cycle-launch';b.textContent=label;
-    b.title='2015 年以来 · 自选日期和指标 · 支持双图比较';
+    b.title='2015 年以来 自选日期和指标 支持双图比较';
     b.setAttribute('aria-haspopup','dialog');
     b.setAttribute('aria-label',direct?label:label+'，查看 2015 年以来的历史数据或双图比较');
     b.addEventListener('click',()=>open(typeof spec==='function'?spec():spec,b));
@@ -69,7 +69,7 @@
       if(!Array.isArray(row)||row.length!==3)continue;
       const [date,value,anchor]=row;
       if(/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(value)&&value>0&&anchor<date)
-        days.set(date,{date,value,anchor,origin:'估算',estimated:true,sourceNote:'估算 · 基准 '+anchor});
+        days.set(date,{date,value,anchor,origin:'估算',estimated:true,sourceNote:'估算 基准 '+anchor});
     }
     for(const point of points){
       if(Number.isFinite(point.value))days.set(point.date,{...point,origin:'官方'});
@@ -79,7 +79,7 @@
   }
   let curves;
   function valuationReader(){
-    return curves ||= asset('/daily-valuations.js?v=c85521e39c6e818b',false,()=>window.GuanlanCycles?.withDaily)
+    return curves ||= asset('/daily-valuations.js?v=3b5378c1a6ac3925',false,()=>window.GuanlanCycles?.withDaily)
       .catch(e=>{curves=null;throw e;});
   }
   window.GuanlanCycles={button,open,find,plotPoints,valuationReader};

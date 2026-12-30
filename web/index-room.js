@@ -80,7 +80,7 @@
         if(old&&inputs.every((x,i)=>Object.is(x,old[i])))continue;
         drawn.set(id,inputs);
       }else drawn.delete(id);
-      tile.setAttribute('aria-label',title+' · '+(stale?'行情待更新':num(q.price)+'，'+pct(q.change_pct))+'，查看走势');
+      tile.setAttribute('aria-label',title+' '+(stale?'行情待更新':num(q.price)+'，'+pct(q.change_pct))+'，查看走势');
       const kind=sign(q?.change_pct);
       const meta=h('div',{class:'ix-quote-name'},h('strong',{},title),
         stale?null:h('time',{dateTime:day,title:day},day.slice(5)+' '+clock(q,item,ref)));
@@ -151,7 +151,7 @@
     if(!result?.total)return;
     refRows=result.rows;
     refBox.hidden=false;
-    const title='指数估值 · '+result.total+' 个'+(result.total>refRows.length?'，显示前 '+refRows.length+' 个':'');
+    const title='指数估值 '+result.total+' 个'+(result.total>refRows.length?'，显示前 '+refRows.length+' 个':'');
     refBox.replaceChildren(h('h3',{},title),h('div',{},refRows.map(({code,name})=>
       h('a',{href:'/asset/?type=index&code='+encodeURIComponent(code)},name,h('small',{},code)))));
   }
@@ -170,7 +170,7 @@
     board.hidden=Array.from(sections.values()).every(n=>n.hidden);
     board.classList.toggle('ix-expanded',!!filter||!!query);
     for(const [key,node] of controls)node.setAttribute('aria-pressed',String(key===tab||key===filter));
-    heading.textContent=lookup?'指数目录 · '+records.length+' 个代码':'指数目录';
+    heading.textContent=lookup?'指数目录 '+records.length+' 个代码':'指数目录';
     const data=payload.get(tab),cols=columns[tab];
     const rows=records.map(row=>{
       const metrics=data?.data?.get(row.code);
@@ -188,13 +188,13 @@
     const issues=[];
     if(failed)issues.push('指数目录更新失败');
     if(data?.error)issues.push(tab==='activity'?'成交数据更新失败':'估值更新失败');
-    status.replaceChildren(...(issues.length?[issues.join(' · '),button('重试',refresh)]:!lookup?['正在读取指数目录…']:
+    status.replaceChildren(...(issues.length?[issues.join(' '),button('重试',refresh)]:!lookup?['正在读取指数目录…']:
       !rows.length&&refRows.length?[]:!rows.length&&query&&!filter&&refJob?['正在匹配指数估值…']:
       !rows.length&&query&&!filter&&refFailed?['估值目录暂不可用',button('重新读取',()=>{refTime=0;draw();})]:
       !rows.length?['没有匹配的指数',button('清空筛选',()=>{filter='';search.value='';draw();})]:
       data?.job&&!data.data?['正在读取'+(tab==='activity'?'成交':'估值')+'数据…']:[]));
     status.hidden=!status.childNodes.length;
-    help.textContent=tab==='activity'?'日线数据 · 日期以各指标为准':'市盈率与滚动市盈率分列，股息率标注披露或加权口径。';
+    help.textContent=tab==='activity'?'日线数据 日期以各指标为准':'市盈率与滚动市盈率分列，股息率标注披露或加权口径。';
     const table=h('table',{class:'ix-table','aria-label':'指数目录'});
     const header=([key,label])=>h('th',{scope:'col','aria-sort':sort===key?direction>0?'ascending':'descending':'none'},
       h('button',{type:'button','data-sort':key,onClick:()=>{
@@ -207,7 +207,7 @@
       const link=code.includes('.')?'/asset/?type=index&code='+code:'/?index='+code+'#overview';
       const cells=cols.map(([key,label])=>{
         const v=values[key];
-        return h('td',{'data-label':label,title:v?[v.basis,v.day].filter(Boolean).join(' · '):'暂不可用'},
+        return h('td',{'data-label':label,title:v?[v.basis,v.day].filter(Boolean).join(' '):'暂不可用'},
           v?.text||'—',v?.basis?h('small',{},v.basis):null,v&&!day?h('time',{dateTime:v.day},v.day):null);
       });
       const compare=window.GuanlanCycles?.button(()=>({kind:'index',code,name,metric:'close',compare:true}),'双图比较',true);
@@ -287,8 +287,8 @@
     room.ready=true;
     read(tab);directory(false);draw();paint(d);
     // A slow disclosure request must never delay the quotes or index table.
-    if(typeof fundAsset==='function')Promise.all([fundAsset('/asset/ownership.js?v=3b2f2d0e3b9d365c'),
-      fundAsset('/asset/ownership.css?v=dbaa10ff6f958dd6',true)]).then(()=>{
+    if(typeof fundAsset==='function')Promise.all([fundAsset('/asset/ownership.js?v=87a05279262fe346'),
+      fundAsset('/asset/ownership.css?v=12889bad643c43cb',true)]).then(()=>{
         explorer=window.GuanlanOwnership.explorer(funds);
         funds.hidden=false;
         draw();

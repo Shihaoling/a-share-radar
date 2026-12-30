@@ -38,10 +38,10 @@
       dv_ttm:['股息率 TTM','%'],turnover_rate:['换手率','%'],
       market_cap:[board?'A 股总市值':'总市值',board?'元':'亿元',board?'沪深两所汇总。北交所开市后另加当日北交所股票样本市值。':'按历史发布口径展示。'],
       float_mv:['流通市值','亿元'],
-      trading_volume:['沪深成交量 · 交易所汇总','股','仅计两所均披露 A 股成交股数的日期。查看其他日期可选择逐股合计。'],
-      trading_amount:['沪深成交额 · 交易所汇总','元','沪深两所 A 股板块成交额汇总，包含大宗交易。'],
-      individual_amount:['沪深成交额 · 逐股合计','元','逐股日线合计，不含大宗交易。自 2026 年 7 月 6 日起计入单列的盘后固定价格交易。'],
-      individual_volume:['沪深成交量 · 逐股合计','股','逐股日线合计，不含大宗交易。自 2026 年 7 月 6 日起计入单列的盘后固定价格交易。'],
+      trading_volume:['沪深成交量 交易所汇总','股','仅计两所均披露 A 股成交股数的日期。查看其他日期可选择逐股合计。'],
+      trading_amount:['沪深成交额 交易所汇总','元','沪深两所 A 股板块成交额汇总，包含大宗交易。'],
+      individual_amount:['沪深成交额 逐股合计','元','逐股日线合计，不含大宗交易。自 2026 年 7 月 6 日起计入单列的盘后固定价格交易。'],
+      individual_volume:['沪深成交量 逐股合计','股','逐股日线合计，不含大宗交易。自 2026 年 7 月 6 日起计入单列的盘后固定价格交易。'],
       financing_balance:['融资余额','元','按交易日合计各交易所融资余额，自 2023 年 2 月 13 日起包含北交所。'],
       financing_pct:['融资余额占总市值','%','同日融资余额 ÷ A 股总市值 × 100%。'],
       financing_float_pct:['融资余额占流通市值','%','同日融资余额 ÷ A 股样本流通市值 × 100%。'],
@@ -278,7 +278,7 @@
         if(m.note&&m.local)note.push(m.note);
         if(['000300.SH','000905.SH'].includes(b.dual?.code)&&b.dual.dates?.[m.key]?.length)
           note.push('缺报日取自同一指数的沪市代码 '+b.dual.code+'。');
-        return {key:'benchmark_'+m.key,label:'跟踪指数 · '+labels[m.key],unit:m.unit,
+        return {key:'benchmark_'+m.key,label:'跟踪指数 '+labels[m.key],unit:m.unit,
           basis:note.join(''),reference:b.reference,points:m.points.map(p=>N(p.value)?p:{...p,missing:true})};
       });
     }catch{return [];}
@@ -288,10 +288,10 @@
     const dict=dictionary(spec),all=[];
     if(spec.kind==='stock'&&spec.code.endsWith('.HK')){
       const basis='按相邻交易日未复权收盘价计算，分红、拆股和配股会影响数值。';
-      dict.raw_change_pct=['收盘价变动 · 未复权','%',basis];
+      dict.raw_change_pct=['收盘价变动 未复权','%',basis];
       for(const key of rawStats){
         const [label,unit,note]=dict[key];
-        dict['raw_'+key]=[label+' · 未复权',unit,basis+note];
+        dict['raw_'+key]=[label+' 未复权',unit,basis+note];
       }
     }
     const trades=sessions(rows,spec);
@@ -326,7 +326,7 @@
       const collision=all.find(d=>d.key===m.key);
       if(collision && collision.points[0].date<=points[0].date &&
          collision.points.at(-1).date>=points.at(-1).date && collision.unit===m.unit)continue;
-      all.push({key:collision?'recent.'+m.key:m.key,label:m.label+(collision?' · 已披露':''),
+      all.push({key:collision?'recent.'+m.key:m.key,label:m.label+(collision?' 已披露':''),
         unit:m.unit||'',note:m.basis||'',points,local:true});
     }
     return all;
@@ -793,10 +793,10 @@
     view.value.title=missing?'':point.value.toLocaleString('zh-CN',{maximumFractionDigits:7})+' '+view.field.unit;
     const pct=point.pct,show=!missing&&N(pct);
     const trend=point.trend;
-    view.change.textContent=point.sourceNote|| (point.anchor?'估算 · 基准 '+point.anchor:point.origin||(show?percentage(pct):trend?trendNames[2+trend.level]:''));
+    view.change.textContent=point.sourceNote|| (point.anchor?'估算 基准 '+point.anchor:point.origin||(show?percentage(pct):trend?trendNames[2+trend.level]:''));
     view.change.className=point.anchor||point.estimated?'cy-estimated':show?tone(pct):trend?'cy-phase '+tone(trend.level):'';
-    view.change.title=point.anchor?'依据 '+point.anchor+' 官方'+(view.field.key.endsWith('yield')?'股息率':' PE ')+'和两日收盘点位估算':trend?trend.start+' 至 '+point.date+' · 幅度 '+fmt(trend.score,2)+' · 一致性 '+
-      fmt(trend.efficiency*100,1)+'% · 同向日占比 '+fmt(trend.share*100,1)+'%':'';
+    view.change.title=point.anchor?'依据 '+point.anchor+' 官方'+(view.field.key.endsWith('yield')?'股息率':' PE ')+'和两日收盘点位估算':trend?trend.start+' 至 '+point.date+' 幅度 '+fmt(trend.score,2)+' 一致性 '+
+      fmt(trend.efficiency*100,1)+'% 同向日占比 '+fmt(trend.share*100,1)+'%':'';
     view.guide.setAttribute('x1',px);view.guide.setAttribute('x2',px);
     view.dot.setAttribute('visibility',missing?'hidden':'visible');
     if(!missing){view.dot.setAttribute('cx',px);view.dot.setAttribute('cy',view.y(point.value));}
@@ -917,12 +917,12 @@
       const {spec,source,menu}=t;
       source.textContent=spec.name||spec.code;
       t.ticker.textContent=spec.code==='CN'?'':spec.code||'';
-      const detail=source.textContent+(t.ticker.textContent?' · '+t.ticker.textContent:'');
+      const detail=source.textContent+(t.ticker.textContent?' '+t.ticker.textContent:'');
       source.setAttribute('aria-label','切换'+t.label+'标的，'+detail);
       source.title=detail+'，可切换标的';
       menu.replaceChildren(...data.defs.map(m=>{
         const label=Object.hasOwn(pairLabels,m.key)?pairLabels[m.key]:m.label;
-        const o=el('option','',label+(m.points.length===1?' · 1 期':''));
+        const o=el('option','',label+(m.points.length===1?' 1 期':''));
         o.value=m.key;o.title=m.label;return o;
       }));
       betaOption(menu,data);menu.value=field.key;
@@ -966,7 +966,7 @@
         t.graph.setAttribute('aria-label',t.label+'，'+(t.spec.name||t.spec.code)+'，'+metric.label+'，左右方向键联动两图');
         t.graph.setAttribute('aria-valuemin','1');
         t.graph.setAttribute('aria-valuemax',String(Math.max(1,this.axis.length)));
-        const name=t.label+' · '+(t.spec.name||t.spec.code)+' · '+metric.label;
+        const name=t.label+' '+(t.spec.name||t.spec.code)+' '+metric.label;
         t.value.textContent='—';t.value.title='';t.value.className='cy-absent';t.change.textContent='';
         if(!actual.length){
           t.graph.replaceChildren();t.summary.textContent=name;
@@ -974,11 +974,11 @@
           continue;
         }
         const {low,high}=ranges(t,metric,actual);
-        t.summary.textContent=name+' · '+actual.length.toLocaleString('zh-CN')+' 个观测值';
+        t.summary.textContent=name+' '+actual.length.toLocaleString('zh-CN')+' 个观测值';
         metricNotes(t,metric,actual);
         const stats=t.cardInfo=el('div','cy-range-info');
         for(const [label,p] of [['最低',low],['最高',high]]){
-          stats.append(button(label+' '+t.format(p.value)+(p.origin?' '+p.origin:'')+' · '+p.date,()=>this.seek(nearest(this.axis,stamp(p.date)))));
+          stats.append(button(label+' '+t.format(p.value)+(p.origin?' '+p.origin:'')+' '+p.date,()=>this.seek(nearest(this.axis,stamp(p.date)))));
         }
         t.note.before(stats);
 
@@ -1118,7 +1118,7 @@
           const b=button('',()=>{popup.close();this.choose(i,spec);});
           const category={index:'指数',sector:'板块',market:'市场',stock:'股票',fund:'基金'}[spec.kind];
           b.append(el('span','',spec.name||spec.code),el('small','',[spec.type||category,
-            spec.code==='CN'?'':spec.code].filter(Boolean).join(' · ')));
+            spec.code==='CN'?'':spec.code].filter(Boolean).join(' ')));
           b.setAttribute('aria-pressed',String(instrumentKey(this.tracks[i].spec)===key));
           options.append(b);
         }
@@ -1186,7 +1186,7 @@
       back.setAttribute('data-dialog-back','');
       const title=el('div','cy-title'),label=el('strong','',spec.name||spec.code);
       label.id='cy-title';label.title=label.textContent;
-      title.append(label,el('span','',spec.code==='CN'||!spec.name||spec.name===spec.code?'历史指标':spec.code+' · 历史指标'));
+      title.append(label,el('span','',spec.code==='CN'||!spec.name||spec.name===spec.code?'历史指标':spec.code+' 历史指标'));
       const refresh=button('刷新',()=>this.pair?this.pair.reload():this.fetch(true),'cy-refresh');
       const toggle=this.toggle=button('双图比较',()=>this.changeMode(),'cy-switch');
       toggle.setAttribute('aria-pressed','false');toggle.title='上下两图共用日期，分别选择指标或标的';
@@ -1366,7 +1366,7 @@
       this.extremes.replaceChildren();
       for(const [title,r] of [['期初',first],['最低',low],['最高',high],['期末',last]]) {
         const b=button('',()=>this.seek(nearest(this.points,stamp(r.date))));
-        b.append(el('span','',title+(r.anchor||r.estimated?' · 估算':'')),el('strong','',this.format(r.value)),el('time','',r.date));
+        b.append(el('span','',title+(r.anchor||r.estimated?' 估算':'')),el('strong','',this.format(r.value)),el('time','',r.date));
         this.extremes.append(b);
       }
       this.extremes.setAttribute('aria-label','区间首尾及高低值，可点按定位');

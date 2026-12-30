@@ -125,7 +125,7 @@ async function run(){
   assert.equal(b['quote-cadence'].hidden,false);
   assert.match(words(b['quote-cadence-rows']),/核心股.*31 秒.*68 秒.*91.3.*8 秒.*4,248.*3,889.*同花顺成分等权.*32 秒.*ETF 成交.*55 秒/);
   assert.equal(b['quote-quality'].hidden,false);
-  assert.match(words(b['quote-quality-rows']),/个股 · 主源.*39 \/ 42.*2\.3 秒.*个股 · 历史备用.*800 毫秒/);
+  assert.match(words(b['quote-quality-rows']),/个股 主源.*39 \/ 42.*2\.3 秒.*个股 历史备用.*800 毫秒/);
   assert.equal(b['model-tokens'].textContent,'40');assert.equal(b['model-count'].textContent,'4');
   assert.match(words(b.periods),/主接口.*0\.5/);assert.match(words(b.sources),/行情与资讯主接口.*冷却中/);
   assert.doesNotMatch(words(b.sources),/22:06:00/);
@@ -138,7 +138,7 @@ async function run(){
   assert.match(words(b['rolling-usage']),/近 1 分钟 3 11 5 16 2 \/ 3/);
   assert.match(words(b['quota-usage']),/市场简评.*中 3.*2 \/ 3/);
   assert.match(b['quota-stats'].textContent,/未通过 1 次.*7 Token.*3.2 秒/);
-  assert.match(b['quota-title'].textContent,/剩余 58% · 已用 42%/);
+  assert.match(b['quota-title'].textContent,/剩余 58% 已用 42%/);
   assert.match(b['quota-rate'].textContent,/7 分钟.*8 个百分点/);
   assert.match(words(b['rolling-usage']),/本期 5 小时 3 11 5 16/);
   snapshot.minimax.progress={delivery:[{source:'财联社',lane:'live',samples:3,arrival:{n:3,median:1900},
@@ -169,7 +169,7 @@ async function run(){
   assert.equal(b['quote-quality-period'].value,'closing');
   b['quote-quality-period'].value='day';b['quote-quality-period'].fire('change');
   assert.match(words(b['rolling-usage']),/本期 4 小时 3 11 5 16/);
-  assert.match(words(b['news-stages-rows']),/财联社 · 常规.*31 分 40 秒.*<1 秒.*2 秒.*9 分 20 秒.*2 条/);
+  assert.match(words(b['news-stages-rows']),/财联社 常规.*31 分 40 秒.*<1 秒.*2 秒.*9 分 20 秒.*2 条/);
   assert.equal(b['quota-windows'].hidden,false);
   assert.match(words(b['quota-windows-rows']),/99% → 43%.*有回升.*41%.*39 \/ 40/);
   assert.match(b['quota-health'].textContent,/48 次.*3.6 分钟/);
@@ -183,7 +183,7 @@ async function run(){
   await b.refresh.fire('click');
   assert.equal(b['prompt-section'].hidden,false);
   assert.equal(b['prompt-template'].textContent,'系统约束');
-  assert.match(words(b['prompt-effort']),/默认 · 中（medium）/);
+  assert.match(words(b['prompt-effort']),/默认 中（medium）/);
   b['prompt-note'].value='保留主要数据';b['prompt-note'].fire('input');
   b['prompt-effort'].value='xhigh';b['prompt-effort'].fire('change');
   await b.refresh.fire('click');assert.equal(b['prompt-note'].value,'保留主要数据');assert.equal(b['prompt-effort'].value,'xhigh');

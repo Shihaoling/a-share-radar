@@ -162,7 +162,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
     function listPoints(){
       if(!sample.open)return;
       const recent=visible.slice(-60).reverse();
-      list.replaceChildren(...recent.map(p=>el('li',p.date+'　'+chartValue(p.value,metric.unit,metric.key)+(p.origin?' · '+p.origin:''))));
+      list.replaceChildren(...recent.map(p=>el('li',p.date+'　'+chartValue(p.value,metric.unit,metric.key)+(p.origin?' '+p.origin:''))));
       if(visible.length>recent.length)list.append(el('li','图上可查看更早日期，或缩短所选区间。','val-muted'));
     }
     const buttons=ranges.map(([key,label])=>{
@@ -190,7 +190,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
       visible=points.filter(p=>p.date>=start.value&&p.date<=end.value);
       graphic.replaceChildren(historyChart(metric,visible,interval));
       const n=visible.filter(p=>p.estimated||p.anchor).length;
-      summary.textContent=n?'估算 '+n+' 期'+(n<visible.length?' · '+(visible.find(p=>!p.estimated&&!p.anchor)?.origin||'原始')+' '+(visible.length-n)+' 期':''):'区间样本 · '+visible.length.toLocaleString('zh-CN')+' 期';
+      summary.textContent=n?'估算 '+n+' 期'+(n<visible.length?' '+(visible.find(p=>!p.estimated&&!p.anchor)?.origin||'原始')+' '+(visible.length-n)+' 期':''):'区间样本 '+visible.length.toLocaleString('zh-CN')+' 期';
       listPoints();
     }
     controls.append(group,dates);container.append(controls,graphic,interval,sample);
@@ -214,7 +214,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
     else if(view.chosen!==key||view.range!=='custom'||view.start!==from||view.end!==to)return;
     const note=el('aside',null,'val-reference');
     const reading=fmt(end.value,series.unit,key);
-    note.append(el('span','引用区间 · '+from+' 至 '+to),el('strong',series.label+'　'+reading+(end.estimated?' · 估算':'')));
+    note.append(el('span','引用区间 '+from+' 至 '+to),el('strong',series.label+'　'+reading+(end.estimated?' 估算':'')));
     box.append(note);
     if(show&&window.scrollY<4)requestAnimationFrame(()=>{
       if(note.isConnected&&window.scrollY<4&&window.location.hash===hash)
@@ -250,9 +250,9 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
         }
         tile.append(dt,el('dd',Number.isFinite(m?.value)?fmt(m.value,m.unit,m.key):'—'));
         const missing=packet.kind==='fund'?'暂无适用的股票持仓或跟踪指数估值':'暂无可核实数据';
-        tile.append(el('small',Number.isFinite(m?.value)?m.as_of+(m.estimated?' · 估算':''):(m?.missing_reason||missing)));
+        tile.append(el('small',Number.isFinite(m?.value)?m.as_of+(m.estimated?' 估算':''):(m?.missing_reason||missing)));
         if(m?.key==='partial_dv_ttm'&&Number.isFinite(m.value)){
-          tile.append(el('small',m.sample_count+'/'+m.total_count+' 只 · 占已知市值 '+fmt(m.known_cap_coverage_pct,'%')));
+          tile.append(el('small',m.sample_count+'/'+m.total_count+' 只 占已知市值 '+fmt(m.known_cap_coverage_pct,'%')));
         }
         if(m?.basis)tile.title=m.basis;
         pair.append(tile);
@@ -265,7 +265,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
     const select=el('select');select.setAttribute('aria-label','历史比较指标');
     for(const row of rows){
       const other=rows.some(m=>m.key==='issuer_pe_ttm')&&row.key==='pe_ttm';
-      const opt=el('option',other?'行情日线 · PE TTM':row.label||labels[row.key]||row.key);
+      const opt=el('option',other?'行情日线 PE TTM':row.label||labels[row.key]||row.key);
       opt.value=row.key;select.append(opt);
     }
     // A late issuer series may be the same day's headline with a different
@@ -289,7 +289,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
       const m=rows.find(x=>x.key===select.value)||rows[0];
       view.metric=m.key;
       for(const [key,button] of tiles)button.setAttribute('aria-pressed',String(key===m.key));
-      values.replaceChildren(el('strong',Number.isFinite(m.value)?fmt(m.value,m.unit,m.key):'当期暂无值','val-value'),el('span',m.quote_at?m.quote_at.slice(0,19).replace('T',' '):(m.as_of||'')+(m.estimated?' · 估算':''),'val-muted'));
+      values.replaceChildren(el('strong',Number.isFinite(m.value)?fmt(m.value,m.unit,m.key):'当期暂无值','val-value'),el('span',m.quote_at?m.quote_at.slice(0,19).replace('T',' '):(m.as_of||'')+(m.estimated?' 估算':''),'val-muted'));
       if(!Number.isFinite(m.value)&&m.missing_reason)values.append(el('small',m.missing_reason,'val-muted'));
       if(Number.isFinite(m.percentile)){
         const rank=el('span','历史分位 '+fmt(m.percentile,'%'),'val-percent');
@@ -301,7 +301,7 @@ window.GuanlanValuationHistory=({el,fmt,navFormat,isDividend,labels})=>{
       if(prior.length&&Number.isFinite(m.percentile)){
         const i=Math.floor(prior.length/2), median=m.median??(prior.length%2?prior[i]:(prior[i-1]+prior[i])/2);
         const lower=m.minimum??prior[0], minimum=typeof m.unit==='string'&&m.unit.endsWith('/份')?navFormat.format(lower):isDividend(m.key)?lower.toFixed(4):fmt(lower);
-        values.append(el('small','历史中位数 '+fmt(median,m.unit,m.key)+' · 区间 '+minimum+'–'+fmt(m.maximum??prior.at(-1),m.unit,m.key),'val-range'));
+        values.append(el('small','历史中位数 '+fmt(median,m.unit,m.key)+' 区间 '+minimum+'–'+fmt(m.maximum??prior.at(-1),m.unit,m.key),'val-range'));
       }
       if(reference)reference.hidden=true;
       historyControls(m,values,view,bounds,reference);

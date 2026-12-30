@@ -206,7 +206,7 @@
         const a=el('a','omni-result');
         a.id='market-match-'+i;a.setAttribute('role','option');a.href=href(r);
         a.append(el('span','omni-kind',r.type),el('strong','',r.name),el('small','',r.counter?'临时 '+r.counter:r.code));
-        a.title=r.name+' · '+r.code;
+        a.title=r.name+' '+r.code;
         a.addEventListener('click',e=>{
           if(e.metaKey||e.ctrlKey||e.shiftKey)return;
           if(a.href===location.href){e.preventDefault();document.getElementById('overview-indices')?.scrollIntoView({block:'start'});}
@@ -369,9 +369,9 @@
       window.GuanlanIndustries.load().then(packet=>{
         if(!host.isConnected)return;
         sw=packet;
-        choice.append(new Option('全部行业 · 申万一级',''));
+        choice.append(new Option('全部行业 申万一级',''));
         for(const {name,id,count} of [...sw.groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')))
-          choice.append(new Option(name+' · '+count,id));
+          choice.append(new Option(name+' '+count,id));
         choice.append(new Option('待归类','other'));
         if(industry!=='other'&&!sw.groups.has(industry))industry='';
         choice.value=industry;choice.hidden=market()!=='CN';
@@ -395,8 +395,8 @@
         ownerReading=true;
         if(!renderOwners)ownerTarget.textContent='正在读取股东披露…';
         try{
-          await Promise.all([fundAsset('/asset/ownership.js?v=3b2f2d0e3b9d365c'),
-            fundAsset('/asset/ownership.css?v=dbaa10ff6f958dd6',true)]);
+          await Promise.all([fundAsset('/asset/ownership.js?v=87a05279262fe346'),
+            fundAsset('/asset/ownership.css?v=12889bad643c43cb',true)]);
           renderOwners=await window.GuanlanOwnership.directory(ownerTarget,selection);
           validUntil=Date.now()+600000;ownerKey='';
         }catch{
@@ -465,14 +465,14 @@
       const row=el('tr'),cell=el('th','field-name'),wrap=el('div','stock-name'),
         a=el('a'),small=el('small','',r.counter?'临时 '+r.counter:r.code);
       const other=r.kind==='HK'&&({CNY:'人民币',USD:'美元'})[r.currency];
-      if(other)small.textContent+=' · '+other;
+      if(other)small.textContent+=' '+other;
       if(r.kind==='CN'&&sw){
         const group=sw.assets.get(r.code);
         const subtitle=el('span','stock-sw',group?.name||'待归类');
-        subtitle.title=[group?'申万一级 · '+group.name+' · 核对于 '+group.checked:'待归类',r.industry?'原细分 · '+r.industry:''].filter(Boolean).join(' / ');
+        subtitle.title=[group?'申万一级 '+group.name+' 核对于 '+group.checked:'待归类',r.industry?'原细分 '+r.industry:''].filter(Boolean).join(' / ');
         small.append(subtitle);
       }
-      a.href=href(r);a.title=r.name+' · '+(r.counter?r.code+' · ':'')+small.textContent;
+      a.href=href(r);a.title=r.name+' '+(r.counter?r.code+' ':'')+small.textContent;
       const txt=el('strong','',r.name);
       a.append(txt,small);
       const star=window.GuanlanFavorites?.button('stock',r.code,r.name,{compact:true});
@@ -485,7 +485,7 @@
           const ts=q?.quote_timestamp||idle?.[0];
           const close=r.kind==='HK'&&q&&ts===day;
           td.textContent=close?'收盘':ts?ts.slice(11,19):'—';
-          td.title=close?day+' · 港交所收盘':ts?day+' '+ts.slice(11,19):'';
+          td.title=close?day+' 港交所收盘':ts?day+' '+ts.slice(11,19):'';
         }else if(key==='price'&&!q){
           td.textContent=idle?'未成交':'待更新';td.classList.add('stock-missing');
         }else{
@@ -513,7 +513,7 @@
         ?previewFor(previews[mk],mk,scope,day,{sort,direction,page,query}):null;
       const feed=preview?previews[mk]:latest,usable=!!feed&&(!day||day===feed.day);
       const unit=mk==='HK'?'港元，其他币种另标':'元',period=usable?feed.day:day;
-      title.textContent=scope==='internet'?'港股互联网科技':mk==='HK'?'港股行情':industry&&sw?'A 股 · '+(sw.groups.get(industry)?.name||'待归类'):'A 股行情';
+      title.textContent=scope==='internet'?'港股互联网科技':mk==='HK'?'港股行情':industry&&sw?'A 股 '+(sw.groups.get(industry)?.name||'待归类'):'A 股行情';
       for(const b of tabs.children){
         const active=b.dataset.scope===scope;
         b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
@@ -525,17 +525,17 @@
         Date.parse(sheet.session_end)<=Date.now()?sheet.items:null;
       const closed=usable&&mk==='HK'?(preview?feed.hkex_total:closes&&Object.keys(closes).length):0;
       status.textContent=[period,closed?'收盘行情':usable&&feed.as_of?'最新报价 '+feed.as_of.slice(11,19):failed?'行情读取失败':'行情更新中…',
-        '价格和成交额单位为'+unit].filter(Boolean).join(' · ');
+        '价格和成交额单位为'+unit].filter(Boolean).join(' ');
       notice.hidden=true;notice.replaceChildren();
       if(failed||!directory&&!preview){
         notice.hidden=false;
         notice.textContent=failed?(usable?'本轮未能刷新，保留上次同日读数。':'目录或行情尚未载入。'):'正在载入股票目录…';
         if(failed)notice.append(button('重新读取',()=>reload(true),'outline-button'));
       }
-      const sourceTag=closed?'港交所收盘数据 · 全市场 '+closed.toLocaleString('zh-CN')+' 只。其余标的保留实际报价时间。':
+      const sourceTag=closed?'港交所收盘数据 全市场 '+closed.toLocaleString('zh-CN')+' 只。其余标的保留实际报价时间。':
         mk==='HK'?(feed?.confirmed?.length?
-        '腾讯行情 · 港交所已核对 '+feed.confirmed.length.toLocaleString('zh-CN')+' 只收盘价和成交量。':
-        '腾讯行情 · 各股报价时间见表内。'):'沪深北交易行情 · 按各股实际报价时间展示。';
+        '腾讯行情 港交所已核对 '+feed.confirmed.length.toLocaleString('zh-CN')+' 只收盘价和成交量。':
+        '腾讯行情 各股报价时间见表内。'):'沪深北交易行情 按各股实际报价时间展示。';
       source.textContent=scope==='internet'?'选取网站关注的港股互联网与科技公司。'+sourceTag:sourceTag;
       const focus=focusKey||head.querySelector(':focus')?.dataset.key;
       if(!head.childNodes.length||head.dataset.mode!==mk+sort+direction){
@@ -581,7 +581,7 @@
         breadth.append(gauge);
       }
       summary.textContent=['共 '+total.toLocaleString('zh-CN')+' 只',untraded?'未成交 '+untraded+' 只':'',
-        missing?'涨跌待更新 '+missing+' 只':''].filter(Boolean).join(' · ');
+        missing?'涨跌待更新 '+missing+' 只':''].filter(Boolean).join(' ');
       if(!selected.length&&directory){
         notice.hidden=false;
         notice.textContent='当前范围没有匹配的股票。';

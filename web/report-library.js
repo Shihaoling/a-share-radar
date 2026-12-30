@@ -116,12 +116,12 @@
       const blocks=rows.map(row=>h('div',{class:'read-abstract','aria-live':'polite'}));
       const dialog=h('dialog',{id:'report-dialog',class:'read-pair','aria-labelledby':'pair-title'},
         h('header',{},h('div',{},h('h3',{id:'pair-title'},'研报对读'),
-          h('p',{},[elapsed?'发布相隔 '+elapsed+' 天':'同日发布',shared.length?'共同板块　'+shared.join('、'):''].filter(Boolean).join(' · '))),
+          h('p',{},[elapsed?'发布相隔 '+elapsed+' 天':'同日发布',shared.length?'共同板块　'+shared.join('、'):''].filter(Boolean).join(' '))),
           h('button',{type:'button','aria-label':'关闭研报对读',onClick:close},'×')),
         h('div',{class:'pair-columns'},rows.map((row,i)=>h('article',{},
           h('p',{},row.date,row.broker?'　'+row.broker:''),
           h('a',{href:'./reports/?id='+row.id},row.title,' ↗'),
-          h('small',{},[row.company,row.code,...row.sectors].filter(Boolean).join(' · ')),
+          h('small',{},[row.company,row.code,...row.sectors].filter(Boolean).join(' ')),
           blocks[i]))),
         h('footer',{},h('button',{type:'button',class:'pair-ask',onClick:ask},'请研究助手对比 ↗')));
       const read=async(row,i)=>{
@@ -158,7 +158,7 @@
         h('button',{type:'button',class:'pair-clear',onClick:()=>{chosen.clear();repaint();}},'清空'));
     }
     function entry(row, featured=false){
-      const description=[row.broker, row.company&&[row.company,row.code?.split('.')[0]].filter(Boolean).join(' ')].filter(Boolean).join('　·　');
+      const description=[row.broker, row.company&&[row.company,row.code?.split('.')[0]].filter(Boolean).join(' ')].filter(Boolean).join('　');
       return h('li',{class:'report-entry'},h('a',{class:'report-link',href:'./reports/?id='+row.id},
         h('span',{class:'report-kicker'},featured?h('time',{datetime:row.date},row.date.slice(5)):null,
           description?h('span',{},description):null),
@@ -174,7 +174,7 @@
       return h('div',{class:'library-identity'},
         h('div',{},h('h2',{},'研报库',index?h('span',{},index.count.toLocaleString('zh-CN')+' 份'):null),
           index?.latest?h('p',{},index.earliest+' 至 '+index.latest,
-            Number.isInteger(index.summarized_count)?'　·　'+index.summarized_count+' 份已有摘要'+
+            Number.isInteger(index.summarized_count)?'　'+index.summarized_count+' 份已有摘要'+
               (index.summarized_count<index.count?'，'+(index.count-index.summarized_count)+' 份待整理':''):''):null),
         days.length?h('div',{class:'library-history',role:'group','aria-label':'按发布日期筛选'},
           h('span',{},'近 '+days.length+' 个发布日'),
@@ -224,7 +224,7 @@
       return h('section',{class:'panel library-timeline'+(filtered()?' is-filtered':''),id:'report-results',tabindex:-1,'aria-labelledby':'report-results-label'},
         h('div',{class:'library-toolbar'},
           h('div',{class:'library-heading'},h('h3',{id:'report-results-label'},filtered()?'筛选结果':'全部研报'),
-            h('small',{'aria-live':'polite'},count!=null?count+' 份 · 最新在前':'')),
+            h('small',{'aria-live':'polite'},count!=null?count+' 份 最新在前':'')),
           h('label',{class:'library-search'},icon('search',16),input)),
         h('div',{class:'library-filters'},
           h('div',{class:'report-windows',role:'group','aria-label':'研报时间范围'},[0,7,14,30].map(n=>

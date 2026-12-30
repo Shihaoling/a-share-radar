@@ -232,7 +232,7 @@
     const dialog = get('otc-detail');
     const updating = dialog.open && current?.code === fund.code;
     const anchor = current = { ...fund };
-    get('otc-detail-title').textContent = fund.name + ' · ' + fund.code;
+    get('otc-detail-title').textContent = fund.name + ' ' + fund.code;
     const pending = waiting && !valuesUnavailable && fund.nav_date && !Number.isFinite(fund.nav);
     const cash = isReturns(fund), v = disclosed(fund);
     const fields = [
@@ -240,11 +240,11 @@
       ['投资类型', fund.fund_type], ['成立日期', fund.found_date],
       ...(cash ? [
         ['七日年化收益率', v?.annual], [(v?.basis || '')+'已实现收益', v?.income],
-        ['收益日期', oldDisclosure(v?.day) ? v.day+' · 历史披露' : v?.day], ['数据来源','证监会基金披露 ↗'],
+        ['收益日期', oldDisclosure(v?.day) ? v.day+' 历史披露' : v?.day], ['数据来源','证监会基金披露 ↗'],
       ] : [
         ['单位净值', pending ? '读取中' : fmt(fund.nav)],
         ['累计净值', pending ? '读取中' : fmt(fund.accum_nav)],
-        ['净值所属日期', oldDisclosure(fund.nav_date) ? fund.nav_date + ' · 历史披露' : fund.nav_date],
+        ['净值所属日期', oldDisclosure(fund.nav_date) ? fund.nav_date + ' 历史披露' : fund.nav_date],
         fund.nav_source==='csrc_eid' ? ['数据来源','证监会基金披露 ↗'] : ['净值公告日期', fund.ann_date],
       ]),
     ];
@@ -361,11 +361,11 @@
   }
 
   function showStatus() {
-    const prefix = localSnapshot ? '本地快照 · ' : '';
-    const progress = valuesUnavailable ? (partial || snapshot.indexTerms ? ' · 完整目录暂时无法读取，可刷新重试' : ' · 净值暂时无法读取，可刷新重试')
-      : partial ? ' · 完整目录加载中' : snapshot.indexTerms ? ' · 指数相关份额已就绪，其余份额加载中'
-      : snapshot.searchOnly ? ' · 正在读取净值' : '';
-    get('otc-status').textContent = `${prefix}名录核对日期 ${snapshot.catalog_as_of.slice(0, 10)} · 更新于 ${snapshot.generated_at.slice(0, 16).replace('T', ' ')}${progress}`;
+    const prefix = localSnapshot ? '本地快照 ' : '';
+    const progress = valuesUnavailable ? (partial || snapshot.indexTerms ? ' 完整目录暂时无法读取，可刷新重试' : ' 净值暂时无法读取，可刷新重试')
+      : partial ? ' 完整目录加载中' : snapshot.indexTerms ? ' 指数相关份额已就绪，其余份额加载中'
+      : snapshot.searchOnly ? ' 正在读取净值' : '';
+    get('otc-status').textContent = `${prefix}名录核对日期 ${snapshot.catalog_as_of.slice(0, 10)} 更新于 ${snapshot.generated_at.slice(0, 16).replace('T', ' ')}${progress}`;
   }
 
   function confirm(packet) {
@@ -408,7 +408,7 @@
     get('otc-asof').textContent = (counted ? snapshot.latest_nav_date : last) || '—';
     get('otc-managers').textContent = counted ? snapshot.manager_count : managers.size;
     const options = Object.entries(snapshot.categories || {}).sort((a, b) => b[1] - a[1]).map(([name, total]) => {
-      const option = el('option', `${name} · ${total}`); option.value = name;
+      const option = el('option', `${name} ${total}`); option.value = name;
       return option;
     });
     const all = el('option', '全部类别');

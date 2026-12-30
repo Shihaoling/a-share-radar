@@ -316,3 +316,13 @@
 }
 :is([data-market-theme="night"],[data-market-theme="dusk"]) :is(.account,.dashboard) :is(p,small,label,dt) {color:var(--market-muted)}
 :is([data-market-theme="night"],[data-market-theme="dusk"]) :is(.account,.dashboard) :is(.section-note,.help) {color:var(--market-muted)}
+/* Inline alongside a board name, including direct visits to the radar and profile. */
+.sector-signal:not([hidden]),.sw-tile .sector-signal:not([hidden]) {
+  --flag:var(--up,#ac2938);
+  color:var(--flag);background:color-mix(in srgb,var(--flag) 11%,var(--market-surface,#fff));
+  display:inline-flex;align-items:center;vertical-align:middle;white-space:nowrap;
+  padding:2px 4px;border-radius:5px;line-height:1.2;letter-spacing:0;margin-inline-start:5px;
+  font-size:10px;font-weight:680;flex:none;
+}
+.sector-signal.fall:not([hidden]),.sw-tile .sector-signal.fall:not([hidden]) {--flag:var(--down,#006b54)}
+#sector-title .sector-signal {font-size:12px;margin-inline-start:9px}

@@ -34,7 +34,7 @@ function sourceRows(code, feeds) {
     const time = close ? day + ' 收盘' : observationTime(stamp);
     if (!close && (!time || time.slice(0, 10) !== day)) return;
     const order = Date.parse(close ? day + 'T15:00:00+08:00' : stamp);
-    quotes.push({price:row.price, change:row.change_pct, day, order, caption:label + ' · ' + time, close});
+    quotes.push({price:row.price, change:row.change_pct, day, order, caption:label + ' ' + time, close});
   };
   if (code.endsWith('.TI')) {
     const ref = feeds.reference?.quotes?.[code];
@@ -76,7 +76,7 @@ function memberDates(data) {
   if (checked) parts.push('核验时间 ' + checked);
   if (data.method==='ths_member'&&data.status==='ready'&&!datePattern.test(data.as_of))
     parts.push('沿用上次完整名单');
-  return parts.join(' · ');
+  return parts.join(' ');
 }
 
 async function readFile(name) {
@@ -113,7 +113,7 @@ function renderConstituentLive(live, failed, expected) {
     (range && first.slice(0,10) === last.slice(0,10) ? last.slice(11) : last) : '';
   let message;
   if (failed) message = hasValue ? '更新暂缓，保留上次报价' : '报价暂时无法读取，稍后自动重试';
-  else if (hasValue && last.slice(11,16)==='15:00') message = 'A 股收盘时点 · 成分股等权';
+  else if (hasValue && last.slice(11,16)==='15:00') message = 'A 股收盘时点 成分股等权';
   else if (live?.status === 'stale') message = '最近一批达标报价' + (Number.isInteger(live.current_quoted_count) ?
     '，本轮已取 ' + live.current_quoted_count + ' 只' : '，等待新数据');
   else if (hasValue) message = knownTotal && count === total ? '全部成分已有报价' : '按已覆盖成分计算';
@@ -144,10 +144,17 @@ async function openDetail() {
     return;
   }
   if(typeof window!=='undefined')window.GuanlanValuations?.mount(id('val-profile'),'sector',code,entry.name);
-  document.title = entry.name + ' · 板块详情 · 观澜';
+  document.title = entry.name + ' 板块详情 观澜';
   id('sector-title').textContent = entry.name;
-  id('sector-meta').textContent = [window.GuanlanIndustries?.label(code,entry.kind,sectorKinds[entry.kind])||sectorKinds[entry.kind], code].join(' · ');
-  id('sector-intro').textContent = [entry.fullname !== entry.name && entry.fullname, entry.intro].filter(Boolean).join(' · ');
+  const movement = sw && window.GuanlanIndustries?.movement;
+  const flag = movement && document.createElement('span');
+  if (flag) {
+    flag.textContent = '异动';
+    flag.hidden = true;
+    id('sector-title').appendChild(flag);
+  }
+  id('sector-meta').textContent = [window.GuanlanIndustries?.label(code,entry.kind,sectorKinds[entry.kind])||sectorKinds[entry.kind], code].join(' ');
+  id('sector-intro').textContent = [entry.fullname !== entry.name && entry.fullname, entry.intro].filter(Boolean).join(' ');
   const fundLink = id('sector-funds');
   if (fundLink) { fundLink.href = '../funds/?sector=' + encodeURIComponent(code); fundLink.hidden = false; }
   id('catalog-status').textContent = '';
@@ -175,7 +182,7 @@ async function openDetail() {
         const valid=Boolean(at)&&quote?.volume_unit==='share'&&Number.isFinite(vol)&&vol>0;
         const formatted=valid&&globalThis.GuanlanValuations?.fmt?.(vol,'股');
         turnover.textContent=valid?'成交 '+(formatted||vol.toLocaleString('zh-CN')+' 股'):'';
-        turnover.title=valid?at+' · '+vol.toLocaleString('zh-CN')+' 股':'';
+        turnover.title=valid?at+' '+vol.toLocaleString('zh-CN')+' 股':'';
       }
       price.textContent = at && Number.isFinite(quote.price) && quote.price > 0 ? (hk?hkPrice:displayNumber).format(quote.price)+currency : '—';
       number.textContent = at && Number.isFinite(pct) ? (pct > 0 ? '+' : '') + displayNumber.format(pct) + '%' : '—';
@@ -259,6 +266,18 @@ async function openDetail() {
           node.textContent = (key === 'change' && row.change > 0 ? '+' : '') + displayNumber.format(row[key]) + (key === 'change' ? '%' : '');
           node.className = key === 'change' ? (row.change > 0 ? 'up' : row.change < 0 ? 'down' : '') : '';
         }
+        if (flag && key === 'change') {
+          const estimates = feeds.stocks?.board_estimates;
+          const estimate = Array.isArray(estimates) && estimates.find(item => item?.id === code);
+          const signal = row && (row.close || row.order === Date.parse(estimate?.quote_timestamp)) &&
+            movement(code, {day:row.day,value:row.change,estimate:!row.close,quote:{trusted:row.close,daily:row.close}},estimate);
+          flag.hidden = !signal;
+          if (signal) {
+            flag.className = 'sector-signal ' + (signal.up ? 'rise' : 'fall');
+            flag.title = signal.detail + '。当日涨跌幅绝对值达到 2%';
+            flag.setAttribute('aria-label', '异动 ' + flag.title);
+          }
+        }
         id('quote-' + key + '-time').textContent = row ? row.caption : '等待来源更新';
       }
     } finally {
@@ -283,7 +302,7 @@ async function openDetail() {
     page = result.current;
     const expected = data?.expected_count ?? entry.member_count;
     id('coverage').textContent = data?.status === 'ready' ? '共 ' + all.length + ' 只成分股' :
-      ['已收录 ' + all.length + ' 只', Number.isInteger(expected) && expected > 0 ? '目录记录 ' + expected + ' 只' : ''].filter(Boolean).join(' · ');
+      ['已收录 ' + all.length + ' 只', Number.isInteger(expected) && expected > 0 ? '目录记录 ' + expected + ' 只' : ''].filter(Boolean).join(' ');
     id('member-source').textContent = data ? memberDates(data) : '';
     const message = all.length && !result.count ? '没有匹配的成分股。' : '';
     id('member-status').textContent = [notice, message].filter(Boolean).join(' ');
@@ -327,7 +346,7 @@ async function openDetail() {
     id('member-rows').replaceChildren(contents);
     id('table-wrap').hidden = !result.count;
     id('pager').hidden = result.pages <= 1;
-    id('page-info').textContent = '第 ' + page + ' / ' + result.pages + ' 页 · 共 ' + result.count + ' 只';
+    id('page-info').textContent = '第 ' + page + ' / ' + result.pages + ' 页 共 ' + result.count + ' 只';
     id('prev').disabled = page <= 1;
     id('next').disabled = page >= result.pages;
   }

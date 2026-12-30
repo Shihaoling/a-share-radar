@@ -76,7 +76,7 @@ def check(browser, root, width, folder):
     diff=round(newer["advancing_pct"]-older["advancing_pct"],6)
     assert newer['date'] in text and older['date'] in text and ("持平" if diff==0 else "个百分点") in text,text
     if diff:
-        value=float(text.split(' · ')[-1].split()[1])
+        value=float(text.split(' ')[-1].split()[1])
         assert abs(value-abs(diff))<=.005001,text
         assert '增加' in text if diff>0 else '减少' in text
     ctx=page.evaluate("window.GuanlanAssistantPage()")

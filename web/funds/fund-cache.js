@@ -434,7 +434,7 @@
     otc.addEventListener('click', () => { location.hash = 'funds-otc'; });
     tabs.append(listed, otc);
     heading.append(el('h2', '基金'));
-    header.append(el('strong', '观澜 · 基金'));
+    header.append(el('strong', '观澜 基金'));
     const brand = app.querySelector('.opening-brand');
     if (brand) {
       const home = el('a');

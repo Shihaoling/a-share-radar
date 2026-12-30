@@ -68,7 +68,7 @@ function chartOf(target,event,sourceHref){
 // Reuse the site's history reader with the actual validated answer series.
 // A second fetch could silently change the dates, basis or peak of a chart.
 async function viewChart(charts,trip,valid,compare=false){
-  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=c6df7876fce18aa5');
+  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=f5797ef4fbbae709');
   if(!valid()||document.querySelector('.cycle-dialog[open]'))return;
   const start=charts.map(c=>c.values[0][0]).sort()[0];
   const end=charts.map(c=>c.values.at(-1)[0]).sort().at(-1);
@@ -81,7 +81,7 @@ async function viewChart(charts,trip,valid,compare=false){
   function onPlot(reader){
     const {title,box,points}=reader;
     const {target,pin,sampled,second}=charts[metrics.findIndex(m=>m.key===reader.field.key)];
-    const mark=target.reason+(pin[2]?' · 估算':'');
+    const mark=target.reason+(pin[2]?' 估算':'');
     box.classList.add('ag-reader');
     reader.refresh.hidden=true;
     reader.toggle.hidden=charts.length<2;
@@ -98,8 +98,8 @@ async function viewChart(charts,trip,valid,compare=false){
     const i=points.findIndex(r=>r.date===pin[0]&&r.value===pin[1]);
     const j=second?points.findIndex(r=>r.date===second[0]&&r.value===second[1]):-1;
     const both=second&&j>=0&&i>=0;
-    title.lastChild.textContent=(sampled?'抽样 · ':'')+(second?'区间高低点':
-      i>=0?mark+' · '+pin[0]:'当前区间或频率不含标注日');
+    title.lastChild.textContent=(sampled?'抽样 ':'')+(second?'区间高低点':
+      i>=0?mark+' '+pin[0]:'当前区间或频率不含标注日');
     const jump=button(both?'切换高低点':'回到标注',()=>{
       if(both)return reader.seek(reader.index===i?j:i);
       if(i>=0&&!second)return reader.seek(i);
@@ -319,7 +319,7 @@ function begin(){
     trip.interacted=true;
     if(!trip.arrived)stop();
   };
-  for(const name of ['pointerdown','touchstart','wheel','input'])on(document,name,interrupt);
+  for(const name of ['pointerdown','touchstart','wheel','input','compositionstart'])on(document,name,interrupt);
   on(window,'keydown',e=>e.key==='Escape'?stop():interrupt(e));
   on(byId('assistant-close'),'click',stop);
   on(byId('assistant-new'),'click',stop);
@@ -455,7 +455,7 @@ async function locate(t,back,trip){
   const bar=el('aside','ag-strip');
   trip.bar=bar;
   bar.setAttribute('aria-label','研究助手定位');
-  const label=el('span','ag-current','正在定位'+(t.label?' · '+t.label:'…'));
+  const label=el('span','ag-current','正在定位'+(t.label?' '+t.label:'…'));
   label.setAttribute('role','status');
   const exit=button('×',stop,'ag-exit');
   exit.setAttribute('aria-label','取消标注');
@@ -512,7 +512,16 @@ async function locate(t,back,trip){
     trip.arrived=true;
     node.classList.add('ag-mark');
     bar.classList.add('ag-arrived');
-    label.textContent='已定位 · '+(t.label||field||heading||'站内资料');
+    label.textContent='已定位 '+(t.label||field||heading||'站内资料');
+    // The reader can now scroll the result. Leaving a live insertion
+    // point in an empty composer keeps WebKit repainting on every blink.
+    // A draft, composition or user action during the guide takes priority.
+    const fieldInput=byId('assistant-input');
+    if(!trip.interacted&&document.activeElement===fieldInput&&!fieldInput.value&&!document.hidden){
+      const destination=node.matches('a[href],button:enabled,[tabindex="0"]')?node:label;
+      if(destination===label)label.tabIndex=-1;
+      destination.focus({preventScroll:true});
+    }
     track(t,trip);
     return;
   }
@@ -672,7 +681,7 @@ export function attach(turn,event,sourceHref,session,fresh,cancelFollow){
         await viewChart(chartList,trip,valid,chartList.length>1);
       }else await visit(target,session,trip);
     }catch{
-      if(!trip.signal.aborted)go.textContent=target?'重试 · '+target.label:'重试双图';
+      if(!trip.signal.aborted)go.textContent=target?'重试 '+target.label:'重试双图';
       trip.stop();
     }finally{go.disabled=false;}
   }
@@ -681,13 +690,13 @@ export function attach(turn,event,sourceHref,session,fresh,cancelFollow){
     const isChart=t.spot==='chart';
     const chart=isChart&&chartOf(t,event,sourceHref);
     if(isChart&&!chart)continue;
-    const label=isChart?'看图 · '+t.label:'定位 · '+t.label;
+    const label=isChart?'看图 '+t.label:'定位 '+t.label;
     const card=isChart&&Array.from(turn.response.querySelectorAll('.av-card')).find(
       e=>e.getAttribute('aria-label')===chart.row.name+' '+chart.row.metric&&!e.querySelector('.ag-open'));
     const launch=auto=>start(go,auto,chart?[chart]:null,t);
     const go=button(card?'放大看图':label,()=>launch(false),'ag-open');
     if(chart)charts.push(chart);
-    go.title=(isChart?'打开交互图并定位 '+t.day+' · ':'打开站内页面 · ')+t.label;
+    go.title=(isChart?'打开交互图并定位 '+t.day+' ':'打开站内页面 ')+t.label;
     if(card){
       go.setAttribute('aria-label',label);
       const about=card.querySelector('.av-about');

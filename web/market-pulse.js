@@ -12,7 +12,7 @@
     if(!entries.length||!Array.isArray(row.exchanges)||entries.length!==row.exchanges.length||
         !entries.every(([k,v])=>Object.hasOwn(venues,k)&&row.exchanges.includes(k)&&Number.isSafeInteger(v)&&v>=0))return '';
     if(entries.length===3?entries.reduce((n,[,v])=>n+v,0)!==row.financing_balance:row.financing_balance!=null)return '';
-    return entries.map(([k,v])=>venues[k]+' '+number(v,{scale:1e8},2)+' 亿元').join(' · ');
+    return entries.map(([k,v])=>venues[k]+' '+number(v,{scale:1e8},2)+' 亿元').join(' ');
   }
 
   function latestVolume(packet) {
@@ -20,7 +20,7 @@
   }
 
   function exchangeVolumes(row, metric) {
-    return '沪市 '+number(row.sh_volume,metric)+' 亿股 · 深市 '+number(row.sz_volume,metric)+' 亿股';
+    return '沪市 '+number(row.sh_volume,metric)+' 亿股 深市 '+number(row.sz_volume,metric)+' 亿股';
   }
 
   function validTotal(row,key) {
@@ -115,7 +115,7 @@
     const breadth=[['advancing','涨'],['flat','平'],['declining','跌']];
     return [
       h('div',{class:'pulse-clock','data-status':status,title:'沪深两市各有至少八成样本在此时或之后获得报价'},
-        h('b',{},'沪深 · '+status),h('time',{datetime:row.as_of},row.date.slice(5)+' '+stamp)),
+        h('b',{},'沪深 '+status),h('time',{datetime:row.as_of},row.date.slice(5)+' '+stamp)),
       split?item('沪市成交额',row.sh_amount,'亿元'):item('两市成交额',row.trading_amount,'亿元'),
       split?item('深市成交额',row.sz_amount,'亿元'):item('两市成交量',row.trading_volume,'亿股'),
       h('div',{class:'pulse-breadth'},h('div',{},breadth.map(([key,label])=>
@@ -144,10 +144,10 @@
         }
         const point=trading?next.row:next.estimates.observations[key];
         const sourceTime=point.as_of.slice(11,19);
-        button.title=key==='trading_volume'?'沪深 A 股当日逐股累计成交量':trading?'':point.stock_count.toLocaleString('zh-CN')+' 只股票 · '+sourceTime+' 估算';
+        button.title=key==='trading_volume'?'沪深 A 股当日逐股累计成交量':trading?'':point.stock_count.toLocaleString('zh-CN')+' 只股票 '+sourceTime+' 估算';
         button.replaceChildren(h('span',{class:'fundamental-label'},label),h('strong',{},number(value,metric),h('small',{},unit)),
           h('time',{datetime:point.as_of,class:'pulse-caption'},trading?next.status:'估算',
-            ' · ',next.end?h('span',{},next.row.date,trading?'':' '+sourceTime):sourceTime));
+            ' ',next.end?h('span',{},next.row.date,trading?'':' '+sourceTime):sourceTime));
         if(key==='trading_volume')button.append(h('span',{class:'fundamental-volume-split'},
           exchangeVolumes(next.row,metric)));
       });
@@ -182,7 +182,7 @@
       if(!Number.isFinite(estimate)&&!Number.isFinite(row[key]))return rows;
       const stamp=estimate!=null?last.estimates.observations[key].as_of.slice(11,19):last.stamp;
       const point={...row,[key]:estimate??row[key],up_count:row.advancing,down_count:row.declining,flat_count:row.flat,
-        amount_basis:'逐股汇总',volume_basis:'逐股汇总',snapshot:(estimate!=null?'估算':last.status)+' · '+stamp};
+        amount_basis:'逐股汇总',volume_basis:'逐股汇总',snapshot:(estimate!=null?'估算':last.status)+' '+stamp};
       return (same?rows.slice(0,-1):rows).concat(point);
   }
 

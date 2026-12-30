@@ -38,8 +38,8 @@
   if(known){progress.max=total;progress.value=loaded;}
   else progress.removeAttribute('value');
   const statusText=message||(known&&loaded===total?'正在排版原文':
-   known?'正在加载原文 · '+Math.floor(100*loaded/total)+'%':'正在加载原文');
-  const next=requested>1?' · 将打开第 '+requested+' 页':'';
+   known?'正在加载原文 '+Math.floor(100*loaded/total)+'%':'正在加载原文');
+  const next=requested>1?' 将打开第 '+requested+' 页':'';
   if(status.textContent!==statusText+next)status.textContent=statusText+next;
  }
  async function loadDocument(){
@@ -116,7 +116,7 @@
    }
    pdfRetry.hidden=true;
    const outOfRange=requested>pdf.total;
-   el('report-host').textContent='PDF · '+pdf.total+' 页'+(outOfRange?' · 所引页码超出范围':'');
+   el('report-host').textContent='PDF '+pdf.total+' 页'+(outOfRange?' 所引页码超出范围':'');
    delete el('report-pages').dataset.pendingPage;
    if(outOfRange)requested=1;
    if(guide.dataset.total&&Number(guide.dataset.total)!==pdf.total)hideGuide();
@@ -169,7 +169,7 @@
   }
   const note=el('report-indexed');
   note.hidden=false;
-  note.textContent=covered===total?'全文可检索 · '+total+' 页':'可检索 '+covered+' / '+total+' 页';
+  note.textContent=covered===total?'全文可检索 '+total+' 页':'可检索 '+covered+' / '+total+' 页';
   const seen=new Set(),buttons=[];
   for(const item of topics){
    if(!item||typeof item.key!=='string'||!Object.hasOwn(labels,item.key)||seen.has(item.key)||
@@ -203,11 +203,12 @@
  }
  function display(packet){
   const report=packet.report;
-  if(!title.dataset.loaded||title.textContent!==report.title){
+  const displayTitle=report.title.replace(/[ \t　]+·[ \t　]+/g,' ');
+  if(!title.dataset.loaded||title.textContent!==displayTitle){
    title.dataset.loaded="1";
-   title.textContent=report.title;
-   document.title=report.title+' · 观澜';
-   el('report-meta').textContent=[report.date,report.broker,report.author,[report.company,report.code].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+   title.textContent=displayTitle;
+   document.title=displayTitle+' 观澜';
+   el('report-meta').textContent=[report.date,report.broker,report.author,[report.company,report.code].filter(Boolean).join(' ')].filter(Boolean).join(' ');
    el('report-sectors').replaceChildren(...report.sectors.filter(name=>typeof name==='string').map(name=>{
     const tag=document.createElement('span');
     tag.className='tag';tag.textContent=name;
@@ -238,7 +239,7 @@
     pages.length?'第 '+pages.slice(0,8).join('、')+' 页'+(pages.length>8?'等':''):'',
     Number.isInteger(info.source_chars)&&info.source_chars>0?'读取 '+info.source_chars.toLocaleString('zh-CN')+' 字符':'',
     typeof info.generated_at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(info.generated_at)?info.generated_at.slice(0,16).replace('T',' ')+' 更新':''
-   ].filter(Boolean).join(' · ');
+   ].filter(Boolean).join(' ');
    basis.hidden=false;
    finished=true;
   }else{

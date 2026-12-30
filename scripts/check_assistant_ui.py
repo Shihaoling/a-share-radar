@@ -320,6 +320,84 @@ async def identity_recovery(browser, url, at=None):
             await page.close()
 
 
+async def resume_identity(browser, url, at=None):
+    """Return during composition, including a slow guest response and a changed viewer."""
+    for signed in (False,True):
+        page=await browser.new_page(viewport={"width":1040,"height":820},locale="zh-CN",timezone_id="Asia/Shanghai")
+        if at:
+            await page.clock.install(time=at)
+        page.set_default_timeout(7000)
+        resumed=False
+        session,history=asyncio.Event(),asyncio.Event()
+        pending=asyncio.Event()
+        errors,actions=[],[]
+        page.on("pageerror",lambda exc:errors.append(str(exc)))
+
+        async def account(route):
+            if resumed:
+                await session.wait()
+            member=signed and resumed
+            await route.fulfill(json={"user":{"username":"new-viewer"} if member else None,
+                    "authenticated":member,"favorites":[],"csrf_token":"fixture-only"})
+
+        async def reply(route):
+            key=urlsplit(route.request.url).path.split("/")[-1]
+            actions.append(key)
+            if key!="conversations":
+                return await route.fulfill(status=400,json={})
+            if resumed:
+                pending.set()
+                await history.wait()
+            await route.fulfill(json={"mode":"account" if resumed and signed else "guest","items":[],"viewer":"changed"})
+
+        await page.route("**/api/account/session*",account)
+        await page.route("**/api/research-assistant/**",reply)
+        try:
+            await page.goto(url,wait_until="domcontentloaded")
+            await page.wait_for_function("window.GuanlanFavorites?.confirmedGuest()")
+            await page.locator("#assistant-toggle").click()
+            await page.locator("#assistant-history-note").filter(has_text="未登录").wait_for()
+            field=page.locator("#assistant-input")
+            await field.fill("沪深两市的成交额")
+            resumed=True
+            await page.evaluate("""() => {
+              const el=document.querySelector('#assistant-input');
+              document.getElementById('assistant-turns').append(document.createTextNode('访客测试记录'));
+              el.focus({preventScroll:true});
+              el.setSelectionRange(1,3);
+              el.dispatchEvent(new CompositionEvent('compositionstart'));
+              for (const flag of [true,false]) {
+                Object.defineProperty(document,'hidden',{configurable:true,value:flag});
+                Object.defineProperty(document,'visibilityState',{configurable:true,value:flag?'hidden':'visible'});
+                document.dispatchEvent(new Event('visibilitychange'));
+              }
+              el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
+            }""")
+            await asyncio.wait_for(pending.wait(),4)
+            assert await field.is_editable() and await field.evaluate('e=>document.activeElement===e')
+            assert await field.input_value()=="沪深两市的成交额"
+            assert await page.locator('#assistant-send').is_disabled()
+            assert "正在确认会话" in await page.locator('#assistant-history-note').inner_text()
+            await field.evaluate("e=>e.dispatchEvent(new CompositionEvent('compositionend'))")
+            await field.fill("沪深两市的成交额和昨天相比")
+            session.set()
+            if signed:
+                await page.wait_for_function("window.GuanlanFavorites.username()==='new-viewer'")
+                assert await page.locator('#assistant-send').is_disabled()
+                history.set()
+            await page.locator('#assistant-send:enabled').wait_for()
+            assert await field.input_value()=="沪深两市的成交额和昨天相比"
+            assert ("访客测试记录" in await page.locator('#assistant-turns').text_content())!=signed
+            assert ("当前账号" in await page.locator('#assistant-history-note').inner_text())==signed
+            assert not errors and set(actions)=={"conversations"},(errors,actions)
+            print("resume", "changed viewer" if signed else "guest", "composition and revalidation passed")
+        finally:
+            history.set()
+            session.set()
+            await page.wait_for_timeout(100)
+            await page.close()
+
+
 async def visible_guide(page,target):
     """Both the reading and the original chat must be reachable, including in the top layer."""
     await page.wait_for_function("""selector=>{
@@ -474,7 +552,7 @@ async def streamed_progress(browser,url,width,at=None):
             await emit(type="step",label="已读取",detail=name)
         await emit(type="step",label="核对日期",detail="核对公开资料的日期和口径"*8)
         await page.locator(".assistant-stage small").filter(has_text="公开资料").wait_for()
-        assert await page.locator(".assistant-progress-note>span").all_text_contents()==["已读取 · 半导体设备","已读取 · CPO"]
+        assert await page.locator(".assistant-progress-note>span").all_text_contents()==["已读取 半导体设备","已读取 CPO"]
         assert await page.locator("#assistant-thread").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
         await page.locator(".assistant-progress summary").click()
         assert await page.locator(".assistant-steps li:visible").count()==4
@@ -723,7 +801,9 @@ async def guided_reports(browser,url,width,at=None):
         link=page.locator("#report-results .report-timeline .report-link").first
         assert urlsplit(page.url).fragment=="reports"
         assert await link.evaluate("n=>n.classList.contains('ag-mark')")
-        assert await link.locator("strong").inner_text()==first["title"]
+        assert await page.evaluate("document.activeElement!==document.querySelector('#assistant-input')")
+        assert await page.locator("#assistant-input").is_editable()
+        assert await link.locator("strong").inner_text()==first["title"].replace(" · "," ")
         assert not await page.locator("#report-search").input_value()
         assert await page.locator('#report-results [aria-current="page"]').inner_text()=="1"
 
@@ -749,7 +829,7 @@ async def guided_reports(browser,url,width,at=None):
             assert await page.locator(".assistant-turn").count()==3
             await ask("带我看看最新一篇研报","#report-title.ag-mark[data-loaded]")
             assert urlsplit(page.url).query=="id="+first["id"]
-            assert await page.locator("#report-title").inner_text()==first["title"]
+            assert await page.locator("#report-title").inner_text()==first["title"].replace(" · "," ")
             assert await page.locator(".assistant-turn").count()==4
             assert await page.locator("#assistant-dock").evaluate("""dock=>{
               const r=dock.getBoundingClientRect();
@@ -792,6 +872,7 @@ async def main():
             for signed_in in (False, True):
                 await quick_reads(browser,args.url,signed_in,args.at)
             await identity_recovery(browser,args.url,args.at)
+            await resume_identity(browser,args.url,args.at)
         finally:
             await browser.close()
 

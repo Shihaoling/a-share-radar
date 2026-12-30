@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#7c1f31">
   <meta name="description" content="观澜市场研究工作台。跟踪指数、行业、个股和基金，查阅估值、政策、公司公告和研报原文。">
-  <title>观澜 · A股研究工作台</title>
+  <title>观澜 A股研究工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132235'/%3E%3Cpath d='M5 14Q11 3 17 10T27 14M5 20Q11 9 17 16T27 20M5 26Q11 15 17 22T27 26' fill='none' stroke='%2375b5ff' stroke-width='3'/%3E%3C/svg%3E">
-  <script async fetchpriority="high" src="./early-market.js?v=13f6b7983fd74645"></script>
+  <script async fetchpriority="high" src="./early-market.js?v=4cfca3e964c38492"></script>
   <link rel="stylesheet" href="./styles.css?v=e1d7b78d3224a04a">
   <script defer src="./market-theme.js?v=fc2a05116f84fdb4"></script>
-  <script defer src="/cycle-entry.js?v=c6df7876fce18aa5"></script>
+  <script defer src="/cycle-entry.js?v=f5797ef4fbbae709"></script>
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
   <script defer src="/funds/names.js?v=0ceff2ae11765592"></script>
   <script defer src="/navigation.js?v=aad570091504aa05"></script>
   <script defer src="/list-scroll.js?v=433c252152453456"></script>
   <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
-  <script defer src="/valuations/details.js?v=c7d9b7728fe95c99"></script>
+  <script defer src="/valuations/details.js?v=cfc1a9bfb19ec97a"></script>
   <script defer src="./liquid-glass.js?v=ac16f9e9390c2685"></script>
-  <script defer src="./report-library.js?v=b7aa433344fbf5a2"></script>
-  <script defer src="./market-compass.js?v=75e2ec59c958b8f7"></script>
-  <script defer src="./section-pages.js?v=0d8e2764660c6618"></script>
-  <script defer src="./market-pulse.js?v=3c6052b5da5dde06"></script>
-  <script defer src="/industry.js?v=be2d18656e51fff2"></script>
-  <script defer fetchpriority="high" src="./app.js?v=56545ba5641659d8"></script>
-  <script defer fetchpriority="low" src="./benchmark-comparison.js?v=2d00d2147e08cdfa"></script>
-  <script defer src="./market-fundamentals.js?v=459157f2a2da302a"></script>
+  <script defer src="./report-library.js?v=d269796d23d1c98e"></script>
+  <script defer src="./market-compass.js?v=22f4f7a81932de74"></script>
+  <script defer src="./section-pages.js?v=75c03ba7679f1633"></script>
+  <script defer src="./market-pulse.js?v=5ac642b3bad442e0"></script>
+  <script defer src="/industry.js?v=18f2cd85561eee8d"></script>
+  <script defer fetchpriority="high" src="./app.js?v=a1a18140491ecde1"></script>
+  <script defer fetchpriority="low" src="./benchmark-comparison.js?v=65afe4a20406da80"></script>
+  <script defer src="./market-fundamentals.js?v=0ff31f660056f146"></script>
   <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
   <link rel="stylesheet" href="/favorites.css?v=20261201">
   <link rel="stylesheet" href="/valuations/valuations.css?v=954545848983e8f3">
@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="./holdings.css?v=valuation-20261201g">
   <link rel="stylesheet" href="./market-fundamentals.css?v=12552c85490283c1">
   <link rel="stylesheet" href="./research-assistant.css?v=61a42bd3c126b26d">
-  <link rel="stylesheet" href="./market-theme.css?v=fdf9b6b22618ab84">
+  <link rel="stylesheet" href="./market-theme.css?v=f1bb0df1b027023d">
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <link rel="stylesheet" href="./daily-flows.css?v=216ce63978b241ca">
   <link rel="stylesheet" href="./workbench.css?v=6b087ef7b5814110">
@@ -120,7 +120,7 @@
           <path d="M10 17C14 17 16 12 20 12S27 17 32 17M10 22C14 22 16 17 20 17S27 22 32 22M10 27C14 27 16 22 20 22S27 27 32 27" fill="none" stroke="#ffebbd" stroke-width="1.6" stroke-linecap="round"/>
         </svg>观澜
       </div>
-      <template id="opening-query"><input id="otc-search" type="search" aria-label="搜索场外公募" autocomplete="off" placeholder="场外公募 · 份额代码、基金名称或管理人"></template>
+      <template id="opening-query"><input id="otc-search" type="search" aria-label="搜索场外公募" autocomplete="off" placeholder="场外公募 份额代码、基金名称或管理人"></template>
       <div class="opening-readings" id="opening-readings"></div>
       <div id="opening-facts"></div>
       <div id="opening-session"></div>
@@ -286,7 +286,7 @@
         <summary>口径与来源</summary>
       <p>单位净值是净资产除以基金份额。累计净值反映历次分红等因素对净值的影响。货币基金按披露的份额单位展示已实现收益，七日年化由最近七日收益折算。浮动净值型货币基金仍显示净值。</p>
       <p>名录收录存续的场外份额。净值采用各份额的披露币种和日期，跨境基金可晚于境内基金披露。距快照超过 30 天的净值标为“历史披露”。</p>
-      <p><a href="https://tushare.pro/document/2?doc_id=19" target="_blank" rel="noopener noreferrer">公募基金列表</a> · <a href="https://tushare.pro/document/2?doc_id=119" target="_blank" rel="noopener noreferrer">公募基金净值</a></p>
+      <p><a href="https://tushare.pro/document/2?doc_id=19" target="_blank" rel="noopener noreferrer">公募基金列表</a> <a href="https://tushare.pro/document/2?doc_id=119" target="_blank" rel="noopener noreferrer">公募基金净值</a></p>
       </details>
   <dialog id="otc-detail" class="fund-detail" aria-labelledby="otc-detail-title">
     <div class="fund-detail-head"><button type="button" data-dialog-back aria-label="返回上一页">返回</button><strong id="otc-detail-title">基金份额详情</strong>
@@ -296,8 +296,8 @@
   </dialog>
     </section>
   </template>
-  <script defer fetchpriority="low" src="./tide.js?v=3d5c93a120a9ef00"></script>
-  <script defer fetchpriority="low" src="./research-assistant.js?v=ae69a502ed6aa786"></script>
+  <script defer fetchpriority="low" src="./tide.js?v=d78b3c5c67e9eaf5"></script>
+  <script defer fetchpriority="low" src="./research-assistant.js?v=841a9e56b25cb974"></script>
   <script defer fetchpriority="low" src="./analytics.js"></script>
   <noscript>请启用 JavaScript 以使用研究工作台。</noscript>
 </body>

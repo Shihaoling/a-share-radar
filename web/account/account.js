@@ -194,7 +194,7 @@
       link.href=favorites.destination(entry);
       const detail=annotations.get(savedKey(entry));
       const meta=make('small',[labels[entry.kind],entry.code,detail?.folder,detail?.pinned?'已固定':'',
-        detail?.threshold?'提醒 ±'+detail.threshold+'%':''].filter(Boolean).join(' · '));link.append(meta);
+        detail?.threshold?'提醒 ±'+detail.threshold+'%':''].filter(Boolean).join(' '));link.append(meta);
       const copy=make('div','');copy.className='favorite-copy';copy.append(link);
       if(detail?.note)copy.append(make('p',detail.note));
       row.append(copy);

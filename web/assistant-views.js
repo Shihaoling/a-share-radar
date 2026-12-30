@@ -119,7 +119,7 @@ function chart(node,c,readout,axis){
     index=i;
     const [day,v,est]=points[i];
     const value=numeric(v)?format(c,v,c.bars)+c.unit:'未采集到数据';
-    const label=day+(est?' · 估算':'');
+    const label=day+(est?' 估算':'');
     rule.setAttribute('opacity',focus?1:0);
     rule.setAttribute('x1',x(i));rule.setAttribute('x2',x(i));
     dot.setAttribute('cx',x(i));dot.setAttribute('cy',numeric(v)?y(v):0);
@@ -179,7 +179,7 @@ function compare(node,charts,cards){
   const max=Math.max(...charts.map(c=>c.points.at(-1)[1]));
   if(!max)return;
   const group=node('div','av-compare');
-  group.append(node('div','av-time',day+' · 同日对比'));
+  group.append(node('div','av-time',day+' 同日对比'));
   charts.forEach((c,i)=>{
     const value=c.points.at(-1)[1];
     const button=node('button','av-compare-row av-tone-'+(i%4));
@@ -188,7 +188,7 @@ function compare(node,charts,cards){
     const line=node('span','av-band'),bar=node('span');
     bar.style.width=(value*100/max)+'%';
     line.append(bar);
-    button.append(node('span','av-short',c.name.split(' · ')[0]),line,node('b','',format(c,value)+c.unit));
+    button.append(node('span','av-short',c.name.split(/(?:\s+·\s+| )/)[0]),line,node('b','',format(c,value)+c.unit));
     button.addEventListener('click',()=>{
       const card=cards[i], thread=card.closest('.assistant-thread');
       if(!thread)return;
@@ -213,9 +213,9 @@ function metricCard({node,inline},c,i){
     card.append(node('p','av-reason',c.problem));
     return card;
   }
-  if(c.pin_missing)card.append(node('p','av-reason',c.pin_missing+' 未标注 · 下方为区间数据'));
+  if(c.pin_missing)card.append(node('p','av-reason',c.pin_missing+' 未标注 下方为区间数据'));
   if(c.amounts){
-    card.append(node('div','av-time',[c.day,c.live,c.metric==='单次分红率'&&c.unit==='%'?null:'单位 '+c.unit].filter(Boolean).join(' · ')),
+    card.append(node('div','av-time',[c.day,c.live,c.metric==='单次分红率'&&c.unit==='%'?null:'单位 '+c.unit].filter(Boolean).join(' ')),
       barList(node,c),node('div','av-caption',c.basis));
     return card;
   }
@@ -254,21 +254,21 @@ function metricCard({node,inline},c,i){
     axis.append(node('span','',first[0]),node('span','',end[0]));
     card.append(chart(node,c,readout,axis),axis);
   }else{
-    readout(first[0]+(first[2]?' · 估算':''),format(c,first[1],c.bars)+c.unit,first[1],false);
+    readout(first[0]+(first[2]?' 估算':''),format(c,first[1],c.bars)+c.unit,first[1],false);
   }
   const meta=node('details','av-about');
   const count=c.expected==null?c.observed+' 期披露':
     c.observed===c.expected?c.observed+' 个交易日':c.observed+'/'+c.expected+' 个交易日';
   const flags=[count,c.estimated?'含 '+c.estimated+' 个估算值':'',
     c.venue==='CROSS'?'港美交易日':'',c.sampled?'图示抽样':'',c.live].filter(Boolean);
-  const summary=node('summary','',flags.join(' · '));
+  const summary=node('summary','',flags.join(' '));
   summary.title='查看来源、口径与区间极值';
   meta.append(summary);
-  const rows=[[c.code,c.basis].filter(Boolean).join(' · ')];
+  const rows=[[c.code,c.basis].filter(Boolean).join(' ')];
   if(c.requested?.every(stamp))rows.push('查询区间 '+c.requested.join(' 至 '));
   if(c.points.length>1&&c.high&&c.low){
-    rows.push('最高 '+format(c,c.high[1])+c.unit+' · '+c.high[0],
-      '最低 '+format(c,c.low[1])+c.unit+' · '+c.low[0]);
+    rows.push('最高 '+format(c,c.high[1])+c.unit+' '+c.high[0],
+      '最低 '+format(c,c.low[1])+c.unit+' '+c.low[0]);
     if(numeric(c.percentile))rows.push('区间分位为不高于所选日读数的样本占比。');
     if(c.sampled)rows.push('图中保留区间极值，统计使用全部有效样本。');
     if(c.expected>c.observed)rows.push('缺失日期未参与统计，连线仅辅助阅读。');
@@ -289,7 +289,7 @@ function choices({view,choose,node},fragment){
        item.question.length>1000||!item.question.trim()||!/^[A-Z0-9]{2,12}(?:R?\.[A-Z]{2,4})?$/.test(item.code))continue;
     const button=node('button','av-choice');
     button.type='button';
-    const label=item.label===item.code?'确认':(item.primary?'确认 · ':'')+item.label;
+    const label=item.label===item.code?'确认':(item.primary?'确认 ':'')+item.label;
     button.setAttribute('aria-label','确认'+item.label+' '+item.code+' 并查询');
     button.title=item.question;
     button.append(node('span','',label),node('small','',item.code),node('b','','→'));
@@ -379,7 +379,7 @@ export function enhance(ctx){
     const label=node('div','av-intro');
     const known=charts.filter(c=>!c.problem);
     const shared=known.length&&known.every(c=>c.metric===known[0].metric)?known[0].metric:'';
-    label.append(node('strong','',[view.heading,shared].filter(Boolean).join(' · ')),
+    label.append(node('strong','',[view.heading,shared].filter(Boolean).join(' ')),
                  node('span','',known.length===charts.length?charts.length+' 项':known.length+'/'+charts.length+' 项有数据'));
     container.append(label);
   }else if(flow){

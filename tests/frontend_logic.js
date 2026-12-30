@@ -95,7 +95,7 @@ function runFrontendChecks(source) {
   });
   check('new source-timestamp quote outranks an old daily close', () => {
     const q = api.displayQuote({...daily('2026-11-13', 3000), live_quote: live('15:05:00', 3100)}, now);
-    eq(q.price, 3100); eq(q.label, '今日行情 · 待最终日线'); eq(q.origin, 'live');
+    eq(q.price, 3100); eq(q.label, '今日行情 待最终日线'); eq(q.origin, 'live');
   });
   check('confirmed same-day closing bar outranks an earlier intraday quote', () => {
     const q = api.displayQuote({...daily('2026-11-13', 3000), daily_quote: daily('2026-11-16', 3110), live_quote: live('14:59:00', 3100)}, now);
@@ -226,8 +226,8 @@ function runFrontendChecks(source) {
   check('per-article model tone is distinguished from directional impact',()=>{const node=api.newsTone({sentiment:'negative',sentiment_method:'finbert_chinese_cpu',impact:'positive'});const output=text(node);ok(output.includes('文本语气'));ok(output.includes('偏负面'));ok(output.includes('金融文本模型'));ok(!output.includes('潜在利好'));});
   check('per-article fallback rules are explicitly identified',()=>{const output=text(api.newsTone({sentiment:'positive',sentiment_method:'financial-tone-rules-v2'}));ok(output.includes('偏正面'));ok(output.includes('规则分析'));});
   check('per-article missing sentiment remains unknown',()=>{ok(text(api.newsTone({})).includes('暂无覆盖'));});
-  check('membership fallback is never claimed to be turnover ranked',()=>{eq(api.stockRankLabel({rank_basis:'membership_order'}),'成分示例 · 市值排序待数据');eq(api.stockRankLabel({stocks:[{rank_basis:'membership_order'}]}),'成分示例 · 市值排序待数据');});
-  check('unknown member order remains explicitly unconfirmed',()=>{eq(api.stockRankLabel({stocks:[]}),'成分示例 · 排序依据待确认');});
+  check('membership fallback is never claimed to be turnover ranked',()=>{eq(api.stockRankLabel({rank_basis:'membership_order'}),'成分示例 市值排序待数据');eq(api.stockRankLabel({stocks:[{rank_basis:'membership_order'}]}),'成分示例 市值排序待数据');});
+  check('unknown member order remains explicitly unconfirmed',()=>{eq(api.stockRankLabel({stocks:[]}),'成分示例 排序依据待确认');});
   check('known turnover order remains available for retained datasets',()=>{eq(api.stockRankLabel({rank_basis:'turnover_amount'}),'按已获取成交额排序');});
   check('stock rank basis is used when the sector rank basis is absent',()=>{const copy=JSON.parse(JSON.stringify(d));copy.sectors[0].stocks=[{code:'600000',name:'测试股票',price:10,as_of:'2026-11-13',timestamp_quality:'daily_close',rank_basis:'total_market_cap'}];api.state.data=copy;api.state.page='sectors';api.state.search='';api.state.selected=copy.sectors[0].id;api.render();ok(text(root).includes('按已获取总市值排序'));api.state.data=d;});
   check('vendor help states published methodology and independent date',()=>{api.openMetricHelp({name:'测试行业',vendor_pe:18.5,vendor_valuation_date:'2026-11-13'},'pe_ttm');const content=text(doc.body.children.at(-1));ok(content.includes('未声明 TTM'));ok(content.includes('2026-11-13'));ok(content.includes('未在本网站用归母利润'));ok(content.includes('PE = 股价 ÷ 每股收益'));ok(content.includes('利润周期、亏损处理'));});
@@ -356,7 +356,7 @@ function runFrontendChecks(source) {
     eq(box.className,'news-ai-summary');
     ok(text(box.children[0]).includes('资讯 原油上涨'));
     const out=text(node);ok(out.indexOf('原油上涨')<out.indexOf('全文摘要'));
-    ok(out.includes('石油石化 · 利好'));ok(out.includes('影响依据'));ok(!out.includes('[object Object]'));
+    ok(out.includes('石油石化 利好'));ok(out.includes('影响依据'));ok(!out.includes('[object Object]'));
     eq(api.newsSummaryCard({summary:'只有摘要'}),null);
   });
   check('weekly summary keeps news and dated disclosures in their own sections',()=>{
@@ -370,7 +370,7 @@ function runFrontendChecks(source) {
     const result=text(api.weekendCommentary(packet,true));
     ok(result.includes('本周资讯和公告'));ok(result.includes('周末资讯和公告'));
     ok(result.includes('快讯原始标题'));ok(result.includes('公告原始标题'));
-    ok(result.includes('发布 2026-11-20 19:52 · 披露日期 2026-11-21'));
+    ok(result.includes('发布 2026-11-20 19:52 披露日期 2026-11-21'));
     ok(!result.includes('关注变化'));
   });
   check('weekend headlines retain the editorial date and hide obsolete empty states',()=>{
@@ -391,7 +391,7 @@ function runFrontendChecks(source) {
       api.state.marketReading={close_facts:{date:'2026-11-20',text:'本日正式收盘'}};
       ok(text(api.weekendCommentary(packet)).includes('查看周度依据'));
       ok(!text(api.weekendCommentary(packet,true)).includes('周度依据'));
-      ok(text(api.weekendCommentary(packet)).includes('查看收盘依据 · 2026-11-20'));
+      ok(text(api.weekendCommentary(packet)).includes('查看收盘依据 2026-11-20'));
       ok(!text(api.weekendCommentary(packet,true)).includes('收盘依据'));
       packet.market_through='2026-11-19';
       ok(!text(api.weekendCommentary(packet)).includes('收盘依据'));
@@ -807,7 +807,7 @@ function runFrontendChecks(source) {
     f.cloud.render();
     eq(f.byId('index-rail').attrs['data-list-scroll'],'overview-indices');
     const chart=()=>text(f.byId('overview-trend'));
-    ok(chart().includes('最近交易日分时 · '+friday));ok(chart().includes('302.00'));ok(!chart().includes('1,000.00'));
+    ok(chart().includes('最近交易日分时 '+friday));ok(chart().includes('302.00'));ok(!chart().includes('1,000.00'));
     f.select('overview-indices',n=>n.attrs.id==='market-select-'+other.id);
     ok(chart().includes('421.00'));ok(chart().includes(friday));
   });
@@ -823,7 +823,7 @@ function runFrontendChecks(source) {
     state.relayIntraday={trade_date:prior,series:{[index.id]:point(prior,501)}};
     f.cloud.render();
     const graph=()=>text(f.byId('overview-trend')),card=()=>text(f.byId('market-select-'+index.id));
-    ok(graph().includes('最近交易日分时 · '+prior));ok(graph().includes('502.00'));
+    ok(graph().includes('最近交易日分时 '+prior));ok(graph().includes('502.00'));
     ok(card().includes('501.00'));
     now=Date.parse(day+'T09:32:00+08:00');
     f.cloud.render();
@@ -832,7 +832,7 @@ function runFrontendChecks(source) {
     state.liveQuotes={...f.feed,collector:{session:'morning'},market:[quote(day,511)]};
     state.relayIntraday={trade_date:day,series:{[index.id]:point(day,511)}};
     f.cloud.render();
-    ok(graph().includes('今日分时 · '+day));ok(graph().includes('512.00'));
+    ok(graph().includes('今日分时 '+day));ok(graph().includes('512.00'));
     ok(card().includes('511.00'));ok(!card().includes('行情更新中'));
   });
 
@@ -870,10 +870,10 @@ function runFrontendChecks(source) {
     eq(quotes.scrollTop,150);ok(text(f.page).includes('2 / 2'));
     eq(first.className,'');eq(second.className,'selected');
     eq(firstName.attrs['aria-pressed'],'false');eq(secondName.attrs['aria-pressed'],'true');
-    ok(text(f.byId('sector-radar-detail')).includes(text(secondName)+' · 行情快照'));
+    ok(text(f.byId('sector-radar-detail')).includes(text(secondName)+' 行情快照'));
     first.events.click();
     ok(f.byId('sector-quote-scroll')===quotes,'row selection rebuilt the quote table');
-    ok(text(f.byId('sector-radar-detail')).includes(text(firstName)+' · 行情快照'));
+    ok(text(f.byId('sector-radar-detail')).includes(text(firstName)+' 行情快照'));
     const search=f.byId('sector-search');search.value='８８３００３．ｔｉ';
     search.events.input({target:search});eq(f.nodes(f.page,n=>n.tag==='button'&&n.className==='sector-name').length,1);
     ok(text(f.page).includes(date+' 收盘'));eq(state.taxonomy,'sse');
@@ -895,7 +895,7 @@ function runFrontendChecks(source) {
     state.sectorHot={trade_date:date,rank_time:'10:30:00',items:[{...cpo,rank:4},{...pork,rank:1},{...pcb,rank:2}]};
     f.cloud.render();
     f.select('overview-industries',n=>n.attrs.id==='directory-filter-tech');
-    const tiles=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('heat-tile'));
+    const tiles=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('sw-tile'));
     const expected=[pcb,cpo,robot,semi,equipment,ai,aiApp,compute,cloud];
     eq(tiles().map(n=>n.attrs.id).join(','),expected.map(x=>'overview-industry-'+x.code).join(','));
     const input=f.byId('directory-search');
@@ -926,7 +926,7 @@ function runFrontendChecks(source) {
     f.cloud.state.liveQuotes=f.feed;
     f.cloud.render();
     const industryNames=f.sectors.map(s=>s.name);
-    const tileButtons=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('heat-tile')
+    const tileButtons=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('sw-tile')
       && n.attrs['aria-controls']==='overview-sector-trend' && n.attrs['aria-pressed']!==undefined);
     eq(tileButtons().length,10);
     ok(text(f.byId('overview-industries')).includes('交易所成交活跃榜'));
@@ -952,7 +952,7 @@ function runFrontendChecks(source) {
       sectors:f.sectors.map(sector=>sector.id===older.id?older:sector)};
     f.cloud.render();
     ok(text(f.byId('overview-indices')).includes('3,333.00'));
-    const tile=f.buttons('overview-industries',n=>(n.className||'').includes('heat-tile')&&f.named(older.name)(n))[0];
+    const tile=f.buttons('overview-industries',n=>(n.className||'').includes('sw-tile')&&f.named(older.name)(n))[0];
     ok(text(tile).includes(prior+' 参考'));ok(!text(tile).includes('+12.00%'));
   });
 
@@ -987,7 +987,7 @@ function runFrontendChecks(source) {
     ok(f.chartTitle('overview-trend').includes(f.market[2].name));
     ok(f.chartTitle('overview-sector-trend').includes(f.sectors[14].name));
     ok(text(f.byId('overview-industries')).includes('2 / 2'),'rank jump must also reveal its tile');
-    const selectedTiles=f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('heat-tile')
+    const selectedTiles=f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('sw-tile')
       && n.attrs['aria-pressed']==='true');
     eq(selectedTiles.length,1);ok(f.named(f.sectors[14].name)(selectedTiles[0]));
     f.cloud.state.liveQuotes={...f.feed,sectors:[...f.sectors].reverse()};
@@ -1087,14 +1087,14 @@ function runFrontendChecks(source) {
     f.cloud.render();
     ok(text(f.byId('market-select-HSI')).includes('+0.82%'));
     const clock=()=>text(f.nodes(f.page,n=>n.className==='clock')[0]);
-    ok(clock().includes(day+' 16:08:00 · 香港时间'));
+    ok(clock().includes(day+' 16:08:00 香港时间'));
     f.select('overview-trend',n=>text(n)==='日线');
     ok(text(f.byId('overview-trend')).includes(day+' 日线待更新'));
     f.select('overview-trend',n=>text(n)==='分时走势');
     hk.history=history;f.cloud.render();
-    ok(clock().includes('收盘 · '+day+' · 香港时间'));
+    ok(clock().includes('收盘 '+day+' 香港时间'));
     const chart=()=>f.byId('overview-trend');
-    ok(text(chart()).includes('最近交易日分时 · '+day+' · 香港时间'));
+    ok(text(chart()).includes('最近交易日分时 '+day+' 香港时间'));
     ok(text(chart()).includes('分时高点 4,045.00'));
     ok(text(chart()).includes('分时低点 3,990.00'));
     ok(text(chart()).includes('分时振幅 1.37%'));
@@ -1105,15 +1105,15 @@ function runFrontendChecks(source) {
     hkEntry.official_quote={provider:'hsi_report',timestamp_quality:'source_reported',quote_date:day,
       quote_timestamp:day+'T16:08:26+08:00',price:4046,previous_close:4012,amount:15556000000,high:4050,low:3990};
     f.cloud.render();
-    ok(text(chart()).includes('16:08:26 · 恒生指数公司'));
+    ok(text(chart()).includes('16:08:26 恒生指数公司'));
     ok(text(chart()).includes('成分成交额'));
     ok(text(chart()).includes('4,046.00'));
     hkEntry.official_quote.previous_close=4000;
     f.cloud.render();
-    ok(!text(chart()).includes('16:08:26 · 恒生指数公司'));
+    ok(!text(chart()).includes('16:08:26 恒生指数公司'));
     delete hkEntry.official_quote;
     f.select('overview-indices',n=>n.attrs.id==='index-region-foreign');
-    ok(text(chart()).includes('最近交易日分时 · '+day+' · 纽约时间'));
+    ok(text(chart()).includes('最近交易日分时 '+day+' 纽约时间'));
     ok(text(chart()).includes('16:00'));ok(text(chart()).includes('4,022.00'));
     eq(f.nodes(chart(),n=>n.attrs.class==='lunch-break').length,0);
     f.select('overview-trend',n=>text(n)==='日线');
@@ -1145,7 +1145,7 @@ function runFrontendChecks(source) {
     f.cloud.render();
     f.select('overview-indices',n=>n.attrs.id==='index-region-foreign');
     const chart=()=>text(f.byId('overview-trend')),card=()=>text(f.byId('market-select-SPX'));
-    ok(chart().includes('当日分时 · '+day+' · 纽约时间'));
+    ok(chart().includes('当日分时 '+day+' 纽约时间'));
     ok(chart().includes('行情更新中'));ok(!chart().includes('4,044.00'));ok(!card().includes('4,044.00'));
     f.select('overview-trend',n=>text(n)==='日线');
     ok(chart().includes(prior+' 收盘'));ok(chart().includes('4,044.00'));
@@ -1190,7 +1190,7 @@ function runFrontendChecks(source) {
     state.sectorHot={trade_date:older,rank_time:'10:30:05',items:[...hot].reverse()};
     f.cloud.render();
     const board=()=>f.byId('overview-industries');
-    const tiles=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('heat-tile'));
+    const tiles=()=>f.buttons('overview-industries',n=>(n.className||'').split(' ').includes('sw-tile'));
     const query=value=>{const input=f.byId('directory-search');input.value=value;input.events.input({target:input});};
     f.byId('directory-filter-hot').events.click();
     eq(tiles().length,10);ok(text(board()).includes('历史榜 '+older+' 10:30:05'));
@@ -1315,7 +1315,15 @@ async function runRefreshChecks(source) {
   // A same-day server-confirmed break reduces only quote polling and automatically
   // releases the throttle on the first scheduled poll after the local session opens.
   const quoteSpec=api.feeds.find(feed=>feed.key==='liveQuotes');
-  assert.equal(quoteSpec.interval,10000);
+  assert.equal(quoteSpec.interval,15000);
+  assert.equal(quoteSpec.offset,4050);
+  const snapshotSpec=api.feeds.find(feed=>feed.key==='overviewIndexIntraday');
+  assert.equal(snapshotSpec.interval,30000);
+  assert.equal(snapshotSpec.offset,quoteSpec.offset);
+  const atBoundary=Date.parse(today+'T14:00:04.200+08:00');
+  assert.equal(api.publicationDelay(quoteSpec,150,atBoundary,false),15000);
+  assert.equal(api.publicationDelay(quoteSpec,150,atBoundary+14000,false),1000);
+  assert.equal(api.publicationDelay(snapshotSpec,150,atBoundary+14000,false),16000);
   api.newsPageView.section='news-sectors';
   const stamp=time=>Date.parse(today+'T'+time+'+08:00');
   const quiet={source:'sxdata_relay',schema_version:1,trade_date:today,market:[],sectors:[],

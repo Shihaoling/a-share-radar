@@ -76,8 +76,8 @@ async function verify() {
   const old=flowLine('index','000001.SH',null,'2026-12-02',null,true);
   const full=flowLine('index','399006.SZ',quoted,day);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(brief.textContent,'估算 499/500 850 元 · 14:57');
-  assert.match(brief.title,/成分估算 · 499.500 只.*2026-12-01T14:57/);
+  assert.equal(brief.textContent,'估算 499/500 850 元 14:57');
+  assert.match(brief.title,/成分估算 499.500 只.*2026-12-01T14:57/);
   assert.match(old.textContent,/12-01/);
   assert.match(full.textContent,/成分估算.*499.500.*12-01 14:57/);
   offline=true;

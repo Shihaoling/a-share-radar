@@ -45,7 +45,7 @@
         if(['pb','pe_ttm','below_book_pct'].includes(key)&&counts.length===1&&counts[0])
           note='（样本 '+number(counts[0],0)+' 只）';
       }
-      return localResult(date+' · '+title+' '+number(value/scale,scale>1?3:2)+(scale===1e12?' 万亿':scale===1e8?' 亿':'')+unit+note,
+      return localResult(date+' '+title+' '+number(value/scale,scale>1?3:2)+(scale===1e12?' 万亿':scale===1e8?' 亿':'')+unit+note,
         'A股成交、融资与估值',date,'/#overview',key,title);
     }
   }
@@ -96,7 +96,7 @@
     const title=term.endsWith('指数')&&!name.endsWith('指数')?name+'指数':name;
     const point='收盘点位 '+number(price)+' 点',change='收盘涨跌幅 '+signed(pct)+'%';
     const value=match[2]==='行情'?point+'，'+change:/涨/.test(match[2])?change:point;
-    return localResult(title+'（'+code+'）\n'+date+' · '+value,title+' · 收盘日线',date,
+    return localResult(title+'（'+code+'）\n'+date+' '+value,title+' 收盘日线',date,
       type==='sector'?'/sector/?code='+code:'/asset/?type=index&code='+code);
   }
   function read(question,context) {

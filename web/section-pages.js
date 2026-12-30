@@ -56,22 +56,22 @@ function sortedTrends(rows,sort,expected,observation=row=>row){
 function trendEvidence(row){
  const result=row?.windows[String(trendView.window)];
  if(!result||!Object.hasOwn(trendStates,result.state))return trendReasons[result?.reason]||'等待日线';
- return `${result.start_date} 收盘起 · 幅度 ${num(result.score,2)} · 一致性 ${accuracy(result.efficiency)} · 同向日占比 ${accuracy(result.direction_share)}`;
+ return `${result.start_date} 收盘起 幅度 ${num(result.score,2)} 一致性 ${accuracy(result.efficiency)} 同向日占比 ${accuracy(result.direction_share)}`;
 }
 
 function trendLeaders(board,packet){
  const {leaders,rank_basis,rank_date,rank_coverage}=board;
  const rank=rank_basis==='index_weight'?'官方指数权重前 3':'已覆盖 A 股总市值前 3';
  return h('div',{class:'trend-leaders'},
-  h('p',{class:'trend-evidence'},`板块 ${trendView.window} 日 · ${trendEvidence(board)}`),
-  longChart(board,'sector'),h('h4',{},'代表龙头'),leaders.length?h('p',{class:'trend-evidence'},`${rank} · 排序日期 ${rank_date} · 成分覆盖 ${accuracy(rank_coverage)}`,
-   board.membership_date&&board.membership_date!==rank_date?` · 成分参考 ${board.membership_date}`:null):
-   h('p',{class:'trend-evidence'},rank_basis==='membership_pending'?'等待完整成分名单。':`等待同日市值或指数权重覆盖 · 当前 ${accuracy(rank_coverage)}`),
+  h('p',{class:'trend-evidence'},`板块 ${trendView.window} 日 ${trendEvidence(board)}`),
+  longChart(board,'sector'),h('h4',{},'代表龙头'),leaders.length?h('p',{class:'trend-evidence'},`${rank} 排序日期 ${rank_date} 成分覆盖 ${accuracy(rank_coverage)}`,
+   board.membership_date&&board.membership_date!==rank_date?` 成分参考 ${board.membership_date}`:null):
+   h('p',{class:'trend-evidence'},rank_basis==='membership_pending'?'等待完整成分名单。':`等待同日市值或指数权重覆盖 当前 ${accuracy(rank_coverage)}`),
   leaders.length?h('table',{class:'trend-table trend-leader-table'},trendHeaders('股票','leaders'),h('tbody',{},
    sortedTrends(leaders,trendView.sorts.leaders,packet.expected_date,row=>packet.stocks[row.id]).map(stock=>{
    const row=packet.stocks[stock.id];
    return h('tr',{},h('th',{scope:'row'},relayOnly?assetResearchLink('stock',stock,stock.name):stock.name,longChart(stock,'stock'),
-    h('div',{class:'trend-evidence'},stock.id,rank_basis==='index_weight'?` · 权重 ${num(stock.rank_value)}%`:` · ${amount(stock.rank_value)}`),
+    h('div',{class:'trend-evidence'},stock.id,rank_basis==='index_weight'?` 权重 ${num(stock.rank_value)}%`:` ${amount(stock.rank_value)}`),
     h('div',{class:'trend-evidence'},trendEvidence(row))),...trendCells(row),h('td',{},trendDate(row,packet.expected_date)));
   }))):null);
 }
@@ -84,14 +84,14 @@ function leaderOverview(board,packet,key){
   const label=row.as_of===packet.expected_date&&trendStates[row.windows[key].state]||'待数据';
   counts.set(label,(counts.get(label)||0)+1);
  }
- return `龙头 ${board.leaders.length} 只 · ${[...counts].map(([label,count])=>`${label} ${count}`).join(' · ')}`;
+ return `龙头 ${board.leaders.length} 只 ${[...counts].map(([label,count])=>`${label} ${count}`).join(' ')}`;
 }
 
 function trendBrief(expected){
  if(!relayOnly||state.demo)return null;
  const packet=state.trendBrief;
  if(packet?.status!=='ready')return null;
- const range=`${packet.period_start} 至 ${packet.trade_date} · ${packet.window} 个交易日`;
+ const range=`${packet.period_start} 至 ${packet.trade_date} ${packet.window} 个交易日`;
  if(expected&&packet.trade_date>expected)return null;
  const historical=packet.trade_date!==expected||packet.window!==trendView.window;
  const date=h('span',{class:'brief-dates'},h('span',{},range),h('span',{},'更新于 '+dateText(packet.generated_at)));
@@ -139,14 +139,14 @@ function trendOverview(packet,boards,groupName,snapshot,change,reveal){
  const maximum=Math.max(...current.map(r=>Math.abs(r.windows[key].return_pct)),.01);
  const ranked=(title,items)=>h('div',{class:'trend-rank'},h('h4',{},title),items.map(row=>{
   const v=row.windows[key].return_pct;
-  return h('button',{type:'button',class:'trend-rank-row','aria-label':'展开'+row.name+'的板块与龙头 · '+pct(v),onClick:()=>reveal(row)},
+  return h('button',{type:'button',class:'trend-rank-row','aria-label':'展开'+row.name+'的板块与龙头 '+pct(v),onClick:()=>reveal(row)},
    h('span',{title:row.name},row.name),h('span',{class:'rank-track','aria-hidden':'true'},
     h('i',{class:sign(v),style:'width:'+(100*Math.abs(v)/maximum)+'%'})),
    h('b',{class:sign(v)},pct(v)));
  }));
  return h('section',{class:'panel trend-breadth','aria-labelledby':'trend-breadth-title'},
-  h('header',{},h('div',{},h('h3',{id:'trend-breadth-title'}, groupName+' · '+key+' 日趋势'),
-   h('p',{},start+' 至 '+end+' · '+total+' / '+boards.length+' 个板块可比')),
+  h('header',{},h('div',{},h('h3',{id:'trend-breadth-title'}, groupName+' '+key+' 日趋势'),
+   h('p',{},start+' 至 '+end+' '+total+' / '+boards.length+' 个板块可比')),
    h('button',{class:'text-button',type:'button',id:'trend-ask',onClick:()=>window.dispatchEvent(new CustomEvent('guanlan:ask',{
     detail:{question:'概括当前'+groupName+'近'+key+'个交易日的趋势分布、涨跌幅中位数和分化，举一个板块对比它的龙头。'}}))},'问研究助手 ↗')),
   h('div',{class:'trend-mosaic'},h('div',{class:'trend-buckets'},
@@ -217,7 +217,7 @@ function trendRoom(){
    [['all','全部'],...totals.map(level=>[String(level),trendStates[level]]),['pending','待数据或待更新']].map(([value,label])=>
     h('option',{value,selected:chosen===value},label))))),
   matched.length?table:empty('没有匹配板块','可切换板块分类或清除筛选。','search'),
-  h('div',{class:'equity-pagination'},h('span',{},`${matched.length} 个板块 · 第 ${page+1} / ${pageCount} 页`),
+  h('div',{class:'equity-pagination'},h('span',{},`${matched.length} 个板块 第 ${page+1} / ${pageCount} 页`),
    h('div',{},h('button',{type:'button',class:'outline-button',disabled:page===0,onClick:()=>change('page',page-1)},'上一页'),
     h('button',{type:'button',class:'outline-button',disabled:page+1>=pageCount,onClick:()=>change('page',page+1)},'下一页'))));
  return h('div',{class:'trend-room'},title,h('div',{class:'toolbar trend-controls'},
@@ -252,8 +252,8 @@ function newsSummaryCard(n,header,compact=false){
  const impacts=[...(Array.isArray(a.sector_impacts)?a.sector_impacts:[]),...(themeNewsLabel(n)?.impacts||[])],priority=x=>x.direction==='positive'||x.direction==='negative'?0:1;
  const highlights=impacts.filter(x=>['positive','negative','mixed'].includes(x.direction)).sort((x,y)=>priority(x)-priority(y)||(Number(y.confidence)||0)-(Number(x.confidence)||0)).slice(0,compact?3:5);
  return entrySummary(header,'全文摘要',a.summary,
-  highlights.length?h('div',{class:'news-ai-impacts'},highlights.map(x=>pill(`${x.sector_name} · ${label(x.direction)}`,x.direction==='positive'?'up':x.direction==='negative'?'down':''))):null,
-  !compact&&(impacts.length||a.uncertainties?.length)?h('details',{class:'news-impact-details','data-reader-key':'analysis-'+n.id},h('summary',{},impacts.length>highlights.length?`全部 ${impacts.length} 个板块与影响依据`:'影响依据'),impacts.map(x=>h('div',{class:'news-impact-row'},h('strong',{},`${x.sector_name} · ${label(x.direction)}`),h('p',{},x.reason),(x.evidence||[]).map(q=>h('blockquote',{},q)))),a.uncertainties?.length?h('p',{class:'inline-note'},a.uncertainties.join('；')):null):null);
+  highlights.length?h('div',{class:'news-ai-impacts'},highlights.map(x=>pill(`${x.sector_name} ${label(x.direction)}`,x.direction==='positive'?'up':x.direction==='negative'?'down':''))):null,
+  !compact&&(impacts.length||a.uncertainties?.length)?h('details',{class:'news-impact-details','data-reader-key':'analysis-'+n.id},h('summary',{},impacts.length>highlights.length?`全部 ${impacts.length} 个板块与影响依据`:'影响依据'),impacts.map(x=>h('div',{class:'news-impact-row'},h('strong',{},`${x.sector_name} ${label(x.direction)}`),h('p',{},x.reason),(x.evidence||[]).map(q=>h('blockquote',{},q)))),a.uncertainties?.length?h('p',{class:'inline-note'},a.uncertainties.join('；')):null):null);
 }
 function announcementPublished(row){
  return h('time',{datetime:row.published_at||row.date},announcementDateText(row.date,row.published_at));
@@ -325,9 +325,9 @@ function announcementFilter(matched,counts){
   newsPageView.announcementTopic=e.currentTarget.value;
   newsPageView.announcementPage=1;
   renderKeepFocus('announcement-topic');
- }},h('option',{value:''},'全部主题 · '+matched.length),
+ }},h('option',{value:''},'全部主题 '+matched.length),
    list.filter(value=>counts.has(value)||value===selected).map(value=>
-     h('option',{value},value+' · '+(counts.get(value)||0))));
+     h('option',{value},value+' '+(counts.get(value)||0))));
  filter.value=selected;
  return h('label',{class:'trend-filter',title:'按公告标题归类，每条计入一个主题'},'主题',filter);
 }
@@ -337,7 +337,7 @@ function askMedia(row,announcement=false){
  const kind=announcement?'公告':newsKind(row);
  const lead=Array.from(row.title.trim()).slice(0,36).join('');
  const prompt='请解读这条'+kind+'「'+lead+'」，区分已知事实、可能影响和不确定性。';
- return h('button',{type:'button',class:'news-read-with','aria-label':'请助手解读'+kind+' · '+lead,onClick:()=>{
+ return h('button',{type:'button',class:'news-read-with','aria-label':'请助手解读'+kind+' '+lead,onClick:()=>{
   const choice={id:row.id,kind:announcement?'announcements':'news',date:row.date||null};
   const detail={question:prompt,select:()=>{newsPageView.selectedStory=choice;}};
   window.dispatchEvent(new CustomEvent('guanlan:ask',{detail}));
@@ -354,7 +354,7 @@ function channelFilter(rows){
    renderKeepFocus('news-source-filter');
   }},h('option',{value:''},'全部来源'),
    [...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh-CN')).map(([name,count])=>
-    h('option',{value:name},name+' · '+count)));
+    h('option',{value:name},name+' '+count)));
  selector.value=newsPageView.channel||'';
  return selector;
 }
@@ -379,22 +379,22 @@ function readingRange(analysis){
  const chars=Number.isInteger(analysis.source_chars)&&analysis.source_chars>0?analysis.source_chars.toLocaleString('zh-CN')+' 字符':'';
  return ['公告原文节选',
   pages.length?'第 '+pages.slice(0,8).join('、')+' 页'+(pages.length>8?'等':''):'',
-  chars].filter(Boolean).join(' · ');
+  chars].filter(Boolean).join(' ');
 }
 function announcementAnalysisCard(row){
  const analysis=newsPageView.analyses.get(row.date)?.data?.items[row.id];
  const topic=announcementInfo(row).topic;
  const header=newsEntryHeader('公告',row.title,row.url,topic!=='其他'?pill(topic):null,
-  h('span',{},[row.name,row.code].filter(Boolean).join(' · ')),h('span',{},'·'),announcementPublished(row),
+  h('span',{},[row.name,row.code].filter(Boolean).join(' ')),announcementPublished(row),
   row.in_digest===true?pill('摘要已读标题'):null,analysis?null:pill('待解读'),askMedia(row,true));
  if(!analysis)return storyCard(row,{class:'news-item',id:'announcement-'+row.id,'data-disclosure':row.date},header);
  const impacts=[[row.name||row.code,analysis.stock]];
  if(analysis.sector)impacts.push([analysis.sector.name,analysis.sector]);
- const label=(name,effect)=>`${name} · ${announcementDirections[effect.direction][0]}`;
+ const label=(name,effect)=>`${name} ${announcementDirections[effect.direction][0]}`;
  return storyCard(row,{class:'news-item',id:'announcement-'+row.id,'data-disclosure':row.date},entrySummary(header,'公告摘要',analysis.summary,
    h('div',{class:'news-ai-impacts'},impacts.map(([name,effect])=>pill(label(name,effect),announcementDirections[effect.direction][1]))),
    h('details',{class:'news-impact-details','data-reader-key':'announcement-analysis-'+row.id},
-    h('summary',{},'影响依据 · '+readingRange(analysis)),
+    h('summary',{},'影响依据 '+readingRange(analysis)),
     impacts.map(([name,effect])=>h('div',{class:'news-impact-row'},h('strong',{},label(name,effect)),h('p',{},effect.reason))),
     h('div',{class:'news-impact-row'},h('blockquote',{},analysis.evidence)))));
 }
@@ -422,7 +422,7 @@ function noticeReader(latest,target){
  },'outline-button');
  const retry=()=>{if(day){newsPageView.error=null;renderAfterRefresh();}
   else{const job=publications.get('announcementWeek');if(job)job.retryAt=0;refreshFeed(announcementWeekFeed);}};
- return panel('公告详情',row?[row.name,row.code,row.date].filter(Boolean).join(' · '):day,
+ return panel('公告详情',row?[row.name,row.code,row.date].filter(Boolean).join(' '):day,
   row?h('div',{class:'news-list'},announcementAnalysisCard(row)):
    failed?h('div',{},empty('公告暂未载入'),button('重新读取',retry,'text-button')):
    feed?empty('该日期或本周目录中未找到这份公告','可在全部公告中按公司或标题检索。'):
@@ -467,12 +467,12 @@ function announcementPanel(latest){
  const weekIssue=publications.get('announcementWeek')?.failures;
  const status=weekly?(week?(week.complete?`本周匹配 ${rows.length} 条`:`本周已收录公告中匹配 ${rows.length} 条`):
   weekIssue?'本周公告暂未载入':'正在读取本周公告'):
-  feed?`${feed.trade_date} · ${rows.length} 条`:newsPageView.error===selected?'公告列表暂未加载':'正在读取公告';
+  feed?`${feed.trade_date} ${rows.length} 条`:newsPageView.error===selected?'公告列表暂未加载':'正在读取公告';
  return h('div',{},announcementDigest(latest),
   h('div',{class:'toolbar announcement-toolbar'},lookup,announcementFilter(matched,counts),!query&&latest?.days?.length?h('label',{class:'trend-filter'},'披露日期',
     h('select',{id:'announcement-date','aria-label':'公告披露日期',onChange:e=>selectAnnouncementDate(e.target.value)},
      h('option',{value:'week',selected:Boolean(weekly)},'本周全部'),
-     latest.days.map(row=>h('option',{value:row.date,selected:!weekly&&row.date===selected},`${row.date} · ${row.count} 条`)))):null),
+     latest.days.map(row=>h('option',{value:row.date,selected:!weekly&&row.date===selected},`${row.date} ${row.count} 条`)))):null),
   h('div',{id:'announcement-results',tabindex:-1},panel('上市公司公告',h('span',{'aria-live':'polite'},status),
    page.length?h('div',{class:'news-list'},page.map(announcementAnalysisCard),
     listPager(current,total,'公告页码',n=>changeListPage('announcementPage',n,'announcement-results'))):
@@ -621,7 +621,7 @@ function newsDigestCard(d){
   const key=['digest',a.date,kind,index,...(row.article_ids||[])].join('-');
   return h('details',{class:'digest-evidence','data-reader-key':key},
     h('summary',{},evidence.length+' 条资讯依据'),evidence.map(n=>h('div',{class:'digest-source'},
-     h('small',{},[newsKind(n),n.source,n.published_at?dateText(n.published_at):''].filter(Boolean).join(' · ')),
+     h('small',{},[newsKind(n),n.source,n.published_at?dateText(n.published_at):''].filter(Boolean).join(' ')),
      n.article_text_url?newsTextCard(n,n.title,key+'-'+n.id):link(n.title,n.url))));
  };
  const section=(title,key,cls)=>!a[key]?.length?null:h('details',{class:'digest-column','data-tone':cls,'data-reader-key':'digest-'+a.date+'-'+key},
@@ -637,16 +637,16 @@ function newsDigestCard(d){
  const newCount=ready&&a.date===chinaDay(new Date())&&received>count?received-count:0;
  const prior=Number.isSafeInteger(a.prior_reference_count)?a.prior_reference_count:0;
  const scope=[count?'当日已读 '+count+' 条':'',a.major_news_count?'含要闻 '+a.major_news_count+' 条':'',prior?'参考此前资讯 '+prior+' 条':'',
-  newCount?newCount+' 条未纳入':''].filter(Boolean).join(' · ');
+  newCount?newCount+' 条未纳入':''].filter(Boolean).join(' ');
  const coverage=ready?scope||'摘要范围':'已收录 '+(received||0)+' 条';
  return h('section',{class:'panel news-digest'},digestHeading(ready?a:null),
  ready?h('p',{class:'digest-lead'},a.summary):h('p',{class:'digest-lead'},a.status==='temporarily_unavailable'?'摘要暂缓更新，可先浏览下方资讯。':received?'正在汇总最新资讯':'等候当日资讯'),
  ready&&a.global_events?.length?h('details',{class:'digest-global','data-reader-key':'digest-global-'+a.date},
-  h('summary',{},h('strong',{},'全球要闻 · '+a.global_events.length+' 件'),
+  h('summary',{},h('strong',{},'全球要闻 '+a.global_events.length+' 件'),
    a.window_start?h('span',{},'自 '+dateText(a.window_start)+' 起'):null),
   h('ul',{},a.global_events.map((row,i)=>h('li',{},h('p',{},row.text),proof(row,'global',i))))):null,
  ready&&Array.isArray(a.policy_sources)&&a.policy_sources.length?h('details',{class:'digest-evidence','data-reader-key':'digest-official-'+a.date},
-  h('summary',{},'摘要引用的政策原文'),a.policy_sources.map(row=>h('p',{},link(row.title,row.url),' · '+row.source+' · '+row.date))):null,
+  h('summary',{},'摘要引用的政策原文'),a.policy_sources.map(row=>h('p',{},link(row.title,row.url),' '+row.source+' '+row.date))):null,
  h('details',{class:'digest-coverage','data-reader-key':'digest-count-'+a.date},
   h('summary',{},coverage),
   ready&&count?h('p',{},'当日材料中，'+(a.fulltext_analysis_count||0)+' 条有单篇全文分析，'+(a.fulltext_source_count||0)+' 条使用来源全文，其余依据标题或摘要。'):null,
@@ -664,17 +664,17 @@ function newsQueueNote(n){
  const label=labels[n.llm_status];
  if(!label)return null;
  const retry=newsPublishedTime(n.analysis_retry_at);
- return retry!==null&&retry>Date.now()&&['retry','provider_cooldown'].includes(n.llm_status)?label+' · '+dateText(retry)+' 后可重试':label;
+ return retry!==null&&retry>Date.now()&&['retry','provider_cooldown'].includes(n.llm_status)?label+' '+dateText(retry)+' 后可重试':label;
 }
 function newsItem(n,d,compact=false){
  const published=newsPublishedTime(n.published_at);
  const ready=n.llm_analysis?.status==='ready'&&Boolean(n.llm_analysis.summary);
  const queueNote=ready?null:newsQueueNote(n);
- const credibility={official:['官方发布','official'],reliable:['可靠媒体','reliable'],trusted:['可靠媒体','reliable'],media:['媒体报道','reliable'],unverified:['待核实来源','rumor'],rumor:['传言 · 未核实','rumor']}[n.credibility]||['待核实','rumor'];
+ const credibility={official:['官方发布','official'],reliable:['可靠媒体','reliable'],trusted:['可靠媒体','reliable'],media:['媒体报道','reliable'],unverified:['待核实来源','rumor'],rumor:['传言 未核实','rumor']}[n.credibility]||['待核实','rumor'];
  const impact={positive:['潜在利好','up'],negative:['潜在利空','down'],neutral:['中性',''],uncertain:['影响待判断','']}[n.impact]||['影响待判断',''];
  const transmission=Array.isArray(n.transmission)?n.transmission:[];
  const method=!ready&&n.analysis_method==='keyword_rules'?'关键词线索':null;
- const header=newsEntryHeader(newsKind(n),n.title||'无标题',n.url,pill(...credibility),h('span',{},n.source||'未知来源'),h('span',{},'·'),
+ const header=newsEntryHeader(newsKind(n),n.title||'无标题',n.url,pill(...credibility),h('span',{},n.source||'未知来源'),
   h('time',{datetime:published===null?'':n.published_at},published===null?'发布时间未确认':dateText(/^\d{4}-\d{2}-\d{2}$/.test(n.published_at)?n.published_at:published)),
   !compact&&n.cited_in_digest===true?pill('摘要引用'):!compact&&n.in_digest===true?pill('摘要已读'):null,queueNote?pill(queueNote):null,!compact?askMedia(n):null);
  const intro=(n.title||'').replace(/…$/,'').trim();
@@ -769,13 +769,13 @@ function newsBoardChange(sector,day,now){
  if(sector.taxonomy==='THS'){
   const ref=sector.reference;
   if(ref?.quote_date===day&&finite(ref.change_pct))return {value:ref.change_pct,label:'同花顺收盘'};
-  if(sector.ranking&&finite(sector.ranking.change_pct))return {value:sector.ranking.change_pct,label:'同花顺热榜 · '+snapshotTime(state.sectorHot)};
+  if(sector.ranking&&finite(sector.ranking.change_pct))return {value:sector.ranking.change_pct,label:'同花顺热榜 '+snapshotTime(state.sectorHot)};
   return {value:null,label:'暂无当日行情'};
  }
- const shown=sectorQuote(sector,now),own=shown.quote;
+ const shown=sectorQuote(sector,now),own=shown.quote,signal=sectorSignal(sector,shown);
  const estimate=sector.intraday_estimate;
- if(shown.estimate&&shown.day===day)return {value:shown.value,label:`${estimateLabel(estimate)} · ${dateText(estimate.quote_timestamp,true)}`};
- if(!shown.proxy&&own.trusted&&own.day===day&&finite(own.change_pct))return {value:own.change_pct,label:own.daily?'正式收盘':own.label};
+ if(shown.estimate&&shown.day===day)return {value:shown.value,signal,label:`${estimateLabel(estimate)} ${dateText(estimate.quote_timestamp,true)}`};
+ if(!shown.proxy&&own.trusted&&own.day===day&&finite(own.change_pct))return {value:own.change_pct,signal,label:own.daily?'正式收盘':own.label};
  return {value:null,label:own.day&&own.day!==day?'当日行情待更新':'暂无当日行情'};
 }
 
@@ -784,7 +784,7 @@ function newsToneBar(row){
  const missing=row.count-Object.values(row.tones).reduce((a,b)=>a+b,0);
  const tones=[...newsTones,['pending','待分析']];
  const values={...row.tones,pending:missing};
- const description=tones.filter(([key])=>values[key]).map(([key,label])=>`${label} ${values[key]}`).join(' · ');
+ const description=tones.filter(([key])=>values[key]).map(([key,label])=>`${label} ${values[key]}`).join(' ');
  return h('div',{},h('div',{class:'news-tone-bar','aria-hidden':'true'},
   tones.filter(([key])=>values[key]).map(([key])=>h('span',{class:`news-tone-${key}`,
    style:`width:${100*values[key]/row.count}%`,'aria-hidden':'true'}))),h('span',{class:'news-tone-counts'},description));
@@ -805,7 +805,7 @@ function newsSectorPanel(d,day,now){
  });
  const legends=[...newsTones,['pending','待分析']];
  const coverage=summary.themeCoverage;
- return panel('板块资讯可视化',`${day} · 申万一级 ${summary.rows.length-summary.themeCount} · 同花顺热门 ${summary.themeCount} · ${summary.total} 条已知发布时间的资讯`,
+ return panel('板块资讯可视化',`${day} 申万一级 ${summary.rows.length-summary.themeCount} 同花顺热门 ${summary.themeCount} ${summary.total} 条已知发布时间的资讯`,
   h('div',{},h('div',{class:'news-sector-tools'},h('div',{class:'news-sector-counts'},
     h('span',{},h('strong',{},summary.related),' 条关联板块'),h('span',{},h('strong',{},summary.labeled),' 条已判情绪'),
     h('span',{},h('strong',{},rows.filter(row=>row.count).length),' 个板块有消息'),
@@ -820,12 +820,12 @@ function newsSectorPanel(d,day,now){
     h('thead',{},h('tr',{},['板块 / 资讯数','关联资讯情绪','板块影响','今日涨跌幅'].map(label=>h('th',{scope:'col'},label)))),
     h('tbody',{},rows.map(row=>{
      const {sector,change,impact}=row;
-     const effects=newsTones.filter(([key])=>impact[key]).map(([key,label])=>`${label} ${impact[key]}`).join(' · ');
+     const effects=newsTones.filter(([key])=>impact[key]).map(([key,label])=>`${label} ${impact[key]}`).join(' ');
      return h('tr',{},h('th',{scope:'row'},row.count?h('button',{class:'sector-name',type:'button',onClick:()=>{
       newsOverview.sector=sector.id;newsPageView.quickPage=1;newsPageView.channel='';state.newsFilter='全部';state.newsSearch='';
       if(newsPageView.section==='news-sectors')selectNewsSection('news');else render();
       document.getElementById('news-sector-filter')?.scrollIntoView({block:'start'});
-     }},sector.name):sector.name,h('small',{class:'panel-subtitle'},(sector.taxonomy==='THS'?'同花顺热门 · ':'')+`${row.count} 条`)),
+     }},sector.name):sector.name,signalBadge(change.signal),h('small',{class:'panel-subtitle'},(sector.taxonomy==='THS'?'同花顺热门 ':'')+`${row.count} 条`)),
       h('td',{},newsToneBar(row)),h('td',{},effects||(sector.taxonomy==='THS'?(coverage?.reviewed<coverage?.eligible?'分析更新中':'未发现明确关联'):'—')),h('td',{},h('strong',{class:`numeric ${sign(change.value)}`},pct(change.value)),
        h('small',{class:'panel-subtitle'},change.label)));
     })))),h('p',{class:'news-sector-note'},'情绪概括关联资讯的语气，板块影响按每条消息对该行业的判断计数。同一条资讯可能关联多个板块。')),
@@ -876,9 +876,9 @@ function sectors(d){
    ...searchEvents('sector-search',()=>state.search,search)})),
   segmented([['全部','全部'],['我的收藏','我的收藏']],state.group,value=>{state.group=value;radarView.page=0;render();}));
  const group=window.GuanlanIndustries.labels[radarView.kind]||window.GuanlanIndustries.types[taxonomy];
- const headingText=ths||exchange?(tech?'热门科技':hot?'同花顺热门':group)+' · '+rows.length+' 个板块':taxonomyLabel(d);
- const subtitle=tech?thsTechnologyNote(matches):hot?(state.sectorHot?'同花顺概念热榜 · '+snapshotTime(state.sectorHot):'热榜待更新'):
-  comparison.label+' · '+(state.sort==='name'?'按名称排序':state.sort==='cap'?'按市值排序':'同日涨跌幅排序');
+ const headingText=ths||exchange?(tech?'热门科技':hot?'同花顺热门':group)+' '+rows.length+' 个板块':taxonomyLabel(d);
+ const subtitle=tech?thsTechnologyNote(matches):hot?(state.sectorHot?'同花顺概念热榜 '+snapshotTime(state.sectorHot):'热榜待更新'):
+  comparison.label+' '+(state.sort==='name'?'按名称排序':state.sort==='cap'?'按市值排序':'同日涨跌幅排序');
  const filters=(ths||exchange)&&!tech&&!hot?h('div',{class:'directory-toolbar board-types'},segmented(ths?thsFilters:exchangeFilters,
   radarView.kind,kind=>{radarView.kind=kind;radarView.page=0;radarView.jump=null;render();})):null;
  const detailsFor=sector=>{
@@ -904,16 +904,16 @@ function sectors(d){
  const table=shown.length?h('div',{class:'table-wrap',id:'sector-quote-scroll','data-list-scroll':'radar-quotes-'+taxonomy,tabindex:0,'aria-label':'板块行情列表'},h('table',{class:'sector-quote-table'},
   h('thead',{},h('tr',{},['收藏','板块','指数点位','涨跌幅','行情时间'].map(label=>h('th',{scope:'col'},label)))),
   h('tbody',{},shown.map(({sector,q})=>{
-   const stamp=ths?q.label:q.estimate?estimateLabel(sector.intraday_estimate)+' · '+dateText(sector.intraday_estimate.quote_timestamp,false):
+   const stamp=ths?q.label:q.estimate?estimateLabel(sector.intraday_estimate)+' '+dateText(sector.intraday_estimate.quote_timestamp,false):
     q.quote.as_of?dateText(q.quote.as_of,false):'待更新';
    const active=sec.id===sector.id;
    const nameButton=h('button',{class:'sector-name',type:'button','aria-pressed':String(active),
     'aria-controls':'sector-radar-detail',onClick:e=>{e.stopPropagation();select(sector);}},
-    (tech||hot)&&sector.ranking?h('small',{class:'directory-rank'},'#'+sector.ranking.rank):null,sector.name);
+    (tech||hot)&&sector.ranking?h('small',{class:'directory-rank'},'#'+sector.ranking.rank):null,sector.name,signalBadge(sectorSignal(sector,q)));
    const row=h('tr',{class:active?'selected':'',onClick:()=>select(sector)},
     h('td',{},favorites?.button('sector',sector.id,sector.name,{compact:true})),
     h('th',{scope:'row'},nameButton,window.GuanlanValuations?.flowLine('sector',sector.id,sector.live_quote),
-     ths||exchange?h('div',{class:'panel-subtitle'},[radarView.kind==='all'?window.GuanlanIndustries.label(sector.id,sector.kind):'',sector.id].filter(Boolean).join(' · ')):null),
+     ths||exchange?h('div',{class:'panel-subtitle'},[radarView.kind==='all'?window.GuanlanIndustries.label(sector.id,sector.kind):'',sector.id].filter(Boolean).join(' ')):null),
     h('td',{class:'numeric'},num(q.price)),h('td',{class:'numeric sector-change '+sign(q.value)},quotePercent(q.value)),
     h('td',{class:'quote-time'},stamp));
    quoteRows.set(sector.id,{row,nameButton});
@@ -931,7 +931,7 @@ function sectors(d){
   bookExcerpt('激烈的板块分化值得市场参与者好好研究深入思考。',159,'作者回顾 2024 年行业走势'));
 }
 
-function stockRankLabel(sector){const basis=sector.rank_basis||sector.stocks?.[0]?.rank_basis;if(['market_cap','total_market_cap'].includes(basis))return'按已获取总市值排序';if(basis==='membership_order')return'成分示例 · 市值排序待数据';if(['turnover_amount','amount','turnover'].includes(basis))return'按已获取成交额排序';return'成分示例 · 排序依据待确认';}
+function stockRankLabel(sector){const basis=sector.rank_basis||sector.stocks?.[0]?.rank_basis;if(['market_cap','total_market_cap'].includes(basis))return'按已获取总市值排序';if(basis==='membership_order')return'成分示例 市值排序待数据';if(['turnover_amount','amount','turnover'].includes(basis))return'按已获取成交额排序';return'成分示例 排序依据待确认';}
 function stockCapital(st){
  const quote=st.live_quote,base=st.market_cap;
  const basisMatched=quote&&st.market_cap_date===st.quote_date&&finite(st.price)&&Number(st.price)>0&&
@@ -945,13 +945,13 @@ function stockFlow(stock){
  if(!finite(flow?.net_mf_amount))return null;
  return h('div',{class:'panel-subtitle'},`${flow.date} 盘后净流入 ${num(flow.net_mf_amount)} 万元`);
 }
-function sectorDetail(sec,d){const stocks=sec.stocks||[],mainQuote=displayQuote(sec),shown=sectorQuote(sec),proxy=sec.proxy,proxyQuote=displayQuote(proxy||{}),hasProxy=!finite(mainQuote.price)&&finite(proxyQuote.price),useProxy=state.metric!=='cap'&&hasProxy;const quote=useProxy?proxy:sec;const today=relayOnly&&!state.demo,ticks=today?todayRelayTicks(quote,chinaDay(new Date())):intradayFor(d,quote,useProxy?sec:null),isIntraday=state.metric==='intraday';const hist=isIntraday?ticks:state.metric==='cap'?sec.market_cap_history:quote.history;return panel(`${sec.name}`,`${providerName(mainQuote.provider)} · ${sec.code||sec.id||'代码待确认'} · ${isCanonicalSector(sec)?'申万 2021 一级行业':sec.taxonomy==='EASTMONEY'?'东方财富行业':'行业口径待确认'}`,h('div',{},relayOnly&&!state.demo&&isCanonicalSector(sec)?sectorDetailsLink(sec):null,h('div',{class:'detail-top'},h('div',{},h('div',{class:'panel-subtitle'},shown.estimate?'板块点位 · 权重股估算':'板块指数点位'),h('strong',{class:'detail-price'},num(shown.estimate?shown.price:mainQuote.price))),h('span',{class:`change ${sign(shown.value)}`},pct(shown.value))),shown.estimate?h('p',{class:'chart-data-note'},`权重基准 ${sec.intraday_estimate.basis_date} · 样本股 ${sec.intraday_estimate.sample_count}/${sec.intraday_estimate.sample_size} · 报价时间 ${dateText(sec.intraday_estimate.quote_timestamp,false)}`):quoteCaption(mainQuote),todayEstimateNote(sec,shown)?h('p',{class:'chart-data-note'},todayEstimateNote(sec,shown)):null,validationStatus(sec)==='conflict'?validationDetail(sec):null,hasProxy?h('div',{class:'proxy-box'},h('div',{class:'proxy-title'},'参考ETF · ',proxy.name,` (${proxy.code})`),h('div',{class:'proxy-quote'},h('strong',{},num(proxyQuote.price,3)),h('span',{},`元 / ${proxyQuote.label}`),h('span',{class:`change ${sign(proxyQuote.change_pct)}`},pct(proxyQuote.change_pct))),h('p',{},`${providerName(proxyQuote.provider)} · ${proxyQuote.as_of?dateText(proxyQuote.as_of):'日期待确认'} · ETF仅为相关资产代理，不等同板块指数。`),validationDetail(proxy),liveQuoteBlock(proxy)):null,isCanonicalSector(sec)?h('details',{class:'secondary-details'},h('summary',{},'估值与风险指标'),quantPanel(sec),proxy?.quant_metrics?quantPanel(proxy,true):null):null,h('div',{class:'chart-body'},chart(hist,{height:165,metric:state.metric,range:isIntraday?null:state.range,unit:useProxy?'元':'点',today:today&&isIntraday,previousClose:isIntraday?chartPreviousClose(quote,chinaDay(ticks.at(-1)?.timestamp),mainlandSessions(d,quote)):null,sessions:!isIntraday?mainlandSessions(d,quote):[],caption:h('div',{class:'panel-subtitle'},isIntraday?(today?(sec.intraday_estimate?'今日分时 · 权重股估算':'今日分时'):useProxy?'参考ETF分时快照 · 单位：元':'板块分时快照 · 单位：点'):state.metric==='cap'?(sec.market_cap_date?`历史总市值 · 最新 ${sec.market_cap_date}`:'历史总市值'):useProxy?`参考ETF趋势 · ${proxy.name} (${proxy.code}) · 单位：元`:'板块指数趋势 · 单位：点')})),isIntraday&&!today?tickNote(ticks):null,h('div',{class:'chart-footer'},segmented([['intraday','分时'],['index',hasProxy?'ETF日线':'指数日线'],['cap','板块市值']],state.metric,v=>{state.metric=v;render();}),longChart(sec,'sector',state.metric==='cap'?'market_cap':'close')),h('div',{class:'panel-head'},h('h3',{class:'panel-title'},'主要成分股'),h('span',{class:'panel-subtitle'},stockRankLabel(sec))),stocks.length?h('div',{class:'table-wrap','data-list-scroll':'sector-members-'+sec.id},h('table',{},h('thead',{},h('tr',{},(today?['股票','价格','涨跌幅','总市值']:['股票','价格','涨跌幅']).map(t=>h('th',{},t)))),h('tbody',{},stocks.slice(0,8).map(x=>{const q=displayQuote(x),cap=stockCapital(x);return h('tr',{},h('td',{},assetResearchLink('stock',x,x.name||x.code),h('div',{class:'panel-subtitle'},x.code)),h('td',{class:'numeric'},num(q.price),h('div',{class:'panel-subtitle'},today?(q.daily?q.day:q.is_today&&q.time!==null?chinaClock.format(q.time):q.day||'待更新'):q.label)),h('td',{class:`numeric ${sign(q.change_pct)}`},quotePercent(q.change_pct)),today?h('td',{class:'numeric'},amount(cap.value),cap.label?h('div',{class:'panel-subtitle'},cap.label):null,stockFlow(x)):null);})))):empty('成分股尚未接入','板块成分与ETF持仓不同，不以ETF持仓填充板块成分。')));}
+function sectorDetail(sec,d){const stocks=sec.stocks||[],mainQuote=displayQuote(sec),shown=sectorQuote(sec),proxy=sec.proxy,proxyQuote=displayQuote(proxy||{}),hasProxy=!finite(mainQuote.price)&&finite(proxyQuote.price),useProxy=state.metric!=='cap'&&hasProxy;const quote=useProxy?proxy:sec;const today=relayOnly&&!state.demo,ticks=today?todayRelayTicks(quote,chinaDay(new Date())):intradayFor(d,quote,useProxy?sec:null),isIntraday=state.metric==='intraday';const hist=isIntraday?ticks:state.metric==='cap'?sec.market_cap_history:quote.history;return panel(`${sec.name}`,`${providerName(mainQuote.provider)} ${sec.code||sec.id||'代码待确认'} ${isCanonicalSector(sec)?'申万 2021 一级行业':sec.taxonomy==='EASTMONEY'?'东方财富行业':'行业口径待确认'}`,h('div',{},relayOnly&&!state.demo&&isCanonicalSector(sec)?sectorDetailsLink(sec):null,h('div',{class:'detail-top'},h('div',{},h('div',{class:'panel-subtitle'},shown.estimate?'板块点位 权重股估算':'板块指数点位'),h('strong',{class:'detail-price'},num(shown.estimate?shown.price:mainQuote.price))),h('span',{class:`change ${sign(shown.value)}`},pct(shown.value))),shown.estimate?h('p',{class:'chart-data-note'},`权重基准 ${sec.intraday_estimate.basis_date} 样本股 ${sec.intraday_estimate.sample_count}/${sec.intraday_estimate.sample_size} 报价时间 ${dateText(sec.intraday_estimate.quote_timestamp,false)}`):quoteCaption(mainQuote),todayEstimateNote(sec,shown)?h('p',{class:'chart-data-note'},todayEstimateNote(sec,shown)):null,validationStatus(sec)==='conflict'?validationDetail(sec):null,hasProxy?h('div',{class:'proxy-box'},h('div',{class:'proxy-title'},'参考ETF ',proxy.name,` (${proxy.code})`),h('div',{class:'proxy-quote'},h('strong',{},num(proxyQuote.price,3)),h('span',{},`元 / ${proxyQuote.label}`),h('span',{class:`change ${sign(proxyQuote.change_pct)}`},pct(proxyQuote.change_pct))),h('p',{},`${providerName(proxyQuote.provider)} ${proxyQuote.as_of?dateText(proxyQuote.as_of):'日期待确认'} ETF仅为相关资产代理，不等同板块指数。`),validationDetail(proxy),liveQuoteBlock(proxy)):null,isCanonicalSector(sec)?h('details',{class:'secondary-details'},h('summary',{},'估值与风险指标'),quantPanel(sec),proxy?.quant_metrics?quantPanel(proxy,true):null):null,h('div',{class:'chart-body'},chart(hist,{height:165,metric:state.metric,range:isIntraday?null:state.range,unit:useProxy?'元':'点',today:today&&isIntraday,previousClose:isIntraday?chartPreviousClose(quote,chinaDay(ticks.at(-1)?.timestamp),mainlandSessions(d,quote)):null,sessions:!isIntraday?mainlandSessions(d,quote):[],caption:h('div',{class:'panel-subtitle'},isIntraday?(today?(sec.intraday_estimate?'今日分时 权重股估算':'今日分时'):useProxy?'参考ETF分时快照 单位：元':'板块分时快照 单位：点'):state.metric==='cap'?(sec.market_cap_date?`历史总市值 最新 ${sec.market_cap_date}`:'历史总市值'):useProxy?`参考ETF趋势 ${proxy.name} (${proxy.code}) 单位：元`:'板块指数趋势 单位：点')})),isIntraday&&!today?tickNote(ticks):null,h('div',{class:'chart-footer'},segmented([['intraday','分时'],['index',hasProxy?'ETF日线':'指数日线'],['cap','板块市值']],state.metric,v=>{state.metric=v;render();}),longChart(sec,'sector',state.metric==='cap'?'market_cap':'close')),h('div',{class:'panel-head'},h('h3',{class:'panel-title'},'主要成分股'),h('span',{class:'panel-subtitle'},stockRankLabel(sec))),stocks.length?h('div',{class:'table-wrap','data-list-scroll':'sector-members-'+sec.id},h('table',{},h('thead',{},h('tr',{},(today?['股票','价格','涨跌幅','总市值']:['股票','价格','涨跌幅']).map(t=>h('th',{},t)))),h('tbody',{},stocks.slice(0,8).map(x=>{const q=displayQuote(x),cap=stockCapital(x);return h('tr',{},h('td',{},assetResearchLink('stock',x,x.name||x.code),h('div',{class:'panel-subtitle'},x.code)),h('td',{class:'numeric'},num(q.price),h('div',{class:'panel-subtitle'},today?(q.daily?q.day:q.is_today&&q.time!==null?chinaClock.format(q.time):q.day||'待更新'):q.label)),h('td',{class:`numeric ${sign(q.change_pct)}`},quotePercent(q.change_pct)),today?h('td',{class:'numeric'},amount(cap.value),cap.label?h('div',{class:'panel-subtitle'},cap.label):null,stockFlow(x)):null);})))):empty('成分股尚未接入','板块成分与ETF持仓不同，不以ETF持仓填充板块成分。')));}
 
 const policyView = {topic:'全部',stage:'全部类型',query:'',page:1};
 
 function bookExcerpt(words, page, context=''){
  return h('aside',{class:'book-excerpt'},h('q',{},words),
-  h('cite',{},'李大霄《李大霄投资战略》第三版，第 '+page+' 页'+(context?' · '+context:'')));
+  h('cite',{},'李大霄《李大霄投资战略》第三版，第 '+page+' 页'+(context?' '+context:'')));
 }
 function selectNewsSection(key){
  newsPageView.section=key;
@@ -971,7 +971,7 @@ function policyTimeline(row){
  if(!valid&&!parallels.length)return null;
  return h('div',{class:'policy-dates'},
   valid?h('span',{title:mark.wording},mark.kind+' '+mark.date):null,
-  parallels.map(d=>link('同名文件 · '+d.source+' '+d.date+' ↗',d.url)));
+  parallels.map(d=>link('同名文件 '+d.source+' '+d.date+' ↗',d.url)));
 }
 function policyMarkets(row){
  const period=state.policyWatch?.after_publication?.[row.date];
@@ -1056,7 +1056,7 @@ function policyPanel(compact=false){
    })}));
  return h('section',{class:'panel policy-panel'+(compact?' policy-preview':'')},
   h('div',{class:'panel-head'},h('div',{},h('h3',{class:'panel-title'},compact?'政策焦点':'政策观察'),
-   compact?null:h('div',{class:'panel-subtitle'},'近 90 天 · 按公布日排列')),
+   compact?null:h('div',{class:'panel-subtitle'},'近 90 天 按公布日排列')),
    compact?button('全部政策',()=>{
     Object.assign(policyView,{topic:'全部',stage:'全部类型',query:'',page:1});selectNewsSection('news-policy');
    },'text-button','arrow'):search),
@@ -1075,13 +1075,13 @@ function policyPanel(compact=false){
     packet&&!compact?button('清除筛选',()=>setPolicyView({topic:'全部',stage:'全部类型',query:''},'policy-search'),'text-button'):null),
   !compact&&pages>1?listPager(current,pages,'政策页码',page=>setPolicyView({page})):null,
   !compact&&packet?h('details',{class:'policy-sources','data-reader-key':'policy-sources'},h('summary',{},'来源与收录时间'),
-   Object.entries(packet.sources||{}).map(([name,s])=>h('div',{},name+' · '+(s.status==='ok'?'已读取':'本轮暂未取得')+
-    (s.last_success?' · 最近成功 '+dateText(s.last_success):'')))):null);
+   Object.entries(packet.sources||{}).map(([name,s])=>h('div',{},name+' '+(s.status==='ok'?'已读取':'本轮暂未取得')+
+    (s.last_success?' 最近成功 '+dateText(s.last_success):'')))):null);
 }
 
 function holdingsPanel(){
  const host=h('div',{'data-institutional-holdings':true},'正在读取股东披露…');
- const open=()=>fundAsset('/holdings.js?v=fa6f74f4176d7418')
+ const open=()=>fundAsset('/holdings.js?v=50d102665feb6fdb')
   .then(()=>window.GuanlanHoldings(host))
   .catch(()=>host.replaceChildren('股东披露暂未载入 ',button('重试',open)));
  open();
@@ -1200,7 +1200,7 @@ function liveTimeline(items,current,timeline){
  const prior=document.getElementById('quick-news-results')?.dispatches;
  const scope=JSON.stringify([state.newsSearch,state.newsFilter,newsPageView.channel,newsOverview.sector,state.preferences.showRumors]);
  const jump=h('div',{class:'dispatch-jump','aria-live':'polite'});
- const root=h('div',{id:'quick-news-results',tabindex:-1},jump,panel('事件时间线',`${items.length} 条 · ${publishedNewsClock(items,true)||'最新在前'}`,
+ const root=h('div',{id:'quick-news-results',tabindex:-1},jump,panel('事件时间线',`${items.length} 条 ${publishedNewsClock(items,true)||'最新在前'}`,
   items.length?timeline:empty('暂无匹配资讯','试试更换来源或缩短关键词。','globe')));
  if(!items.length||!relayOnly||state.demo)return root;
  const info=root.dispatches={ids:items.map(row=>row.id),scope,pending:[]};
@@ -1262,8 +1262,8 @@ function quickNewsPage(d){
   waiting?h('section',{class:'panel news-digest'},digestHeading(null),
    h('p',{class:'digest-lead',role:'status'},failed?'快讯暂未载入，稍后可刷新重试。':'正在读取快讯与摘要…')):newsDigestCard(d),preview):
   h('div',{},newsDigestCard(d),newsSectorPanel(d,day,now)),
-  progress?h('p',{class:'inline-note news-backfill-progress'},`全文补全 ${progress.body_complete||0}/${progress.total||103} · 发布时间已核实 ${progress.publication_verified||0} · 已分析 ${progress.model_complete||0}`):null,
-  newsOverview.sector?h('div',{id:'news-sector-filter',class:'info-strip news-sector-filter'},'今日资讯 · '+sectorName(newsOverview.sector,d),
+  progress?h('p',{class:'inline-note news-backfill-progress'},`全文补全 ${progress.body_complete||0}/${progress.total||103} 发布时间已核实 ${progress.publication_verified||0} 已分析 ${progress.model_complete||0}`):null,
+  newsOverview.sector?h('div',{id:'news-sector-filter',class:'info-strip news-sector-filter'},'今日资讯 '+sectorName(newsOverview.sector,d),
    button('显示全部板块',()=>{newsOverview.sector=null;newsPageView.quickPage=1;render();},'text-button')):null,
   h('div',{class:'toolbar quick-news-toolbar'},
    h('div',{class:'filter-group'},groups.map(g=>button(g==='可靠媒体'?'媒体报道':g,()=>{state.newsFilter=g;newsPageView.channel='';newsPageView.quickPage=1;render();},
@@ -1300,8 +1300,8 @@ function fundHelp(f) {
 }
 function fundsPanel(sec) {
   const funds=Array.isArray(sec.funds)?sec.funds.slice(0,3):[];
-  return panel('券商关联基金','大型券商关联管理人 · 行业 / 主题匹配',funds.length?h('div',{class:'fund-grid'},funds.map(f=>{
-    const premium=fundPremium(f),match=f.match_status==='holdings_verified'?'持仓关联已核验':'主题关联 · 持仓待核验';
+  return panel('券商关联基金','大型券商关联管理人 行业 / 主题匹配',funds.length?h('div',{class:'fund-grid'},funds.map(f=>{
+    const premium=fundPremium(f),match=f.match_status==='holdings_verified'?'持仓关联已核验':'主题关联 持仓待核验';
     return h('article',{class:'fund-card'},h('div',{class:'fund-title'},h('div',{},h('h4',{},link(f.name||f.code,f.source_url)),h('span',{class:'ticker'},f.code)),fundHelp(f)),
       h('p',{class:'fund-manager'},f.manager||'管理人待确认',h('br'),f.broker_relation||'券商股权关系待确认'),
       h('div',{class:'fund-values'},h('div',{},h('span',{},'市场价'),h('strong',{},finite(f.price)?`${num(f.price,3)} 元`:'—'),h('small',{},f.price_date||'行情待更新')),
@@ -1314,22 +1314,24 @@ function fundsPanel(sec) {
 }
 function metric(label,value,sub){return h('div',{class:'metric'},h('p',{},label),h('strong',{},value),h('small',{},sub));}
 function settings(d){return h('div',{},heading('数据与研究设置'),h('div',{class:'settings-grid'},h('div',{class:'stack'},panel('浏览器偏好','以下设置仅保存在当前浏览器',h('div',{class:'form-body'},h('label',{class:'form-row'},h('div',{},h('strong',{},'自动刷新研究概览'),h('p',{},relayOnly?'按各数据源的发布周期读取行情、资讯与研究概览。':'每 60 秒重新读取已发布的数据；不会触发后台采集。')),h('input',{type:'checkbox',class:'switch',checked:state.preferences.autoRefresh,onChange:e=>setPreference('autoRefresh',e.target.checked)})),h('label',{class:'form-row'},h('div',{},h('strong',{},'在全部资讯中包含传言'),h('p',{},'仍保留未核实标记；不改变主模型的输入规则。')),h('input',{type:'checkbox',class:'switch',checked:state.preferences.showRumors,onChange:e=>setPreference('showRumors',e.target.checked)})),h('div',{class:'form-row'},h('div',{},h('strong',{},'我的收藏'),h('p',{},'查看收藏的指数、板块、股票和基金。')),h('a',{class:'outline-button',href:'/account/#favorites'},'前往账户收藏')))),relayOnly&&!state.demo?null:panel('后端配置','GitHub Actions 或本机执行，配置需提交仓库生效',h('div',{class:'form-body'},h('div',{class:'status-box'},'此页展示已发布的研究结果。训练任务和密钥由服务器管理。下载配置后，请合并至项目配置并重新运行数据任务。'),h('label',{class:'form-row'},h('div',{},h('strong',{},'训练模式'),h('p',{},'训练与调优在本机完成；GitHub只负责推断、核验和发布。')),h('select',{class:'select',id:'model-select','aria-label':'训练模式'},h('option',{value:'ridge'},'Ridge 基线'),h('option',{value:'ridge_mlp'},'Ridge + 小型 MLP'))),h('div',{class:'form-actions'},button('下载配置建议',()=>{const model=$('#model-select').value;download('research-settings.suggestion.json',JSON.stringify({note:'配置建议，需按项目实际字段合并；不会自动更新服务器。',model:model,exclude_unverified_rumors:true,require_point_in_time_news:true,timezone:'Asia/Shanghai',request_interval_seconds:2,max_retries:2},null,2));toast('配置建议已下载；后台设置尚未改变');},'outline-button','download')),h('p',{class:'source-detail'},'API 密钥只放在 GitHub Secrets 或本机环境变量。不要写入公开 JSON、网页或仓库历史。')))),h('div',{class:'stack'},relayOnly&&!state.demo?null:sourcePermissions(d),panel('已连接的数据源','按最近一次成功记录更新',sourceList(d.sources)),checkSummary(d),panel('当前数据快照','透明呈现覆盖范围与数据时效',h('div',{class:'form-body'},h('div',{class:'kv'},h('span',{},'最后生成'),h('span',{},dateText(d.generated_at))),h('div',{class:'kv'},h('span',{},'数据模式'),h('span',{},state.demo?'合成演示':'真实数据')),h('div',{class:'kv'},h('span',{},'板块报价 / 配置数量'),h('span',{},`${sourceCoverage(d).quoted} / ${d.sectors.length}`)),h('div',{class:'kv'},h('span',{},'参考ETF覆盖 / 配置数量'),h('span',{},`${sourceCoverage(d).proxy} / ${d.sectors.length}`)),h('div',{class:'kv'},h('span',{},'资讯条数'),h('span',{},d.news.length)),h('div',{class:'kv'},h('span',{},'新闻特征状态'),h('span',{},d.models?.news_features||'尚未接入')),h('div',{class:'divider'}),h('ul',{class:'notice-list'},(d.notices?.length?d.notices:['定时任务可能延迟，以数据时间为准。','免费来源可能限流、变更或无法返回数据。','市值快照需要逐日积累，不以指数代替。']).map(n=>h('li',{},n))),h('div',{class:'form-actions'},button('下载当前快照',()=>download(`dashboard${state.demo?'-DEMO':''}.json`,JSON.stringify(d,null,2)),'outline-button','download')))))) );}
-function analytics(){const cfg=state.analytics||{};const dashboard=safeURL(cfg.dashboard_url);const connected=cfg.enabled&&dashboard;return h('div',{},heading('访问统计','通过独立统计服务观察网站访问，不在浏览器中累加虚构访客数。','SITE ANALYTICS'),h('div',{class:'metrics-grid'},metric('页面浏览量','—','在私人统计后台查看'),metric('独立会话估计','—','不等于准确的独立人数'),metric('流量来源','—','在私人统计后台查看'),metric('热门页面','—','按导航页面分别记录')),panel('统计服务',connected?'GoatCounter 已配置':'GoatCounter · 待连接',h('div',{class:'form-body'},h('div',{class:'status-box'},connected?'统计脚本已配置；实际记录仍取决于访问者网络、拦截设置及统计服务可用性。这个页面不读取你的私人统计数据。':'尚未连接统计账户，因此当前没有真实访问统计。注册并配置统计端点后，可在私人后台查看浏览量、来源、设备和热门页面。'),connected?link('打开私人统计后台 ↗',dashboard,'outline-button primary'):null,h('div',{class:'divider'}),h('ul',{class:'notice-list'},h('li',{},'页面浏览量记录访问事件，独立会话是服务估计值。'),h('li',{},'过滤机器人、广告拦截与网络失败均可能影响统计。'),h('li',{},'API 密钥不应写入前端；本网页只保存公开统计端点。')))) );}
+function analytics(){const cfg=state.analytics||{};const dashboard=safeURL(cfg.dashboard_url);const connected=cfg.enabled&&dashboard;return h('div',{},heading('访问统计','通过独立统计服务观察网站访问，不在浏览器中累加虚构访客数。','SITE ANALYTICS'),h('div',{class:'metrics-grid'},metric('页面浏览量','—','在私人统计后台查看'),metric('独立会话估计','—','不等于准确的独立人数'),metric('流量来源','—','在私人统计后台查看'),metric('热门页面','—','按导航页面分别记录')),panel('统计服务',connected?'GoatCounter 已配置':'GoatCounter 待连接',h('div',{class:'form-body'},h('div',{class:'status-box'},connected?'统计脚本已配置；实际记录仍取决于访问者网络、拦截设置及统计服务可用性。这个页面不读取你的私人统计数据。':'尚未连接统计账户，因此当前没有真实访问统计。注册并配置统计端点后，可在私人后台查看浏览量、来源、设备和热门页面。'),connected?link('打开私人统计后台 ↗',dashboard,'outline-button primary'):null,h('div',{class:'divider'}),h('ul',{class:'notice-list'},h('li',{},'页面浏览量记录访问事件，独立会话是服务估计值。'),h('li',{},'过滤机器人、广告拦截与网络失败均可能影响统计。'),h('li',{},'API 密钥不应写入前端；本网页只保存公开统计端点。')))) );}
 
-function sentimentPanel(entity,d){const st=entity.sentiment||{},evidence=Array.isArray(st.evidence)?st.evidence:[],method=String(st.method||''),methodLabel=/model|minimax|finbert|transformer|neural/i.test(method)?/rule|lexicon|keyword/i.test(method)?'金融文本模型与规则综合':'金融文本模型':/rule|lexicon|keyword/i.test(method)?'规则分析':'分析方式待确认';return panel(`${entity.name||'市场'} · 新闻情绪`,`${st.window_hours?`近 ${st.window_hours} 小时 · `:''}消息语气，不代表股价涨跌概率`,h('div',{class:'sentiment-body'},h('div',{class:'sentiment-overview'},h('div',{},pill(sentimentLabel(st),sentimentClass(st)),h('strong',{class:'sentiment-score'},st.article_count>0&&finite(st.score)?`${Number(st.score)>0?'+':''}${num(st.score,2)}`:'—'),h('span',{class:'panel-subtitle'},'语气分值 · −1 至 +1')),h('div',{class:'sentiment-counts'},h('strong',{},st.article_count||0),h('span',{},'关联消息'),h('strong',{},st.source_count||0),h('span',{},'信息来源'))),h('div',{class:'sentiment-method'},methodLabel,' · ',st.as_of?dateText(st.as_of,false):'尚未形成判断'),st.article_count>0&&finite(st.confidence)?h('p',{class:'inline-note'},st.confidence_kind==='model_softmax_uncalibrated'?`模型分类分数 ${accuracy(st.confidence)}，尚未校准，不代表判断准确率。`:`综合证据分数 ${accuracy(st.confidence)}，未经准确率校准，不代表预测胜率。`):null,evidence.length?h('div',{class:'sentiment-evidence'},evidence.slice(0,5).map(e=>h('article',{},h('div',{class:'news-meta'},e.label?pill(sentimentLabel({...e,article_count:1}),sentimentClass(e)):null,e.source||'来源待确认',e.published_at?dateText(e.published_at,false):'发布时间未确认'),link(e.title||'查看消息原文',e.url),e.relevance_note?h('p',{class:'inline-note'},e.relevance_note):Array.isArray(e.associations)&&e.associations.some(a=>(a.terms||[]).length)?h('p',{class:'inline-note'},'关联线索：',Array.from(new Set(e.associations.flatMap(a=>a.terms||[]))).slice(0,6).join('、')):null))):h('div',{class:'info-strip'},'暂无关联资讯。'),st.note?h('p',{class:'inline-note'},st.note):null));}
+function sentimentPanel(entity,d){const st=entity.sentiment||{},evidence=Array.isArray(st.evidence)?st.evidence:[],method=String(st.method||''),methodLabel=/model|minimax|finbert|transformer|neural/i.test(method)?/rule|lexicon|keyword/i.test(method)?'金融文本模型与规则综合':'金融文本模型':/rule|lexicon|keyword/i.test(method)?'规则分析':'分析方式待确认';return panel(`${entity.name||'市场'} 新闻情绪`,`${st.window_hours?`近 ${st.window_hours} 小时 `:''}消息语气，不代表股价涨跌概率`,h('div',{class:'sentiment-body'},h('div',{class:'sentiment-overview'},h('div',{},pill(sentimentLabel(st),sentimentClass(st)),h('strong',{class:'sentiment-score'},st.article_count>0&&finite(st.score)?`${Number(st.score)>0?'+':''}${num(st.score,2)}`:'—'),h('span',{class:'panel-subtitle'},'语气分值 −1 至 +1')),h('div',{class:'sentiment-counts'},h('strong',{},st.article_count||0),h('span',{},'关联消息'),h('strong',{},st.source_count||0),h('span',{},'信息来源'))),h('div',{class:'sentiment-method'},methodLabel,' ',st.as_of?dateText(st.as_of,false):'尚未形成判断'),st.article_count>0&&finite(st.confidence)?h('p',{class:'inline-note'},st.confidence_kind==='model_softmax_uncalibrated'?`模型分类分数 ${accuracy(st.confidence)}，尚未校准，不代表判断准确率。`:`综合证据分数 ${accuracy(st.confidence)}，未经准确率校准，不代表预测胜率。`):null,evidence.length?h('div',{class:'sentiment-evidence'},evidence.slice(0,5).map(e=>h('article',{},h('div',{class:'news-meta'},e.label?pill(sentimentLabel({...e,article_count:1}),sentimentClass(e)):null,e.source||'来源待确认',e.published_at?dateText(e.published_at,false):'发布时间未确认'),link(e.title||'查看消息原文',e.url),e.relevance_note?h('p',{class:'inline-note'},e.relevance_note):Array.isArray(e.associations)&&e.associations.some(a=>(a.terms||[]).length)?h('p',{class:'inline-note'},'关联线索：',Array.from(new Set(e.associations.flatMap(a=>a.terms||[]))).slice(0,6).join('、')):null))):h('div',{class:'info-strip'},'暂无关联资讯。'),st.note?h('p',{class:'inline-note'},st.note):null));}
 
-function todayEstimateNote(sec,shown){if(shown?.estimate)return '';const e=sec?.intraday_estimate;if(!e||e.quote_date!==chinaDay(new Date())||!finite(e.change_pct))return '';return `${estimateLabel(e)} ${pct(e.change_pct)} · 权重基准 ${e.basis_date} · 样本 ${e.sample_count}/${e.sample_size} · ${dateText(e.quote_timestamp,false)}`;}
+function todayEstimateNote(sec,shown){if(shown?.estimate)return '';const e=sec?.intraday_estimate;if(!e||e.quote_date!==chinaDay(new Date())||!finite(e.change_pct))return '';return `${estimateLabel(e)} ${pct(e.change_pct)} 权重基准 ${e.basis_date} 样本 ${e.sample_count}/${e.sample_size} ${dateText(e.quote_timestamp,false)}`;}
 
 function validationDetail(entity){const v=entity?.validation;if(!v)return null;return h('div',{class:`validation-note ${validationStatus(entity)==='conflict'?'conflict':''}`},validationBadge(entity),h('span',{},typeof v==='object'?v.message||v.reason||v.note||'以同一标的、交易日期与价格口径核对。':'以同一标的、交易日期与价格口径核对。'));}
 function checkSummary(d){const checks=d.data_checks||[];const counts={verified:0,single_source:0,conflict:0,not_comparable:0};checks.forEach(x=>{if(x.status in counts)counts[x.status]++;});return panel('行情交叉验证','同一标的、同一交易时点、同一价格口径才可比较',h('div',{class:'form-body'},h('div',{class:'tags'},pill(`已核对 ${counts.verified}`,'reliable'),pill(`单源 ${counts.single_source}`,'rumor'),pill(`冲突 ${counts.conflict}`,counts.conflict?'up':''),pill(`不可比 ${counts.not_comparable}`)),checks.length?h('details',{'data-reader-key':'checks'},
- h('summary',{},'核对明细 · '+checks.length+' 项'),
+ h('summary',{},'核对明细 '+checks.length+' 项'),
  h('div',{class:'sources-list'},checks.map(check=>h('div',{class:'source-row'},h('div',{},h('strong',{},check.name||sectorName(check.entity_id,d)),h('p',{},check.message||check.reason||check.note||'需核对相同交易日期与口径')),validationBadge({validation:check}))))):h('p',{class:'inline-note'},'等待多源行情。'),counts.conflict?h('div',{class:'validation-note conflict'},'存在行情冲突，请核对来源、交易日期与价格口径。'):null));}
 
 function liveQuoteBlock(entity){const q=entity?.live_quote;if(!q||!finite(q.price))return null;const stamp=q.quote_timestamp||q.timestamp||q.fetched_at;return h('div',{class:'live-quote-block'},h('span',{},'行情快照'),h('strong',{},num(q.price,entity.basis==='etf'?3:2)),h('span',{},`${q.timestamp_quality==='retrieved_only'?'仅采集时间（源时点未确认）':'来源时间'} ${stamp?dateText(stamp,false):'未提供'}`),h('span',{},q.provider||''));}
 
+const metricInfo={pe_ttm:{label:'PE (TTM)',formula:'PE_TTM = Σ 成分股总市值 ÷ Σ 成分股归母净利润_TTM',meaning:'用整体市值与整体过去十二个月净利润衡量估值。净利润应纳入亏损公司；不能把各股票 PE 简单求平均。整体利润不为正时PE不适用；覆盖不足时只能显示样本组合估值，不能视为整个板块。',caution:'市值、归母利润和成分必须有一致口径及可追溯日期。ETF价格不能作为板块市值，也不能用ETF价格推算板块PE。'},pb:{label:'PB',formula:'PB = Σ 成分股总市值 ÷ Σ 成分股归母净资产',meaning:'衡量市场定价相对于归母净资产的倍数。使用整体法，不把各股票 PB 简单平均。整体净资产不为正时PB不适用；覆盖不足时只能解释为样本组合。',caution:'财务报告发布时间必须早于指标生成时点。参考ETF价格与持仓并不自动代表完整板块，不能替代板块PB。'},sharpe:{label:'夏普比率',formula:'r_t = P_t / P_(t−1) − 1\nr_f,d = (1 + r_f,annual)^(1/252) − 1\nSharpe = √252 × mean(r_t − r_f,d) / sampleSTD(r_t − r_f,d)',meaning:'每单位收益波动对应的平均超额收益。标准差采用样本标准差（n−1），零波动或样本不足时不输出数值。',caution:'默认年无风险利率2%是可配置的研究假设，不是当前市场利率。未复权收盘价算的是价格收益，不是包含分红的总回报；ETF代理夏普仅描述该ETF，不等同于板块。'}};
+function openMetricHelp(entity,key){const m=quantItem(entity,key),info=m.vendor?{label:m.label,formula:key==='pb'?'一般定义：PB = 股价 ÷ 每股净资产 = 总市值 ÷ 同口径净资产':m.vendor_key==='vendor_pe_ttm'?'一般定义：PE (TTM) = 股价 ÷ 每股收益 (TTM) = 总市值 ÷ 对应 TTM 利润':'一般定义：PE = 股价 ÷ 每股收益 = 总市值 ÷ 对应利润',meaning:(m.definition?m.definition+'。':'')+(key==='pb'?'一般公式适用于同口径股数与净资产。此处为供应商发布值，其指数聚合、负净资产处理及财务归属口径尚未核实。':m.vendor_key==='vendor_pe_ttm'?'TTM声明来自供应商原数据；亏损处理与指数聚合细则尚未核实。':'一般公式适用于同口径股数与利润。此供应商PE未说明利润周期、亏损处理与指数聚合细则，不能视为TTM。'),caution:'此处是供应商发布值，未在本网站用归母利润或归母净资产重算。一般定义不代表已经确认供应商的具体计算办法；行情时间和估值日期相互独立。'}:metricInfo[key],rf=m.risk_free_annual??m.rf_annual??m.risk_free_rate_annual??.02;const coverage=m.coverage??m.coverage_ratio;const coverageText=coverage&&typeof coverage==='object'?`${coverage.used_count??'—'} / ${coverage.total_count??'—'} 只；数量覆盖 ${accuracy(coverage.count_ratio)}；市值覆盖 ${accuracy(coverage.market_cap_ratio)}`:finite(coverage)?accuracy(coverage):coverage||'未提供';const dialog=h('dialog',{class:'metric-dialog','aria-labelledby':'metric-dialog-title'},h('div',{class:'metric-dialog-head'},h('h3',{id:'metric-dialog-title'},`${entity.name||'标的'} ${info.label}`),button('关闭',()=>dialog.close(),'outline-button')),h('p',{class:'metric-meaning'},info.meaning),h('pre',{class:'metric-formula'},info.formula),h('div',{class:'kv'},h('span',{},'当前数值'),h('span',{},`${num(m.value)}${m.units?' '+m.units:''}`)),h('div',{class:'kv'},h('span',{},'计算口径'),h('span',{},m.label||'未提供')),key==='sharpe'?h('div',{class:'kv'},h('span',{},'样本要求'),h('span',{},`至少 ${m.min_sample_count??60} 个，最多 ${m.max_sample_count??252} 个日收益；跨缺失日不视作单日收益`)):null,h('div',{class:'kv'},h('span',{},'样本 / 成分数量'),h('span',{},m.sample_count??m.observations??m.sample_size??m.n??m.constituent_count??'未提供')),h('div',{class:'kv'},h('span',{},'覆盖率'),h('span',{},coverageText)),h('div',{class:'kv'},h('span',{},'数据时点'),h('span',{},m.as_of?dateText(m.as_of):entity.quant_metrics?.as_of?dateText(entity.quant_metrics.as_of):entity.as_of?dateText(entity.as_of):'待确认')),key==='sharpe'?h('div',{class:'kv'},h('span',{},'年无风险利率假设'),h('span',{},`${num(Number(rf)*100,2)}% 可配置`)):null,h('div',{class:'status-box'},m.reason||m.note||m.status||'请结合覆盖率、时间口径与数据来源解读。'),h('p',{class:'metric-meaning'},info.caution),!m.vendor&&entity.quant_metrics?.help?.[key]?.caveats?h('p',{class:'inline-note'},entity.quant_metrics.help[key].caveats):null,m.methodology?h('p',{class:'inline-note'},typeof m.methodology==='string'?m.methodology:JSON.stringify(m.methodology)):null);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});document.body.append(dialog);dialog.showModal();}
 function quantItem(entity,key){const vendorKey=key==='pe_ttm'?finite(entity?.vendor_pe)?'vendor_pe':finite(entity?.vendor_pe_ttm)?'vendor_pe_ttm':null:key==='pb'&&finite(entity?.vendor_pb)?'vendor_pb':null;if(vendorKey){const isTTM=vendorKey==='vendor_pe_ttm';return{value:Number(entity[vendorKey]),label:key==='pb'?(entity.basis==='index'||entity.level==='L1'?'供应商指数 PB':'供应商 PB'):isTTM?'供应商 PE (TTM)':'供应商 PE（未声明 TTM）',units:'倍',as_of:entity.vendor_valuation_date||null,status:'vendor',vendor:true,vendor_key:vendorKey,definition:entity[vendorKey+'_definition']||null,reason:'直接展示供应商发布值，估值日期独立于盘中行情；不是本网站按归母财务计算的整体估值。'};}const x=entity?.quant_metrics?.[key];return x&&typeof x==='object'?x:{value:finite(x)?Number(x):null,reason:'尚无可用指标；需要同一日期、同一口径的完整输入。'};}
 function metricHelp(entity,key){const m=quantItem(entity,key);return h('button',{type:'button',class:'metric-help','aria-label':`查看${entity.name||'标的'}${m.label||metricInfo[key].label}公式与说明`,onClick:()=>openMetricHelp(entity,key)},'?');}
-function quantPanel(entity,proxy=false){return h('section',{class:'quant-panel'},h('div',{class:'theme-heading'},proxy?'参考ETF量化指标 · 不等同板块':'估值与风险指标 · 详见覆盖口径'),h('div',{class:'quant-grid'},Object.keys(metricInfo).map(key=>{const m=quantItem(entity,key);return h('div',{class:'quant-card'},h('div',{},h('span',{},m.vendor?(key==='pb'?'供应商 PB':'供应商 PE'):metricInfo[key].label),metricHelp(entity,key)),h('strong',{},num(m.value)),m.label?h('p',{class:'quant-label'},m.label):null,m.as_of?h('p',{class:'quant-date'},`指标日期 ${dateText(m.as_of,false)}`):null,h('p',{},m.reason||(!finite(m.value)?'数据不足，点击 ? 查看口径':key==='sharpe'?'历史价格收益指标':'整体法口径')));})) );}
+function quantPanel(entity,proxy=false){return h('section',{class:'quant-panel'},h('div',{class:'theme-heading'},proxy?'参考ETF量化指标 不等同板块':'估值与风险指标 详见覆盖口径'),h('div',{class:'quant-grid'},Object.keys(metricInfo).map(key=>{const m=quantItem(entity,key);return h('div',{class:'quant-card'},h('div',{},h('span',{},m.vendor?(key==='pb'?'供应商 PB':'供应商 PE'):metricInfo[key].label),metricHelp(entity,key)),h('strong',{},num(m.value)),m.label?h('p',{class:'quant-label'},m.label):null,m.as_of?h('p',{class:'quant-date'},`指标日期 ${dateText(m.as_of,false)}`):null,h('p',{},m.reason||(!finite(m.value)?'数据不足，点击 ? 查看口径':key==='sharpe'?'历史价格收益指标':'整体法口径')));})) );}
 
 function exchangeSectorPanel(sec,d){
  const weights=sec.stocks||[];
@@ -1351,7 +1353,7 @@ function thsLeaderPanel(item){
    board?.rank_basis==='ranking_pending'?'等待同日总市值覆盖至少 90% 的成分股。':'等待该板块的总市值排名。';
   return panel('主要成分股','按板块成分股总市值排序',h('p',{class:'inline-note',role:'status'},message));
  }
- return panel('主要成分股',`总市值前 ${leaders.length} · ${board.rank_date} · 市值数据覆盖 ${accuracy(board.rank_coverage)} 的成分股`,
+ return panel('主要成分股',`总市值前 ${leaders.length} ${board.rank_date} 市值数据覆盖 ${accuracy(board.rank_coverage)} 的成分股`,
   h('div',{class:'table-wrap','data-list-scroll':'sector-members-'+item.id},h('table',{},
    h('thead',{},h('tr',{},h('th',{scope:'col'},'股票'),h('th',{scope:'col'},'总市值'))),
    h('tbody',{},leaders.map(stock=>h('tr',{},

@@ -33,7 +33,7 @@ const RadarResearch = (() => {
   function node(tag,cls,value) {
     const el=document.createElement(tag);
     if (cls) el.className=cls;
-    if (value!==undefined && value!==null) el.textContent=value;
+    if (value!==undefined && value!==null) el.textContent=typeof value==='string'&&value.includes('·')?value.replace(/[ \t　]+·[ \t　]+/g,' '):value;
     return el;
   }
   const summaryValue=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -68,8 +68,8 @@ const RadarResearch = (() => {
     const shortDay=day.slice(0,4)===today.slice(0,4)?day.slice(5):day;
     const period=/^(\d+)(?:个收盘|个日收益|对日收益|个交易日)$/.exec(row.window||'');
     const window=period?period[1]+'个交易日':row.window;
-    const context=intra?'盘中 · '+(displayTime(row.quote_timestamp||row.as_of,today)||'时点待核验'):
-      [shortDay?'截至 '+shortDay:'日期待核验',window].filter(Boolean).join(' · ');
+    const context=intra?'盘中 '+(displayTime(row.quote_timestamp||row.as_of,today)||'时点待核验'):
+      [shortDay?'截至 '+shortDay:'日期待核验',window].filter(Boolean).join(' ');
     card.append(node('p','metric-context',context));
     const notes=[];
     if (/估算/.test(row.basis||'')) notes.push('成分股估算');
@@ -80,7 +80,7 @@ const RadarResearch = (() => {
       if (Number.isFinite(delta) && delta>0) notes.push(delta<60?'基准相差 '+Math.round(delta)+' 秒':'基准时点不同');
     }
     if (!hasValue) notes.push(shortReason(row.missing_reason));
-    if (notes.length) card.append(node('p','metric-note',notes.join(' · ')));
+    if (notes.length) card.append(node('p','metric-note',notes.join(' ')));
     const help=node('details');help.dataset.key=row.key;help.open=expanded;
     help.append(node('summary','','计算说明'));
     const list=node('dl','metric-info');
@@ -129,18 +129,18 @@ const RadarResearch = (() => {
     const get=id=>document.getElementById(id);
     if (typeof data.name==='string' && data.name.trim()) {
       get('asset-title').textContent=data.name;
-      document.title=data.name+' · '+labels[data.type]+'研究 · 观澜';
+      document.title=data.name+' '+labels[data.type]+'研究 观澜';
     }
     if (data.market==='HK') {
-      const counter=/^[0-9]{5}\.HK$/.test(data.temporary_counter)?' · 临时柜台 '+data.temporary_counter:'';
-      get('asset-meta').textContent=labels[data.type]+' · '+data.code+counter;
+      const counter=/^[0-9]{5}\.HK$/.test(data.temporary_counter)?' 临时柜台 '+data.temporary_counter:'';
+      get('asset-meta').textContent=labels[data.type]+' '+data.code+counter;
     }
     const wait=data.trade_status==='no_trades'?'当日暂无成交':'等待当日行情';
     const closed=data.market==='HK'?(data.quote_source==='hkex'?'港交所收盘':'腾讯日线收盘'):'收盘';
     const captions={live:data.market==='HK'?'腾讯行情':'盘中',close:closed,estimate:'估算',hot:'概念热榜'};
     const today=localTime.format(new Date()).replaceAll('/','-').slice(0,10);
     function caption(at,basis) {
-      return [captions[basis],displayTime(at,today)].filter(Boolean).join(' · ')||'行情时间待核验';
+      return [captions[basis],displayTime(at,today)].filter(Boolean).join(' ')||'行情时间待核验';
     }
     get('asset-quote').hidden=false;
     get('asset-price-label').textContent=data.type==='index'?'指数点位':data.code.endsWith('.HK')?'价格（'+({CNY:'人民币元',USD:'美元'}[data.currency]||'港元')+'）':'价格（元）';
@@ -194,19 +194,19 @@ const RadarResearch = (() => {
     if (!valid(type,code)) {status.textContent='代码或市场类型无效，请从行情目录选择标的。';return;}
     if (standalone) {
       if(typeof window!=='undefined')window.GuanlanValuations?.mount(document.getElementById('val-profile'),type,code,code);
-      document.getElementById('asset-meta').textContent=labels[type]+' · '+code;
+      document.getElementById('asset-meta').textContent=labels[type]+' '+code;
       document.getElementById('asset-title').textContent=code;
       if (type==='stock' && !code.endsWith('.HK') && typeof window!=='undefined' && document.createElement) {
         const meta=document.getElementById('asset-meta');
-        import('/industry.js?v=be2d18656e51fff2').then(()=>window.GuanlanIndustries.load()).then(data=>{
+        import('/industry.js?v=18f2cd85561eee8d').then(()=>window.GuanlanIndustries.load()).then(data=>{
           if (!meta?.isConnected || !meta.textContent.includes(code))return;
           const group=data.assets.get(code);
-          if(!group){meta.append(' · 行业待归类');return;}
+          if(!group){meta.append(' 行业待归类');return;}
           const link=document.createElement('a');
-          link.textContent='申万一级 · '+group.name;
+          link.textContent='申万一级 '+group.name;
           link.href='/sector/?code='+encodeURIComponent(group.id);
           link.title='行业成分核对于 '+group.checked;
-          meta.append(' · ',link);
+          meta.append(' ',link);
         }).catch(()=>{});
       }
       const fundLink=document.getElementById('asset-funds');
@@ -339,7 +339,7 @@ if (typeof document!=='undefined' && (document.getElementById('asset-detail')||d
     const get=id=>document.getElementById(id);
     const retry=get('research-retry'),host=get('val-profile'),source=code.endsWith('.CSI')?'中证指数公司':'国证指数';
     get('research').hidden=true;
-    get('asset-meta').textContent='指数估值 · '+code;
+    get('asset-meta').textContent='指数估值 '+code;
     get('asset-title').textContent=code;
     retry.hidden=true;retry.textContent='重新读取估值';
     retry.setAttribute('aria-describedby','val-profile');
@@ -353,9 +353,9 @@ if (typeof document!=='undefined' && (document.getElementById('asset-detail')||d
       if(row?.kind!=='index'||row?.code!==code||b?.relation!=='issuer'||b.code+'.'+b.source!==code)throw Error('index identity');
       const metrics=cycles.dailyMetrics(row);
       if(!metrics.length)throw Error('empty index');
-      get('asset-meta').textContent=source+' · '+code+' · 历史估值';
+      get('asset-meta').textContent=source+' '+code+' 历史估值';
       get('asset-title').textContent=b.name;
-      document.title=b.name+' · 历史估值 | 观澜';
+      document.title=b.name+' 历史估值 | 观澜';
       const body=document.createElement('div'),chart=document.createElement('section');
       body.className='val-body';chart.className='val-valuation';body.append(chart);
       host.replaceChildren(body);

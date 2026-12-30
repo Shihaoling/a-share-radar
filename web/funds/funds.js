@@ -261,7 +261,7 @@
     select.replaceChildren(all);
     for (const [kind, label] of Object.entries(data.categories || legacyKinds)) {
       if (!kinds.has(kind)) continue;
-      const option = el('option', '', `${label} · ${kinds.get(kind)}`);
+      const option = el('option', '', `${label} ${kinds.get(kind)}`);
       option.value = kind;
       select.append(option);
     }
@@ -302,7 +302,7 @@
       }
     }
     for (const [code, name] of [...seen].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN'))) {
-      const option = el('option', '', /\d/.test(code) ? `${name} · ${code}` : name);
+      const option = el('option', '', /\d/.test(code) ? `${name} ${code}` : name);
       option.value = code;
       select.append(option);
     }
@@ -314,7 +314,7 @@
     const wrap = el('span', 'fund-tags');
     for (const tag of fund.tags || []) {
       const label = (state.data.categories || legacyKinds)[tag.type] || tag.type;
-      const description = tag.type === 'sector' && String(tag.code).endsWith('.SI') ? `${label} · ${tag.name}` : label;
+      const description = tag.type === 'sector' && String(tag.code).endsWith('.SI') ? `${label} ${tag.name}` : label;
       wrap.append(el('span', `fund-tag ${tag.type === 'sector' ? 'sector' : ''}`, description));
     }
     if (!(fund.tags || []).length) wrap.append(el('span', 'fund-sub', '未分类'));
@@ -392,7 +392,7 @@
         el('div','fund-sub fund-mobile',q ? quoteTime(q) : day));
       dateCell.replaceChildren(el('div', '', q ? quoteTime(q) : day),
         el('div','fund-sub', label));
-      quoteCell.title = q ? q.as_of.slice(0,19).replace('T',' ') + ' · ' + label + ' · 成交额 ' + amount(q.turnover) : day;
+      quoteCell.title = q ? q.as_of.slice(0,19).replace('T',' ') + ' ' + label + ' 成交额 ' + amount(q.turnover) : day;
     };
     quoteCells.set(fund.code, drawQuote);
     drawQuote();
@@ -458,7 +458,7 @@
       }
     });
     void readUnits();
-    get('fund-visible-count').textContent = partial ? (rows.length ? `当前可预览 ${rows.length} 只 · 正在加载完整目录` : '正在匹配全部基金…') :
+    get('fund-visible-count').textContent = partial ? (rows.length ? `当前可预览 ${rows.length} 只 正在加载完整目录` : '正在匹配全部基金…') :
       rows.length ? `第 ${first + 1}–${Math.min(first + pageSize, rows.length)} 只，共 ${rows.length} 只` : '没有符合条件的基金';
     get('fund-page').textContent = partial ? '—' : `${state.page} / ${pages}`;
     get('fund-previous').disabled = partial || state.page <= 1;
@@ -509,7 +509,7 @@
       if(window.GuanlanGesture?.hold(canvas,draw))return;
       lastDraw=window.GuanlanFundPlot?{mode,data:signature,latest,provisional}:null;
       for(const [key,b] of buttons)b.setAttribute('aria-pressed',String(key===mode));
-      info.textContent=provisional?stamp+' · 15:00 报价，待确认':stamp?(daily?'截至 ':'')+stamp:'';
+      info.textContent=provisional?stamp+' 15:00 报价，待确认':stamp?(daily?'截至 ':'')+stamp:'';
       const resumedAt=!daily && shown && /^(09:[3-5]\d|10:[0-5]\d|11:00)$/.test(minute?.resumed_at) &&
         rows[0][0].slice(0,5)>=minute.resumed_at ? minute.resumed_at : null;
       if(resumedAt){
@@ -621,7 +621,7 @@
     state.current = fund;
     const dialog = get('fund-detail');
     const body = get('fund-detail-body');
-    get('fund-detail-title').textContent = `${fund.name || '基金'} · ${fund.code || ''}`;
+    get('fund-detail-title').textContent = `${fund.name || '基金'} ${fund.code || ''}`;
     const grid = el('div', 'fund-detail-grid');
     const unit = kv('单位净值'), date = kv('净值日期'), premium = kv('收盘溢折率');
     const price = kv('最新价'), pct = kv('当日涨跌幅'), volume = kv('成交量（份）'), cash = kv('成交额');
@@ -661,13 +661,13 @@
       unit.lastChild.textContent = fmt(row.nav, 4);
       date.firstChild.textContent = '净值日期';
       if (row.nav_source === 'csrc_eid') {
-        const source=el('a','fund-chart-notice',' · 证监会披露 ↗');
+        const source=el('a','fund-chart-notice',' 证监会披露 ↗');
         source.href='https://eid.csrc.gov.cn/fund/disclose/index.html';
         source.target='_blank'; source.rel='noopener noreferrer';
         date.firstChild.append(source);
       }
       date.lastChild.textContent = row.nav_date || '—';
-      premium.firstChild.textContent = '收盘溢折率' + (row.premium_pct != null && row.price_date ? ' · ' + row.price_date.slice(5) : '');
+      premium.firstChild.textContent = '收盘溢折率' + (row.premium_pct != null && row.price_date ? ' ' + row.price_date.slice(5) : '');
       premium.lastChild.textContent = signed(row.premium_pct);
       premium.lastChild.className = row.premium_pct > 0 ? 'fund-up' : row.premium_pct < 0 ? 'fund-down' : '';
     };
@@ -702,7 +702,7 @@
       if (!href) continue;
       const safe = safeLink(href);
       if (!safe) continue;
-      if (links.querySelector('a')) links.append(document.createTextNode(' · '));
+      if (links.querySelector('a')) links.append(document.createTextNode(' '));
       const link = el('a', '', label);
       link.href = safe; link.target = '_blank'; link.rel = 'noopener noreferrer';
       links.append(link);
@@ -715,7 +715,7 @@
         const source=el('a','','证监会基金披露 ↗');
         source.href='https://eid.csrc.gov.cn/fund/disclose/index.html';
         source.target='_blank';source.rel='noopener noreferrer';
-        links.append(document.createTextNode(links.querySelector('a')?' · ':''),source);
+        links.append(document.createTextNode(links.querySelector('a')?' ':''),source);
         if (!fund.nav_date && !Number.isFinite(fund.nav)) {
           unit.hidden = date.hidden = premium.hidden = true;
         }
@@ -802,9 +802,9 @@
   function showSnapshot() {
     if (!partial && document.getElementById('fund-opening')) window.dispatchEvent(new Event('guanlan:listed-ready'));
     presented = state.data;
-    const prefix = localSnapshot ? '本地快照 · ' : '';
+    const prefix = localSnapshot ? '本地快照 ' : '';
     const detail = partial ? '完整目录加载中' : '来源为场内基金名录、交易日行情与净值披露';
-    get('fund-status').textContent = `${prefix}目录更新于 ${stamp(state.data.generated_at)} · ${detail}`;
+    get('fund-status').textContent = `${prefix}目录更新于 ${stamp(state.data.generated_at)} ${detail}`;
     for (const id of ['fund-kind','fund-group','fund-sort','fund-reset']) get(id).disabled = partial;
     summary();
     if (!partial) groupOptions();
@@ -867,7 +867,7 @@
     }).catch(() => {
       if (!active) return;
       if (partial) {
-        get('fund-status').textContent = `预览更新于 ${stamp(state.data.generated_at)} · 完整目录暂时无法读取，可刷新重试`;
+        get('fund-status').textContent = `预览更新于 ${stamp(state.data.generated_at)} 完整目录暂时无法读取，可刷新重试`;
         get('fund-visible-count').textContent = '当前仅展示已读取的预览';
       } else if (!state.data) get('fund-status').textContent = '基金快照暂时无法读取，请稍后刷新。';
     }).finally(() => { request = null; });

@@ -7,7 +7,7 @@ window.GuanlanMountScreen = host => {
     fund:['premium_pct','money_annual_pct','holding_pe_ttm','holding_dv_ttm','benchmark_pe_ttm','benchmark_disclosed_yield','benchmark_dv_ttm','benchmark_pe','benchmark_sample_pe_ttm','holding_pb','benchmark_pb']};
   const isYield=k=>k.endsWith('dv_ttm')||k.endsWith('yield');
   const unit=k=>isYield(k)||['premium_pct','turnover_rate','money_annual_pct'].includes(k)?'%':k==='unit_nav'?'元':k.endsWith('market_cap')?'亿元':'倍';
-  const names={...V.labels,money_annual_pct:'七日年化收益率',directory:'全部份额 · 披露资料'};
+  const names={...V.labels,money_annual_pct:'七日年化收益率',directory:'全部份额 披露资料'};
   const packets={},requests={};
   const basis=shares=>'每'+({100:'百',10000:'万',1000000:'百万'})[shares]+'份';
   const numberText=(v,k)=>k==='money_annual_pct'&&Number.isFinite(v)?v.toFixed(4)+' %':V.fmt(v,unit(k),k);
@@ -157,7 +157,7 @@ window.GuanlanMountScreen = host => {
     $('tax').replaceChildren(option(kind==='sector'?'全部分类':'全部',''),...choices.map(s=>option(s,s)));
     if(kind==='sector'&&choices.includes('申万一级')&&(!initial||all.some(s=>grouped(s)==='申万一级'&&Number.isFinite(s.metrics?.[initial]?.value))))$('tax').value='申万一级';
     if(kind==='stock'&&members){
-      const block=node('optgroup');block.label='A 股 · 申万一级';
+      const block=node('optgroup');block.label='A 股 申万一级';
       for(const {id,name} of [...members.groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')))block.append(option(name,id));
       $('tax').append(block);
     }
@@ -173,7 +173,7 @@ window.GuanlanMountScreen = host => {
       if(!vs.length)continue;
       const i=Math.floor(vs.length/2),median=vs.length%2?vs[i]:(vs[i]+vs[i-1])/2;
       const b=node('button');b.type='button';
-      b.append(node('strong',tax),node('b',V.fmt(median,'倍')),node('small',(names[key]||key)+'中位数 · '+vs.length+'/'+group.length+' 个'));
+      b.append(node('strong',tax),node('b',V.fmt(median,'倍')),node('small',(names[key]||key)+'中位数 '+vs.length+'/'+group.length+' 个'));
       b.dataset.tax=tax;b.dataset.key=key;
       b.onclick=()=>{clear();$('tax').value=tax;metricOptions(all,key);render();};
       summary.append(b);
@@ -222,7 +222,7 @@ window.GuanlanMountScreen = host => {
     const values=rows.map(r=>r.m.value), n=values.length, order=$('sort').value;
     if(order==='high')values.reverse();
     else if(order==='pct')values.sort((a,b)=>a-b);
-    const tax=titleFor($('tax').value);$('chart-title').textContent=tax+' · '+(names[key]||'估值')+'分布';
+    const tax=titleFor($('tax').value);$('chart-title').textContent=tax+' '+(names[key]||'估值')+'分布';
     $('scope').textContent=n?n.toLocaleString()+' 个有效值':'';
     $('chart').replaceChildren();bins=[];
     let note=n?'点击柱形可查看该区间的标的。':'当前条件下没有可绘制的样本。';
@@ -237,7 +237,7 @@ window.GuanlanMountScreen = host => {
       key.includes('market_cap')?[100,500,1000,5000,10000,50000]:[.5,1,2,4,8,16];
     const cuts=thresholds.filter(x=>x>=values[0]&&x<values[n-1]);
     const mid=Math.floor(n/2),median=n%2?values[mid]:(values[mid-1]+values[mid])/2;
-    $('scope').textContent=n.toLocaleString()+' 个有效值 · 中位数 '+numberText(median,key);
+    $('scope').textContent=n.toLocaleString()+' 个有效值 中位数 '+numberText(median,key);
     let low=-Infinity;
     for(const high of [...cuts,Infinity]){bins.push({low,high,count:0});low=high;}
     for(const v of values)bins.find(b=>v<=b.high).count++;
@@ -332,12 +332,12 @@ window.GuanlanMountScreen = host => {
     else rows.sort((a,b)=>sort==='pct'?((a.m.percentile??Infinity)-(b.m.percentile??Infinity)||a.m.value-b.m.value):sort==='high'?b.m.value-a.m.value:a.m.value-b.m.value);
     if(directory){
       bins=[];$('chart').replaceChildren();
-      $('chart-title').textContent=(family||tax||'全部基金')+' · 披露资料';
-      $('scope').textContent=total.toLocaleString()+' 份 · '+available.toLocaleString()+' 份有单位净值';
+      $('chart-title').textContent=(family||tax||'全部基金')+' 披露资料';
+      $('scope').textContent=total.toLocaleString()+' 份 '+available.toLocaleString()+' 份有单位净值';
       $('chart-note').textContent='含暂无估值的份额，按基金代码排列。单位净值只作参考，币种和日期以各份额披露为准。';
     }else{
       chart(rows,key);
-      if(family)$('chart-title').textContent=family+' · '+(names[key]||'估值')+'分布';
+      if(family)$('chart-title').textContent=family+' '+(names[key]||'估值')+'分布';
       const coverage=available.toLocaleString()+' / '+(total-offExchange).toLocaleString();
       if(premium){
         $('chart-note').textContent+=(total>offExchange?' 场内 '+coverage+' 份有折溢价数据。':' ')+
@@ -355,7 +355,7 @@ window.GuanlanMountScreen = host => {
   function selectRows(){
     const {rows,key,directory,invalid}=table;
     const bin=bins[selectedBin], matched=bin?rows.filter(r=>r.m.value>bin.low&&r.m.value<=bin.high):rows;
-    $('count').textContent=invalid?'请检查上下限，历史分位范围为 0–100%':'筛选结果 · '+matched.length.toLocaleString()+' 个';
+    $('count').textContent=invalid?'请检查上下限，历史分位范围为 0–100%':'筛选结果 '+matched.length.toLocaleString()+' 个';
     $('value-title').textContent=directory?'单位净值（参考）':names[key]||'当前值';
     if(directory||key==='money_annual_pct')$('history-label').textContent=directory?'七日年化':'已实现收益';
     table.matched=matched;

@@ -48,7 +48,7 @@
       const delta=Math.abs(w.change_pp)<.0005?'基本持平':signed(w.change_pp,3)+' 个百分点';
       body.replaceChildren(
         h('div',{class:'balance-explained'},h('strong',{},w.explanation),
-          h('span',{},w.start+' 至 '+w.through+' · '+n+' 个交易日'),
+          h('span',{},w.start+' 至 '+w.through+' '+n+' 个交易日'),
           h('span',{},'融资占比 '+fmt(w.start_ratio,3)+'% → '+fmt(w.end_ratio,3)+'%（'+delta+'）')),
         h('div',{class:'balance-measures'},measure('融资余额',w.start_balance,w.end_balance,w.balance_pct),
           measure('流通市值',w.start_cap,w.end_cap,w.cap_pct)),
@@ -180,7 +180,7 @@
             h('summary',{},h('time',{datetime:r.date},r.date),h('span',{class:'compass-through'},later?'至 '+later.through:''),
               h('span',{class:'compass-rail','aria-hidden':'true'},bar),
               h('b',{class:tone(v)},Number.isFinite(v)?signed(v)+'%':'暂无数据')),
-            h('div',{},metadata,later?h('span',{},' · 截至 '+later.through):null));
+            h('div',{},metadata,later?h('span',{},' 截至 '+later.through):null));
         });
         content.replaceChildren(head,...outcomes);
       }
@@ -202,13 +202,13 @@
           text:t.text,note:baseline?'以前 20 个同口径交易日的中位数为基准。持续放量和单日放量的含义不同。':'成交股数衡量交易活跃度，成交额以元计。'},
         f&&{id:f.id,date:hasFloat?f.float_date:f.ratio_date||f.date,label:hasFloat?'融资占流通市值':'融资占总市值',
           value:fmt(hasFloat?f.float_pct:f.ratio_pct),unit:'%',caption:hasFloat?(Number.isFinite(f.ratio_pct)?'总市值口径 '+fmt(f.ratio_pct)+'%'+
-          (f.ratio_date!==f.float_date?' · '+short(f.ratio_date):''):'同日总市值待核对'):'同日流通市值待核对',
+          (f.ratio_date!==f.float_date?' '+short(f.ratio_date):''):'同日总市值待核对'):'同日流通市值待核对',
           text:f.text,note:'融资余额反映未偿还的融资借款。市值下降也会推高占比，需同时核对余额变化。'},
-        v&&{id:v.id,date:v.date,label:v.history?'市盈率 · 三年分位':'市盈率（TTM）',value:v.history?fmt(v.history.percentile,1):fmt(v.pe_ttm),
+        v&&{id:v.id,date:v.date,label:v.history?'市盈率 三年分位':'市盈率（TTM）',value:v.history?fmt(v.history.percentile,1):fmt(v.pe_ttm),
           unit:v.history?'%':'倍',caption:v.history?'盈利样本 '+fmt(v.pe_ttm)+' 倍':'同口径历史样本不足',
           text:v.text,note:(b&&b.date===v.date?b.text:'')+'分位衡量历史相对位置，盈利预期变化也会影响估值。'},
         y&&{id:y.id,date:y.date,label:'股息率与国债利差',value:signed(y.spread_pp),unit:'个百分点',
-          caption:Number.isFinite(y.spread_pp)?fmt(y.dividend_yield)+'% 股息率 · '+fmt(y.bond_yield_10y)+'% 国债':'同日样本不足',
+          caption:Number.isFinite(y.spread_pp)?fmt(y.dividend_yield)+'% 股息率 '+fmt(y.bond_yield_10y)+'% 国债':'同日样本不足',
           text:y.text,note:'用同日样本股息率减去 10 年期国债收益率。分红和股价都会变动，利差没有锁定未来回报。'}
       ];
       const check=close?.checks?.[0]||close?.text;
@@ -223,7 +223,7 @@
         if(row.counts) {
           const counts=row.counts;
           return {...base,value:fmt(row.company_count,0),unit:'家公司',
-            caption:'回购 '+counts['回购']+' · 增持 '+counts['增持']+' · 减持 '+counts['减持'],
+            caption:'回购 '+counts['回购']+' 增持 '+counts['增持']+' 减持 '+counts['减持'],
             note:'统计进展和结果公告条数，同一公司可多次披露。不能据此推算净买入金额。'};
         }
         if(row.comparable) {
@@ -231,7 +231,7 @@
           const graph=h('span',{class:'compass-stack','aria-hidden':'true'},
             values.map(n=>h('i',{style:'flex-grow:'+Number(n)})));
           return {...base,value:fmt(row.comparable,0),unit:'组可比',graph,
-            caption:'增 '+values[0]+' · 持平 '+values[1]+' · 减 '+values[2],
+            caption:'增 '+values[0]+' 持平 '+values[1]+' 减 '+values[2],
             note:'股数增加合计 '+nShares(row.added_shares)+'，减少合计 '+nShares(row.reduced_shares)+'。期末股数受送转等因素影响。'};
         }
         return {...base,value:row.company_count?fmt(row.company_count,0):row.date?'有披露':'—',unit:row.company_count?'家公司':'',
@@ -245,7 +245,7 @@
       const docs=originalsFor(packet,policy);
       const originals=docs.length?h('ul',{class:'compass-documents'},docs.map(doc=>
         h('li',{},h('small',{},h('time',{datetime:doc.date},short(doc.date)),[doc.topic,
-          doc.draft&&doc.stage==='政策解读'?'草案解读':doc.stage,doc.regional?'区域事项':null].filter(Boolean).join(' · ')),
+          doc.draft&&doc.stage==='政策解读'?'草案解读':doc.stage,doc.regional?'区域事项':null].filter(Boolean).join(' ')),
           link(doc.title,doc.href),h('span',{},doc.source)))):
         policy?h('div',{},h('p',{},policy.text),h('small',{},policy.date,' ',origin(policy))):'暂无近期文件';
       return h('div',{class:'compass-context'},
@@ -305,7 +305,7 @@
         h('small',{},v.previous_date+' → '+v.as_of),
         h('strong',{class:sign(v.estimated_net_amount)},money(v.estimated_net_amount),h('small',{},' 亿元')),
         h('span',{},'可比 '+v.compared+' / '+v.eligible+' 只'),
-        key==='five_day'?h('span',{},v.positive_days+' 天净申购 · '+v.negative_days+' 天净赎回'):null);
+        key==='five_day'?h('span',{},v.positive_days+' 天净申购 '+v.negative_days+' 天净赎回'):null);
       const ref=Array.isArray(v.reference_products)&&v.reference_products.length===4&&Number.isFinite(v.reference_net_amount)
         &&v.reference_products.every(r=>/^\d{6}\.(?:SH|SZ)$/.test(r?.code)&&Number.isFinite(r.estimated_net_amount));
       content.replaceChildren(summary,groups);
@@ -338,11 +338,11 @@
     const breadth=series.advancing_pct?.last,phase=reading?.regime;
     const headline=breadth&&!breadth.snapshot&&phase?.date===breadth.date&&
       phase.up===breadth.up_count&&phase.down===breadth.down_count&&phase.flat===breadth.flat_count&&
-      typeof phase.headline==='string'?short(phase.date)+' · '+phase.headline:'';
+      typeof phase.headline==='string'?short(phase.date)+' '+phase.headline:'';
     const tail=h('div',{id:'glance-evidence',class:'glance-evidence'});
     const options=glanceFields.filter(([k])=>k==='etf'?etf!==false:k!=='spread'||bonds!==false);
     const controls=[];
-    const day=(at,text)=>h('time',{datetime:at,title:at},short(at),text?' · '+text:'');
+    const day=(at,text)=>h('time',{datetime:at,title:at},short(at),text?' '+text:'');
     const b=(text,unit='',tone='')=>h('strong',{class:tone},text,unit?h('small',{},unit):null);
     function value(key){
       if(key==='etf'&&etf)return [
@@ -351,7 +351,7 @@
       const x=series[key];
       if(!x)return [b('—'),h('span',{},key==='spread'&&bonds?'待同日数据':'等待读数')];
       const {value:v,metric:m,last,rank}=x;
-      const stamp=last.snapshot?.replace(/ · (\d\d:\d\d):\d\d/,' $1');
+      const stamp=last.snapshot?.replace(/(?:\s+·\s+| )(\d\d:\d\d):\d\d/,' $1');
       if(key==='spread')return [h('div',{class:'glance-pair'},b(fmt(last.div),'%'),h('span',{},'/'),b(fmt(last.bond),'%')),day(last.date,'10 年期')];
       if(key==='margin_change')return [b(signed(v/1e8),'亿元',v>0?'up':v<0?'down':''),day(last.date,'披露值')];
       const rankNote=key==='pe_ttm'&&rank!=null?fmt(rank,1)+'% 分位':'';
@@ -376,7 +376,7 @@
         }),h('button',{type:'button',class:'text-button',onClick:()=>{
           document.querySelector('.etf-moves')?.scrollIntoView({block:'start'});
         }},'查看全部异动 ↓')):x.plot(h,s);
-      tail.replaceChildren(h('div',{class:'glance-note'},h('h4',{},funds?etf.previous_date+' → '+asOf+' · '+title:asOf+' · '+x.metric.label),
+      tail.replaceChildren(h('div',{class:'glance-note'},h('h4',{},funds?etf.previous_date+' → '+asOf+' '+title:asOf+' '+x.metric.label),
         h('p',{},note),extra?h('p',{},extra):null),chart);
     }
     const choices=options.map(([key,label])=>{

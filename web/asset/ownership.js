@@ -55,7 +55,7 @@
   function fileLinks(p) {
     const id = p.code.split('.')[0];
     if (p.market==='HK') return [
-      p.ths?external('主要股东名册 · 同花顺','https://basic.10jqka.com.cn/HK'+String(Number(id)).padStart(4,'0')+'/holder.html'):null,
+      p.ths?external('主要股东名册 同花顺','https://basic.10jqka.com.cn/HK'+String(Number(id)).padStart(4,'0')+'/holder.html'):null,
       external('香港交易所权益披露','https://di.hkex.com.hk/di/NSSelectCorp.aspx?src=MAIN&lang=ZH'),
       external('主要股东及权益变动','https://emweb.securities.eastmoney.com/PC_HKF10/pages/home/index.html?code='+id+'&color=w&type=web#/MajorShareholder')
     ];
@@ -83,12 +83,12 @@
       trade:(daily?'单日':'区间')+(e.change>0?'买入':'卖出')}[e.kind];
     const quantity=Number.isFinite(e.change)?unit(trade?Math.abs(e.change):e.change,'股',!trade):null;
     const row=el('article','ow-event',
-      div('ow-eventhead',small(period),el('b',trade?tone(e.change):'',label,quantity?' · '+quantity:'')),
+      div('ow-eventhead',small(period),el('b',trade?tone(e.change):'',label,quantity?' '+quantity:'')),
       div('ow-who',el('span','ow-rank',e.rank),el('span','',e.name)),
       Number.isFinite(e.estimated)?div('ow-est',el('strong',tone(e.change),'约 '+unit(e.estimated,currency)),
         small(fmt(Math.abs(e.change))+' 股 × 均价 '+e.price+' '+currency)):null,
       small([e.filed?'申报 '+e.filed:e.notice?'披露 '+e.notice:null, e.method && e.kind!=='rights'?e.method:null,
-        e.sources.map(k=>sourceName[k]).filter(Boolean).join('、')].filter(Boolean).join(' · ')));
+        e.sources.map(k=>sourceName[k]).filter(Boolean).join('、')].filter(Boolean).join(' ')));
     if (e.kind==='reported') row.append(small('交易方式待核实，未计作买卖。'));
     if (e.kind==='rename') row.append(small('仅为名称变更，未计入股数变化。'));
     if (e.kind==='transfer') row.append(small('涉及股权转移，未计入二级市场资金。'));
@@ -102,11 +102,11 @@
     const hk=p.market==='HK', files=div('ow-links',fileLinks(p));
     const main=div('ow-body');
     if (!p.holders.length) {
-      main.append(title('大股东动向',p.name+' · '+p.code),text('尚无可核实的主要股东名册，暂时无法判断持股变化。'),files);
+      main.append(title('大股东动向',p.name+' '+p.code),text('尚无可核实的主要股东名册，暂时无法判断持股变化。'),files);
       return main;
     }
-    const meta=(p.ths?'主要股东列示持股':hk?'主要股东披露权益':p.ipo?'上市披露 · 总股本口径':'期末总股本口径')+' · '+p.period+(p.notice?'　披露 '+p.notice:'');
-    main.append(title('大股东动向',(p.older_register?'较早名册 · ':'')+meta,div('ow-links',p.report?external('查看定期报告',p.report,true):null,ask(p))),
+    const meta=(p.ths?'主要股东列示持股':hk?'主要股东披露权益':p.ipo?'上市披露 总股本口径':'期末总股本口径')+' '+p.period+(p.notice?'　披露 '+p.notice:'');
+    main.append(title('大股东动向',(p.older_register?'较早名册 ':'')+meta,div('ow-links',p.report?external('查看定期报告',p.report,true):null,ask(p))),
       el('p','ow-story',p.analysis));
     const nav=div('ow-holders'),buttons=[], section=div('ow-events'), feed=div('ow-list');
     let holder='', view='all', size=3, day='';
@@ -121,7 +121,7 @@
       if(reset)size=3;
       const rows=p.events.filter(x=>(!holder||x.name===holder)&&(!day||x.end===day)&&
         (view==='all'||(x.kind==='trade'&&x.daily===(view==='day'))));
-      selected.textContent=(day?day+' · ':'')+(holder?holder+' · ':'')+rows.length+' 条';
+      selected.textContent=(day?day+' ':'')+(holder?holder+' ':'')+rows.length+' 条';
       buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(holder===p.holders[i].name)));
       [all,singles,spans].forEach((b,i)=>b.setAttribute('aria-pressed',String(view===['all','day','range'][i])));
       feed.replaceChildren(...rows.slice(0,size).map(activity));
@@ -154,8 +154,8 @@
     section.append(div('ow-head ow-sub',div('',el('h3','','近期披露'),selected),filters),feed);
     show();
     main.append(section);
-    if(p.notices.length) main.append(fold('相关公告 · '+p.notices.length,div('ow-proof',p.notices.map(x=>external(x.date+'　'+x.title,x.url,true)))));
-    const checked=Object.entries(p.checked||{}).map(([k,d])=>(k==='trades'?'股东变动库':sourceName[k]||k)+' '+d).join(' · ');
+    if(p.notices.length) main.append(fold('相关公告 '+p.notices.length,div('ow-proof',p.notices.map(x=>external(x.date+'　'+x.title,x.url,true)))));
+    const checked=Object.entries(p.checked||{}).map(([k,d])=>(k==='trades'?'股东变动库':sourceName[k]||k)+' '+d).join(' ');
     main.append(fold('范围与来源',text(hk?
       '列示最近可核实的主要股东，最多三名。按同名股东汇集不同普通股类别，控制、信托等权益可能重叠。好仓变动按事件日列示，仅明确为实益拥有人买卖时列入单日买卖。':
       '取最近可核实的股东名册前三名。股数变化会受股本、划转等因素影响。仅匹配这些股东的同名记录，名义持股账户不追溯到个人。'),
@@ -174,7 +174,7 @@
     const quantity=btn('ow-filter','份额变化',()=>draw('shares'));
     tabs.append(metric,quantity);
     chart.append(div('ow-head',el('h3','','ETF 每日变化'),tabs),readout,canvas,
-      div('ow-hint',small(first),small(last)),small('选中柱形查看当日 · 红色增加，绿色减少'));
+      div('ow-hint',small(first),small(last)),small('选中柱形查看当日 红色增加，绿色减少'));
     function draw(key){
       const cash=key==='estimated', label=cash?'元':'份';
       metric.setAttribute('aria-pressed',String(cash));
@@ -206,7 +206,7 @@
   }
   function etfs(p) {
     const rows=div('ow-products'), list=div('ow-product-list');
-    rows.append(el('h3','','关联 ETF · '+p.daily[0].date),small('按估算净额绝对值排列'),list);
+    rows.append(el('h3','','关联 ETF '+p.daily[0].date),small('按估算净额绝对值排列'),list);
     function show(max) {
       list.replaceChildren();
       for(const item of p.products.slice(0,max)) {
@@ -265,29 +265,29 @@
         tabs.append(b);options.push([b,key]);
       }
       show();
-      foot.append(fold('社保与养老持仓明细 · '+data.positions.length+' 组',
-        div('ow-head ow-sub',small('期末股数与较上期变化 · 按可比股数变化绝对值排列'),tabs),list));
+      foot.append(fold('社保与养老持仓明细 '+data.positions.length+' 组',
+        div('ow-head ow-sub',small('期末股数与较上期变化 按可比股数变化绝对值排列'),tabs),list));
     }
     const funds=data.fund?.leaders;
-    if(funds?.length)foot.append(fold('公募持仓覆盖较多的成分股 · '+funds.length+' 家',
+    if(funds?.length)foot.append(fold('公募持仓覆盖较多的成分股 '+funds.length+' 家',
       text('按季报披露持仓的公募基金代码数排列，份额类别可能分列。'),
       funds.map(r=>div('ow-pair ow-coverage',company(r),small(fmt(r.count)+' 个基金代码')))));
     return foot;
   }
   function indexView(p, embedded) {
     const root=div('ow-body'),latest=p.daily?.[0];
-    if(!embedded) root.append(title('基金与机构动向',p.name+' · '+p.code,ask(p)));
+    if(!embedded) root.append(title('基金与机构动向',p.name+' '+p.code,ask(p)));
     if(latest) {
       const n=latest.eligible, part=latest.priced<n;
-      root.append(div('ow-head ow-date',el('h3','',(embedded?p.name+' · ':'')+'ETF 申赎观察'),small(latest.previous+' → '+latest.date+'　境内上市'),embedded?ask(p):null),
-        div('ow-stats',number(unit(latest.estimated,'元',true),part?'估算净额 · 部分样本':'估算申赎净额',
+      root.append(div('ow-head ow-date',el('h3','',(embedded?p.name+' ':'')+'ETF 申赎观察'),small(latest.previous+' → '+latest.date+'　境内上市'),embedded?ask(p):null),
+        div('ow-stats',number(unit(latest.estimated,'元',true),part?'估算净额 部分样本':'估算申赎净额',
           '净值可用 '+latest.priced+' / '+n+' 只',tone(latest.estimated)),
           number(unit(latest.shares,'份',true),'基金份额变化','份额可比 '+latest.compared+' / '+n+' 只',tone(latest.shares)),
-          number(latest.up+' 只增 · '+latest.down+' 只减','产品分布','持平 '+(latest.compared-latest.up-latest.down)+' 只')),
+          number(latest.up+' 只增 '+latest.down+' 只减','产品分布','持平 '+(latest.compared-latest.up-latest.down)+' 只')),
         div('ow-split',dailyBars(p.daily),etfs(p)));
     } else root.append(text(p.tracked?'关联 ETF 暂无相邻交易日可比份额。':'暂无已核实跟踪该指数的境内 ETF。'));
     const q=p.quarter;
-    if(q)root.append(div('ow-quarter',el('strong','','季报申赎 · '+q.end),small(q.count+' 只 ETF'),
+    if(q)root.append(div('ow-quarter',el('strong','','季报申赎 '+q.end),small(q.count+' 只 ETF'),
       el('span','','申购 '+unit(q.subscriptions,'份')),el('span','','赎回 '+unit(q.redemptions,'份'))));
     const inst=institutions(p.institutions);
     if(inst)root.append(inst);
@@ -377,7 +377,7 @@
         rows.sort((a,b)=>score(a)-score(b));
       }
       const options=rows.map(([k,name,n])=>{
-        const o=el('option','',name+' · '+k+(n?'　'+n+' 只 ETF':''));
+        const o=el('option','',name+' '+k+(n?'　'+n+' 只 ETF':''));
         o.value=k;return o;
       });
       if(!rows.some(([code])=>code===selection)){
@@ -386,7 +386,7 @@
       }
       picker.replaceChildren(...options);
       picker.value=rows.some(([code])=>code===selection)?selection:'';
-      hits.textContent=key?rows.length+' 项'+(rows.length?' · 回车查看首项':''):'';
+      hits.textContent=key?rows.length+' 项'+(rows.length?' 回车查看首项':''):'';
     }
     search.addEventListener('compositionstart',()=>{composing=true;});
     search.addEventListener('compositionend',()=>{composing=false;filter();});
@@ -439,7 +439,7 @@
       if(reset)limit=5;
       const rows=records.filter(x=>(!date.value||x.date===date.value)&&(!side||Math.sign(x.change)===side));
       buttons.forEach(([sign,b])=>b.setAttribute('aria-pressed',String(sign===side)));
-      count.textContent=new Set(rows.map(row=>row.code)).size+' 只股票 · '+rows.length+' 条';
+      count.textContent=new Set(rows.map(row=>row.code)).size+' 只股票 '+rows.length+' 条';
       list.replaceChildren();
       for(const row of rows.slice(0,limit)){
         const detail=row.filed?'披露 '+row.filed:'按事件日';
@@ -447,11 +447,11 @@
         const cash=row.estimated?'约 '+unit(row.estimated,row.currency==='HKD'?'港元':'元'):'金额未核实';
         const link=el('a','ow-activity',
           div('',el('b','',row.company+' ↗'),small(row.date)),
-          div('',el('span','',row.holder),small(row.period+' 名册 · 第 '+row.rank+' 名')),
+          div('',el('span','',row.holder),small(row.period+' 名册 第 '+row.rank+' 名')),
           div('',el('b',tone(row.change),action+' '+unit(Math.abs(row.change))),small(cash)));
         link.href='/asset/?type=stock&code='+encodeURIComponent(row.code)+'&trade='+encodeURIComponent(row.date)+
           '&rank='+encodeURIComponent(row.rank)+'#ownership';
-        link.title=row.company+' · '+detail+' · 查看该笔披露及股东名册';
+        link.title=row.company+' '+detail+' 查看该笔披露及股东名册';
         list.append(link);
       }
       if(!rows.length)list.append(text('筛选范围内没有可核实的单日买卖，未披露不代表没有交易。'));
@@ -462,7 +462,7 @@
     }
     date.addEventListener('change',()=>{selection.day=date.value;show();});
     target.replaceChildren(div('ow-head ow-sub',date,filters,count),list,
-      small('截至 '+data.through+' 近 120 天 · 按交易日排列。仅列最近名册前三名的已披露单日买卖，金额按披露均价估算。'));
+      small('截至 '+data.through+' 近 120 天 按交易日排列。仅列最近名册前三名的已披露单日买卖，金额按披露均价估算。'));
     return (market,allowed)=>{
       records=data.items.filter(x=>safe(x.code)&&x.code.endsWith('.HK')===(market==='HK')&&(!allowed||allowed.has(x.code)));
       show();

@@ -303,7 +303,7 @@
   }
 
   function explanation(code,day,perMinute,netOnly,mixed){
-    const intro='东方财富 · '+(venue[code]?venue[code]+'整体口径。':names[code]+'口径。')+
+    const intro='东方财富 '+(venue[code]?venue[code]+'整体口径。':names[code]+'口径。')+
       '主力为超大单与大单之和。';
     if(netOnly)return intro+'红柱向上表示本分钟净流入，绿柱向下表示净流出。'+
       '用相邻分钟末的累计净额相减，第一根柱包含开盘成交。分时与收盘数据分别取整，合计可能略有差异。';
@@ -340,7 +340,7 @@
     view.host.toggleAttribute('data-net-only',netOnly);
     view.info.textContent=explanation(code,day,perMinute,netOnly,mixed);
     view.legend.hidden=!mixed;
-    view.legend.textContent=mixed?'买卖双向 '+gross.length+' 分钟  ·  浅色单柱仅有净额 '+(rows.length-gross.length)+' 分钟':'';
+    view.legend.textContent=mixed?'买卖双向 '+gross.length+' 分钟   浅色单柱仅有净额 '+(rows.length-gross.length)+' 分钟':'';
     view.readings.hidden=perMinute&&!latest;
     view.mark=null;
     if(perMinute){
@@ -372,7 +372,7 @@
       else if(!r)message='等待当日资金';
       else if(!both)message=selected===2?'分钟净额':'仅有净额';
       else if(!reading&&delayed)message='更新延迟';
-      else if(r.partial)message=r.opening?'含开盘 · 形成中':'形成中';
+      else if(r.partial)message=r.opening?'含开盘 形成中':'形成中';
       else if(perMinute&&r.opening)message='含开盘累计';
       else if(!reading&&day&&latest.stamp==='15:00:00'&&book.packet.history.at(-1)?.[0]!==day)message='待核对';
       else if(perMinute&&r.span!==60)message=r.span+' 秒';
@@ -393,7 +393,7 @@
       if(!perMinute&&total){
         const pct=r.buy/total*100;
         ratio.firstChild.style.width=pct+'%';
-        ratio.title='买入占比 '+num(pct,1)+'% · 卖出占比 '+num(100-pct,1)+'%';
+        ratio.title='买入占比 '+num(pct,1)+'% 卖出占比 '+num(100-pct,1)+'%';
       }
     };
     if(price)price.sync=show;

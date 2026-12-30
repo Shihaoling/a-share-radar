@@ -15,7 +15,7 @@
     // No search query or arbitrary user-supplied content is transmitted.
     window.goatcounter.count({path, title:String(current.title || page), referrer: document.referrer ? new URL(document.referrer).origin : ''});
     // Separate explicit page-view event; the regular entry is a session visit.
-    window.goatcounter.count({path:'pageview:' + page, title:'浏览 · ' + String(current.title || page),event:true,no_session:true,referrer:''});
+    window.goatcounter.count({path:'pageview:' + page, title:'浏览 ' + String(current.title || page),event:true,no_session:true,referrer:''});
   }
   window.addEventListener('radar:navigate', e => track(e.detail));
   (window.GuanlanAnalyticsConfig || fetch('./data/analytics.json', {cache:'no-store'}).then(r => r.ok ? r.json() : null)).then(value => {

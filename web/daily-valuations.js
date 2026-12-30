@@ -20,7 +20,7 @@
     if(fund&&Array.isArray(daily.hsi))for(const m of daily.hsi){
       if(!['pe','disclosed_yield'].includes(m?.key)||!Array.isArray(m.points))continue;
       const points=window.GuanlanCycles.plotPoints(m).filter(p=>dateOK(p.date)&&number(p.value,m.key==='disclosed_yield'));
-      series('benchmark_'+m.key,'跟踪指数 · 恒生指数 · '+(m.key==='pe'?'PE':'股息率'),m.unit,points,
+      series('benchmark_'+m.key,'跟踪指数 恒生指数 '+(m.key==='pe'?'PE':'股息率'),m.unit,points,
         m.basis+'跟踪指数历史可早于基金成立。','HSI.HI','https://www.hsi.com.hk/en-hk/index-resources/index-reports/');
     }
     const b=daily.benchmark;
@@ -32,8 +32,8 @@
        Array.isArray(b.rows)&&b.rows.length<=5500&&
        (fund?['link','product','class'].includes(b.relation):b.relation==='issuer'&&
           (packet.code?.slice(0,6)===b.code||({'399300.SZ':'000300','399905.SZ':'000905'})[packet.code]===b.code))){
-      const base=(fund?'跟踪指数 · '+b.name:cni?'国证指数':'中证发布')+' · ';
-      const title=(cni?'国证指数 · ':'中证指数公司 · ')+b.name+'（'+b.code+'）。';
+      const base=(fund?'跟踪指数 '+b.name:cni?'国证指数':'中证发布')+' ';
+      const title=(cni?'国证指数 ':'中证指数公司 ')+b.name+'（'+b.code+'）。';
       const context=fund?'跟踪指数历史可早于基金成立。':'';
       const url=spx?'https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-500-etf-trust-spy':cni?'https://www.cnindex.com.cn/module/index-detail.html?act_menu=1&indexCode='+b.code:'https://www.csindex.com.cn/zh-CN/indices/index-detail/'+b.code;
       for(const y of [false,true]){
@@ -46,9 +46,9 @@
           if(!dateOK(d)||!number(v,y)||pts.length&&pts.at(-1).date>=d)continue;
           const p={date:d,value:v,origin:spx?'披露':cni?'原始':'官方'};
           if(method==='TR'&&!spx&&y&&b.pair&&b.check?.accepted===true){
-            Object.assign(p,{origin:'估算',estimated:true,sourceNote:'估算 · 近一年全收益与价格指数推算'});fromTR=true;
+            Object.assign(p,{origin:'估算',estimated:true,sourceNote:'估算 近一年全收益与价格指数推算'});fromTR=true;
           }else if(dateOK(method)&&method<d&&Date.parse(d)-Date.parse(method)<=12*86400000){
-            Object.assign(p,{origin:'估算',estimated:true,sourceNote:'估算 · 基准 '+method});fromPrice=true;
+            Object.assign(p,{origin:'估算',estimated:true,sourceNote:'估算 基准 '+method});fromPrice=true;
           }else if(method!==null)continue;
           pts.push(p);
         }
@@ -75,7 +75,7 @@
           if(!dateOK(d)||!iso(ann)||ann>d||!iso(period)||period>ann||Date.parse(d)-Date.parse(period)>140*86400000||
              !number(v,y)||!Number.isFinite(coverage)||coverage<70||coverage>100)continue;
           points.set(d,{date:d,value:v,origin:'估算',estimated:true,report_date:period,ann_date:ann,weight_coverage_pct:coverage,
-            sourceNote:'估算 · '+ann+' 披露 · 覆盖 '+coverage+'%'});
+            sourceNote:'估算 '+ann+' 披露 覆盖 '+coverage+'%'});
         }
         if(!points.size)continue;
         for(const p of old?.points||[]){
@@ -85,7 +85,7 @@
         const sorted=[...points.values()].sort((a,b)=>a.date.localeCompare(b.date));
         const note='仅使用当日已披露的股票持仓，按报告期末市值加权，已知指标覆盖不足 70% 时留空。'+
           (y?'按个股近 12 个月股息率加权平均，与基金实际分红分开统计。':'取正市盈率的加权调和平均。');
-        series(key,y?'持仓估算 · 股息率 TTM':'持仓估算 · PE TTM',y?'%':'倍',sorted,note,packet.code,old?.source_url);
+        series(key,y?'持仓估算 股息率 TTM':'持仓估算 PE TTM',y?'%':'倍',sorted,note,packet.code,old?.source_url);
         if(old?.as_of>=sorted.at(-1).date&&!Number.isFinite(old.value)){
           Object.assign(rows.at(-1),{value:null,as_of:old.as_of,missing_reason:old.missing_reason});
         }

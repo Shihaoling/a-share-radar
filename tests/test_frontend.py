@@ -33,6 +33,10 @@ class FrontendContracts(unittest.TestCase):
         self.assertGreaterEqual(payload['passed'], 40)
         self.assertEqual(payload['failures'], [], json.dumps(payload['failures'], ensure_ascii=False))
 
+    @unittest.skipUnless(shutil.which('node'), 'Node required for trading session checks')
+    def test_industry_movement(self):
+        subprocess.run([shutil.which('node'), 'tests/frontend_industry_moves.js'], cwd=ROOT, check=True, timeout=15)
+
     @unittest.skipUnless(shutil.which('node'), 'Node required for day and timestamp checks')
     def test_market_glance_and_disclosure_routes(self):
         for script in ('frontend_market_pulse.js', 'frontend_cycles.js', 'frontend_market_glance.js', 'frontend_market_evidence.js',
