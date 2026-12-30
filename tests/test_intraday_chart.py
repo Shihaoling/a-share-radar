@@ -36,6 +36,39 @@ class IntradayChartTests(unittest.TestCase):
             self.assertEqual(tuple(db.execute("SELECT count(*),min(day) FROM chart_points").fetchone()), (6,"2026-11-09"))
         self.assertIsNone(self.store.intraday.cleanup_after)
 
+    def test_confirmed_session_precedes_later_tick_without_changing_disk(self):
+        from stock_minute_recovery import SCHEMA,MINUTES
+        day,code="2026-11-19","000001.SZ"
+        stamp=day+"T09:31:47+08:00"
+        close=NOW.replace(hour=16)
+        q=dict(quote_date=day,quote_timestamp=day+"T15:00:23+08:00",price=12.33)
+        with closing(self.store.db()) as db, db:
+            db.executescript(SCHEMA)
+            db.execute("INSERT INTO chart_points VALUES('stock',?,?,?,?,?)",(code,day,stamp[:16],stamp,12.1))
+            db.executemany("INSERT INTO stock_history_minutes VALUES(?,?,?,?)",[
+                (day,code,m,12) for m in ("09:30",*MINUTES,"13:00")])
+            db.execute("INSERT INTO stock_history_jobs VALUES(?,?,1,2,240,'complete')",(day,code))
+            db.execute("INSERT INTO bars VALUES('stock',?,?,12,11.9,0,'daily')",(code,day))
+            def read(now):
+                return self.store.intraday.render(db,"stock",code,q,now)
+            self.assertEqual(read(NOW)["points"],[[stamp,12.1]]) # future receipt, no look-ahead
+            chart=read(close)
+            self.assertEqual(len(chart["points"]),241)
+            self.assertEqual(chart["minute_coverage"],dict(expected=240,observed=240,confirmed=240))
+            self.assertEqual(chart["points"][1],[day+"T09:31:00+08:00",12])
+            self.assertEqual(chart["points"][-1],[day+"T15:00:00+08:00",12])
+            self.assertNotIn("13:00:",str(chart["points"]))
+            self.assertEqual(db.execute("SELECT price FROM chart_points").fetchone()[0],12.1)
+            db.execute("UPDATE bars SET close=13")
+            self.assertEqual(read(close)["points"][0],[stamp,12.1])
+            db.execute("UPDATE bars SET close=12")
+            db.execute("DELETE FROM stock_history_minutes WHERE minute='13:45'")
+            self.assertEqual(read(close)["minute_coverage"]["confirmed"],0)
+            db.execute("UPDATE stock_history_jobs SET coverage=120")
+            self.assertEqual(read(NOW)["minute_coverage"]["confirmed"],120)
+            self.assertEqual(len(read(NOW)["points"]),121)
+            self.assertEqual(read(close)["points"][-1][1],12.33)
+
     def test_archives_source_heat_without_inventing_an_index_level(self):
         code='885864.TI'; path=self.store.out/'sector-heat-samples.json'
         base={'ts_code':code,'data_type':'概念板块','trade_date':'20261119'}

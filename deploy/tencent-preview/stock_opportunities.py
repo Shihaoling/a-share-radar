@@ -22,6 +22,15 @@ GUARD_SECONDS = 1.3
 
 def slot(now):
     m = now.hour*60 + now.minute
+    # Until the end-of-day batch is released, fill only in gaps between
+    # existing workers. Fewer attempts once long archive work can start.
+    if 902<=m<1125:
+        if now.minute==27 or (now.hour==16 and now.minute==18):
+            return None
+        for second in ((4,44) if m<1000 else (44,)):
+            if 0<=now.second+now.microsecond/1e6-second<GUARD_SECONDS:
+                return (now.date(),m,second)
+        return None
     if not (570 <= m < 690 or 780 <= m < 900) or now.minute==17:
         return None
     if now.minute % 2 == 1:
@@ -96,8 +105,15 @@ class SpareClient(_Client):
 def candidates(db, now, state):
     """Bound all work to keyed reads. Look first at recently opened instruments."""
     today=now.date().isoformat()
+    since=now.timestamp()-86400*3
+    # Keep the newest in view, but do not give the same first 30 symbols
+    # every slot. Keyset rotation also survives changes in the watched set.
     watch=[c for c, in db.execute("""SELECT code FROM watched WHERE kind='stock' AND stamp>=?
-              ORDER BY stamp DESC LIMIT 30""",(now.timestamp()-86400*3,))]
+              ORDER BY stamp DESC,code LIMIT 10""",(since,))]
+    recent=[c for c, in db.execute("""SELECT code FROM watched WHERE kind='stock' AND stamp>=? AND code>?
+              ORDER BY code LIMIT 24""",(since,state.get("watch_cursor","")))]
+    state["watch_cursor"]=recent[-1] if len(recent)==24 else ""
+    watch.extend(recent)
     pool=[c for c, in db.execute("""SELECT code FROM board_stock_bases WHERE day=? AND code>?
               AND previous_close>0 ORDER BY code LIMIT 32""",(today,state.get("cursor","")))]
     state["cursor"]=pool[-1] if len(pool)==32 else ""
@@ -108,13 +124,14 @@ def choose(db, now, codes, watched, state):
     day=now.date().isoformat()
     # A quote timestamp is not proof of a finished minute in the future.
     until=(now-timedelta(seconds=65)).strftime("%H:%M")
+    closed=now.hour>=15
     wanted={m for m in stock.MINUTES if m<=until}
     if not wanted or state.get("pause",0)>now.timestamp():
         return None
     prior=state.get("checked",{})
     order=[]
     for i,code in enumerate(codes):
-        if prior.get(code,0)>now.timestamp()-1800:
+        if prior.get(code,0)>now.timestamp()-(10*3600 if closed else 1800):
             continue
         rows={m[11:16] for m, in db.execute("""SELECT minute FROM chart_points
                WHERE kind='stock' AND code=? AND day=?""",(code,day))}
@@ -190,10 +207,13 @@ def historical(root,now,codes,client):
 
 
 def live(root,now,client,state):
+    closed=now.hour>=15
+    if closed and state.get("published"):
+        return "history_available"
     with closing(sqlite3.connect(root/"research.sqlite3",timeout=.15)) as db:
         codes,watched=candidates(db,now,state)
         # Reserve one slot per ten minutes for long history, even on busy days.
-        if now.second>=52 and state.get("pause",0)<=now.timestamp() and not gate_state(LIVE)[0]:
+        if (closed or now.second>=52) and state.get("pause",0)<=now.timestamp() and not gate_state(LIVE)[0]:
             code=choose(db,now,codes,watched,state)
             if code:
                 try:
@@ -213,12 +233,16 @@ def live(root,now,client,state):
                     state.pop("reason",None)
                     state["filled"]=state.get("filled",0)+added
                 return f"{LIVE} {code} valid={n} missing_filled={added}"
+    if closed:
+        return "awaiting_history"
     return historical(root,now,codes,client)
 
 
 def publication_slot(now):
     h,m=now.hour,now.minute
-    return (h,m) in ((11,36),(12,12)) or (h==15 and m in (12,32,52)) or (16<=h<=18 and m%10==4)
+    # Do not turn an overdelayed spare timer into another publication probe.
+    return ((h,m) in ((11,36),(12,12)) or
+            36<=now.second<=40 and ((h==15 and m in (12,32,52)) or (16<=h<=18 and m%10==4)))
 
 
 def publication(root,now,client):
@@ -254,16 +278,22 @@ def dispatch(state,now):
     try:
         with idle_lock(root/"stock-minute-recovery.lock"):
             client=SpareClient(now)
-            if slot(now):
-                record=read_packet(path)
-                if record.get("date")!=now.date().isoformat():
-                    record={k:record[k] for k in ("pause","reason","schema") if k in record}
-                    record["date"]=now.date().isoformat()
-                # Only a schema failure from the old projection is superseded.
-                # Shared transport, permission and host holds are never touched.
-                if not record.get("schema") and record.get("reason")=="invalid_payload":
-                    record.pop("pause",None)
-                record["schema"]=2
+            record=read_packet(path)
+            if record.get("date")!=now.date().isoformat():
+                record={k:record[k] for k in ("pause","reason","schema","cursor","watch_cursor") if k in record}
+                record["date"]=now.date().isoformat()
+            # Only a schema failure from the old projection is superseded.
+            # Shared transport, permission and host holds are never touched.
+            if not record.get("schema") and record.get("reason")=="invalid_payload":
+                record.pop("pause",None)
+            record["schema"]=2
+            if slot(now) and now.hour>=15 and record.get("published"):
+                return True
+            pending=record.get("pending_check",0)
+            # A rejected lock/spacing admission spent no provider call. Allow
+            # one replacement in a later idle slot, not an immediate retry.
+            retry=slot(now) and now.hour>=15 and pending and 0<=now.timestamp()-pending<130
+            if slot(now) and not retry:
                 try:
                     result=live(root,now,client,record)
                     record["result"]=result
@@ -273,7 +303,22 @@ def dispatch(state,now):
                 publish(path,record)
                 print("spare",result,flush=True)
                 return True
-            message,ready=publication(root,now,client)
+            try:
+                message,ready=publication(root,now,client)
+            except _Failure as exc:
+                if now.hour>=15:
+                    record.pop("pending_check",None)
+                    if not retry and exc.deferred and exc.code in ("slot_expired","relay_busy","collector_busy","shared_spacing"):
+                        record["pending_check"]=now.timestamp()
+                    record["last_probe"]=[now.isoformat(timespec="seconds"),exc.code]
+                    publish(path,record)
+                raise
+            if now.hour>=15:
+                record.pop("pending_check",None)
+                record["last_probe"]=[now.isoformat(timespec="seconds"),message]
+                if ready or message=="current":
+                    record["published"]=now.isoformat(timespec="seconds")
+                publish(path,record)
             print(message,ready,flush=True)
             return not ready
     except (_Failure,OSError,sqlite3.Error,KeyError,ValueError) as exc:

@@ -100,6 +100,65 @@ class Opportunities(unittest.TestCase):
         with self.assertRaises(_Failure):
             c.decode_rows(dict(code=2002),spare.LIVE,primary=True)
 
+    def test_after_hours_wait_for_the_release_then_yield_the_slots(self):
+        root=self.root/"asset-research"
+        root.mkdir()
+        path=root/"spare-repair.json"
+        scheduled=NOW.replace(hour=16,minute=4,second=36)
+        extra=scheduled.replace(second=44)
+        self.assertTrue(spare.publication_slot(scheduled))
+        self.assertIsNone(spare.slot(scheduled))
+        self.assertTrue(spare.slot(extra))
+        self.assertFalse(spare.publication_slot(extra))
+        for at in (extra.replace(minute=18),extra.replace(minute=27),extra.replace(hour=18,minute=45),
+                   extra.replace(hour=19),extra.replace(minute=40,second=4),extra.replace(second=46)):
+            self.assertIsNone(spare.slot(at))
+        with patch.object(spare,"primary_token",return_value=True),patch.object(spare,"live") as live, \
+                patch.object(spare,"publication",side_effect=[_Failure("collector_busy",deferred=True),
+                    ("publication 15:00 0",False),("publication 15:00 961",True)]) as probe:
+            live.return_value="awaiting_history"
+            self.assertTrue(spare.dispatch(self.root,scheduled))
+            self.assertTrue(spare.read_packet(path).get("pending_check"))
+            self.assertTrue(spare.dispatch(self.root,extra))
+            self.assertNotIn("pending_check",spare.read_packet(path))
+            self.assertTrue(spare.dispatch(self.root,extra+timedelta(minutes=1)))
+            self.assertEqual(live.call_count,1)
+            self.assertFalse(spare.dispatch(self.root,scheduled+timedelta(minutes=10)))
+            self.assertTrue(spare.dispatch(self.root,extra+timedelta(minutes=10)))
+            self.assertEqual(probe.call_count,3)
+            self.assertEqual(live.call_count,1)
+            self.assertTrue(spare.read_packet(path).get("published"))
+
+    def test_one_retry_only_and_never_bypass_backoff(self):
+        root=self.root/"asset-research"
+        root.mkdir()
+        path=root/"spare-repair.json"
+        scheduled=NOW.replace(hour=15,minute=32,second=37)
+        extra=scheduled.replace(second=44)
+        with patch.object(spare,"primary_token",return_value=True),patch.object(spare,"live",return_value="ok") as live, \
+                patch.object(spare,"publication",side_effect=[_Failure("relay_busy",deferred=True),
+                    _Failure("relay_busy",deferred=True),_Failure("rate_limited",1200)]) as probe:
+            for at in (scheduled,extra,extra+timedelta(minutes=1),scheduled+timedelta(minutes=20),extra+timedelta(minutes=20)):
+                self.assertTrue(spare.dispatch(self.root,at))
+            self.assertNotIn("pending_check",spare.read_packet(path))
+            self.assertEqual(probe.call_count,3)
+            self.assertEqual(live.call_count,2)
+
+    def test_recent_selection_rotates_beyond_thirty_and_skips_spent_slots(self):
+        self.db.executemany("INSERT INTO watched VALUES('stock',?,?)",[
+            (f"60{i:04}.SH",NOW.timestamp()-i) for i in range(90)])
+        s={}
+        visited=set()
+        for i in range(4):
+            codes,watch=spare.candidates(self.db,NOW,s)
+            self.assertIn("600000.SH",watch)
+            visited.update(watch)
+        self.assertEqual(len(visited),90)
+        after=NOW.replace(hour=15,minute=43,second=44)
+        s={"checked":{CODE:NOW.timestamp()}}
+        self.assertIsNone(spare.choose(self.db,after,[CODE],set(),s))
+        self.assertEqual(spare.choose(self.db,after,[CODE],set(),{}),CODE)
+
     def test_lock_and_preemption(self):
         with patch.dict(spare.os.environ,{"RADAR_SERVICE_GATE_FILE":str(self.root/"gate.json")}), \
              patch.object(spare,"reserve_request",return_value=(0,0,None,17)) as m, \

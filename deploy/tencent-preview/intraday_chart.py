@@ -4,6 +4,9 @@ from contextlib import closing
 from datetime import datetime, timedelta
 import math
 import json
+import sqlite3
+
+from market_clock import LABELS as SESSION_MINUTES
 
 from pipeline.calendar import SHANGHAI, previous_trading_day
 
@@ -82,6 +85,37 @@ def relative_changes(points, prior, percentage, benchmark, bench_points, day):
             change = price if percentage else (price/prior-1)*100
             result.append([stamp,change-(sample[stamps[idx]]/bench_prior-1)*100])
     return result
+
+
+def confirmed_stock_minutes(db, code, day, cutoff):
+    """Read the independent endpoint table only after a period is complete.
+
+    The draw cache may contain quotes from, for instance, 09:31:47. They
+    remain intact for live replay. At 09:31 the provider's labelled closing
+    bar belongs to an earlier instant and must not lose a timestamp tie.
+    """
+    if cutoff[:16]<day+"T11:30" or not code.endswith((".SH",".SZ",".BJ")):
+        return {}
+    try:
+        receipt=db.execute("SELECT coverage FROM stock_history_jobs WHERE day=? AND code=?",(day,code)).fetchone()
+        if not receipt or receipt[0] not in (120,240):
+            return {}
+        n=receipt[0]
+        if cutoff[:16]<day+"T"+SESSION_MINUTES[n-1]:
+            return {}
+        bars={m:v for m,v in db.execute("SELECT minute,close FROM stock_history_minutes WHERE day=? AND code=?",
+                                        (day,code)) if finite(v) and 0<v<1e12}
+        if any(m not in bars for m in SESSION_MINUTES[:n]):
+            return {}
+        if n==240:
+            quote=db.execute("SELECT close FROM bars WHERE kind='stock' AND code=? AND day=?",(code,day)).fetchone()
+            if quote and (not finite(quote[0]) or abs(quote[0]-bars["15:00"])>=.0001):
+                return {}
+    except sqlite3.OperationalError:
+        # Fresh deployments have no recovery tables until the first sweep.
+        return {}
+    wanted=(("09:30",) if "09:30" in bars else ())+SESSION_MINUTES[:n]
+    return {day+"T"+m:(day+"T"+m+":00+08:00",bars[m]) for m in wanted}
 
 
 def session_samples(store, days, *, indices=True):
@@ -233,11 +267,29 @@ class IntradayCharts:
                 break
         if not latest:
             percentage = heat
+        # Select one coherent source for a completed period. Opening auction
+        # is separate and the 13:00 boundary is never an invented 241st bar.
+        confirmed=confirmed_stock_minutes(db,code,day,cutoff) if kind=="stock" and latest else {}
+        if confirmed:
+            end=max(confirmed)
+            latest={**confirmed,**{k:r for k,r in latest.items() if k>end and k<=day+"T15:00"}}
         weighted_change = estimate and percentage
         out=dict(day=day, points=[list(latest[k]) for k in sorted(latest)],
                  measure="change_pct" if heat else "weighted_change_pct" if weighted_change else "price",
                  basis="概念热榜涨跌幅快照" if heat else "权重股估算涨跌幅" if weighted_change else
                        "权重股估算点位" if estimate else "中转站实际行情", max_gap_minutes=35 if heat else 3)
+        if kind=="stock" and latest and code.endswith((".SH",".SZ",".BJ")):
+            slots={k[11:16] for k in latest}
+            hm=cutoff[11:16] if day==cutoff[:10] else "15:00"
+            expected=[m for m in SESSION_MINUTES if m<=hm]
+            known=sum(m in slots for m in expected)
+            n=len(confirmed)-int(day+"T09:30" in confirmed)
+            out["minute_coverage"]=dict(observed=known,expected=len(expected),confirmed=n)
+            if n==240:
+                out["basis"]="正式分钟收盘价 240/240"
+            elif expected:
+                label="上午正式分钟，午后实采" if n and hm>="13:00" else "上午正式分钟" if n else "实时采样与补采"
+                out["basis"]=f"{label} {known}/{len(expected)}"
         for field in ("previous_close","open","high","low"):
             out[field] = quote[field] if not percentage and quote_day == day and finite(quote.get(field)) and quote[field]>0 else None
         if kind == "index" and code == "000300.SH":

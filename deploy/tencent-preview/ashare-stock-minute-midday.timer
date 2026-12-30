@@ -11,6 +11,13 @@ OnCalendar=Mon..Fri *-*-* 11:01..29/2:52 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 09:36/10:22 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 10,13,14:06/10:22 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 11:06..26/10:22 Asia/Shanghai
+# Supplement individual stocks before the batch release only. Leave
+# the minute at :27 (broker reports) and 16:18 (capital release) free.
+OnCalendar=Mon..Fri *-*-* 15:02..59:04,44 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16:00..39:04,44 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16:40..59:44 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 17:00..59:44 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 18:00..44:44 Asia/Shanghai
 # Verify availability before a full sweep. The evening reconciliation stays in place.
 OnCalendar=Mon..Fri *-*-* 15:12,32,52:37 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 16..18:04/10:36 Asia/Shanghai
