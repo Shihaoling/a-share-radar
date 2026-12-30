@@ -127,16 +127,18 @@ class CloudQuoteScheduleTests(unittest.TestCase):
     def test_all_scheduled_starts_leave_room_for_the_shared_gate(self):
         from quote_schedule import QUOTE_SLOTS
         import re
-        for minute in (0,1):
+        for minute in range(10):
             starts=[s for s,_ in QUOTE_SLOTS]
-            alternate = "company-announcements" if minute else "research-report-collect"
-            for unit, rule in (("etf-liquidity", "*"), (alternate, f"0{minute}/2"), ("preview-news@", "00/2")):
+            short = {0:("preview-news@","*:00/5"), 1:("news-context","*:01/10,04/10,08/10"),
+                     2:("company-announcements","10,13,14:02/5"), 3:("minute-recovery","10,13,14:03/10,09/10"),
+                     6:("stock-minute-midday","10,13,14:06/10")}
+            lane = short[{4:1,5:0,7:2,8:1,9:3}.get(minute,minute)]
+            alternate = ("stock-minute-midday","10,13,14:01/2") if minute%2 else ("research-report-collect","10,13,14:00/2")
+            for unit, rule in (("etf-liquidity","10,13,14:*"),alternate,lane):
                 content = (DEPLOY/("ashare-"+unit+".timer")).read_text()
-                line = next(r for r in content.splitlines() if "10,13,14:"+rule+":" in r)
+                line = next(r for r in content.splitlines() if " "+rule+":" in r)
                 starts.extend(map(int,re.search(r":([0-9,]+) Asia/Shanghai",line)[1].split(",")))
-            self.assertEqual(sorted(starts),list(range(4,60,6)))
-        for unit in ("news-context","minute-recovery"):
-            self.assertIn(":22 Asia/Shanghai",(DEPLOY/("ashare-"+unit+".timer")).read_text())
+            self.assertEqual(sorted(starts),list(range(4,60,6)),minute)
 
     def test_only_two_reads_are_narrow_and_only_include_the_six_benchmarks(self):
         from relay_quotes import INDUSTRIES, priority_indices
