@@ -594,7 +594,15 @@ def fill_directory(db, token, clock=shanghai_now):
     from sector_quotes import catalog_codes
     from sector_minute_repair import step, target
     now = clock()
-    if not target(now) or not token or not credential_matches(token):
+    if not token or not credential_matches(token):
+        return
+    import market_clock
+    folder=STATE/"relay/market-clock"
+    # Only after the core queue declines the turn. In session use an
+    # optional :09 slot, where the feature reader already yields to repair.
+    trading=570<=now.hour*60+now.minute<690 or 780<=now.hour*60+now.minute<900
+    extra=None if trading and now.minute%10!=9 else market_clock.history_due(folder,now)
+    if not extra and not target(now):
         return
     # The same persistent minute budget is shared with the core index job.
     if float(meta(db,"pause_until","0"))>now.timestamp() or gate_state(API)[0]>0:
@@ -620,7 +628,10 @@ def fill_directory(db, token, clock=shanghai_now):
                 else:
                     set_meta(db,"next_request",clock().timestamp()-(time.monotonic()-client.last)+60)
     try:
-        step(STATE,catalog_codes(SOURCE.with_name("sector-catalog.json")),publish,elapsed_minutes,clock,request)
+        if extra:
+            market_clock.collect(folder,extra,clock(),request,publish)
+        else:
+            step(STATE,catalog_codes(SOURCE.with_name("sector-catalog.json")),publish,elapsed_minutes,clock,request)
     except _Failure as exc:
         if not exc.deferred:
             print("sector minute request",exc.code,flush=True)
@@ -652,7 +663,8 @@ def main():
                 payload = run(db, output, symbols, lambda borrow: low_priority_client(token, borrow),
                               ledger=GapLedger(state=STATE),supplement=closing_checks.fetch)
                 # Avoid competing with core or deferred requests. They always get first refusal.
-                if payload.get("coverage",{}).get("missing_symbol_minutes")==0:
+                if (payload.get("coverage",{}).get("missing_symbol_minutes")==0
+                        or empty_intraday_slot(db,shanghai_now())):
                     fill_directory(db, token)
                 return payload
 

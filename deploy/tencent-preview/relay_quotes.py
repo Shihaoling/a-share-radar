@@ -733,6 +733,12 @@ def start(args):
                                         "stocks": [dated_quote(q, day) for q in quotes.get("rt_k", {}).values()
                                                    if q["id"] in display_stocks],
                                         "board_estimates": list(saved_estimates.values())})
+                if stock_received and summary:
+                    try:
+                        import market_clock
+                        market_clock.record(private/"market-clock",summary,shanghai_now(),publish)
+                    except (OSError,ValueError,KeyError,TypeError,AttributeError) as error:
+                        print("market clock delayed",type(error).__name__,flush=True)
                 if market_universe.codes and (stock_received or day != history_day):
                     try:
                         publish(board_output, {"schema_version": 1, "source": "sxdata_relay", "trade_date": day,

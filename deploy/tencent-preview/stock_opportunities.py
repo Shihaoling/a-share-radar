@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import time
 
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import gate_state, reserve_request, primary_token
@@ -73,6 +74,12 @@ class SpareClient(_Client):
 
     def reserve(self, api, options):
         gate = Path(os.environ["RADAR_SERVICE_GATE_FILE"])
+        # A slightly late ETF publication can leave a fractional spacing
+        # delay. Sleep outside both locks, never beyond our own admission.
+        remaining=GUARD_SECONDS-(shanghai_now()-self.now).total_seconds() if slot(self.now) else 2.5
+        cooldown,gap,_=gate_state(api,6,bulk=options.get("bulk",False))
+        if not cooldown and 0<gap<remaining-.03:
+            time.sleep(gap+.02)
         with idle_lock(gate.with_suffix(".lock")), idle_lock(gate.with_suffix(".quotes.lock")):
             current = shanghai_now()
             if slot(self.now):
