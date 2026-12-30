@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+from time import monotonic
 import sys
 
 from pipeline.data_service import primary_token
@@ -101,7 +102,13 @@ def refresh():
         collect_daily()
 
 
+# Leave time for a final lock wait, one slow reply and the durable merge.
+# Incomplete symbols remain eligible for the next regular collection.
+DAILY_FETCH_SECONDS = 205
+
+
 def collect_daily():
+    deadline = monotonic() + DAILY_FETCH_SECONDS
     now = shanghai_now()
     day = now.date()
     if is_trading_day(day) is not True:
@@ -130,13 +137,19 @@ def collect_daily():
     index_routes = {}
 
     def request(api, query):
+        if monotonic() >= deadline:
+            raise _Failure("daily_window_elapsed", deferred=True)
         try:
             with relay_client(token, timeout=18) as client:
+                if monotonic() >= deadline:
+                    raise _Failure("daily_window_elapsed", deferred=True)
                 rows = client.request(api, query)
                 if api == "index_daily":
                     index_routes[query["ts_code"]] = getattr(client, "route", None)
                 return rows
         except _Failure as error:
+            if error.code == "daily_window_elapsed":
+                raise
             print(json.dumps({"api": api, "status": error.code}), flush=True)
             return []
 

@@ -77,6 +77,34 @@ class CloudResilienceTests(unittest.TestCase):
         self.assertEqual(entity["market_cap"], 20)
         self.assertEqual(len(entity["market_cap_history"]), 2)
 
+    def test_daily_wait_commits_previous_bars_and_next_wake_skips_complete(self):
+        now=datetime.fromisoformat("2026-12-18T15:41:00+08:00")
+        client=Mock(route="primary")
+        reads=[]
+        def read(api,q):
+            if api!="index_daily":
+                return []
+            reads.append(q["ts_code"])
+            return [dict(ts_code=q["ts_code"],trade_date="20261218",open=100,high=103,
+                         low=99,close=102,pre_close=100,change=2,pct_chg=2,vol=120,amount=960)]
+        client.request.side_effect=read
+        with TemporaryDirectory() as raw:
+            root=Path(raw)
+            (root/"view.json").write_text(json.dumps({"market":[{"id":"sh000001"},{"id":"sz399006"}],"sectors":[]}))
+            with patch.object(market_daily,"OUTPUT",root/"output.json"), \
+                 patch.object(market_daily,"SOURCE",root/"view.json"), \
+                 patch.object(market_daily,"STOCK_CAPS",root/"caps.json"), \
+                 patch.object(market_daily,"primary_token",return_value="fixture"), \
+                 patch.object(market_daily,"shanghai_now",return_value=now), \
+                 patch.object(market_daily,"relay_client",return_value=nullcontext(client)):
+                with patch.object(market_daily,"monotonic",side_effect=[0,1,2,3,220]):
+                    market_daily.refresh()
+                self.assertEqual(reads,["000001.SH"])
+                self.assertTrue(market_daily.full_bar(market_daily.read_daily()["bars"]["sh000001"]["2026-12-18"]))
+                market_daily.refresh()
+                self.assertEqual(reads,["000001.SH","399006.SZ"])
+                self.assertTrue(market_daily.full_bar(market_daily.read_daily()["bars"]["sz399006"]["2026-12-18"]))
+
     def test_sz_backup_close_does_not_promote_exchange_wide_amount(self):
         now = datetime.fromisoformat("2026-12-18T15:41:00+08:00")
         source = {"market":[{"id":"sz399001"},{"id":"sz399006"},{"id":"sh000001"}],"sectors":[]}
