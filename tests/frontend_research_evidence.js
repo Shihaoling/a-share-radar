@@ -46,13 +46,16 @@ const context={
 vm.runInNewContext([
   fragment('const sourceLinks =','const titles ='),
   fragment('const webOrigins=','let request,'),
-  fragment('function node(','async function loadCatalog('),
+  fragment('function displayLabel(','async function loadCatalog('),
   fragment('function addStep(','function setHistoryMenu('),
 ].join('\n'),context);
 const date='2026-12-18', report={kind:'研报',date,title:'行业研究',quote:'订单增长但交付仍有不确定性。',
   href:'/reports/?id='+'a'.repeat(24)+'&page=8',page:8};
 const filing={kind:'公告',date,title:'公司进展更正公告',href:'/#news-announcements'};
 const proof={type:'evidence',items:[report,filing]};
+assert.equal(context.node('div','assistant-note','引用 · 股票').textContent,'引用 股票');
+assert.equal(context.node('div','assistant-note','阿尔弗雷德·诺贝尔').textContent,'阿尔弗雷德·诺贝尔');
+assert.equal(context.node('div','assistant-message assistant-question','指数 · 基金').textContent,'指数 · 基金');
 const turn=fresh();
 context.update(turn,{type:'step',label:'已读取',detail:'已核对两份材料'});
 const note=turn.readout;
