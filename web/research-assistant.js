@@ -376,7 +376,7 @@
     }
     const style=node('link');
     style.rel='stylesheet';
-    style.href='/assistant-views.css?v=36558da0d4f4231d'+suffix;
+    style.href='/assistant-views.css?v=d30c202470a3af3a'+suffix;
     const css=new Promise((resolve,reject)=>{
       style.onload=resolve;
       style.onerror=reject;
@@ -385,7 +385,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=9c4447b88eaff364'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=e9ad96c66a2f3950'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;
@@ -680,7 +680,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=d7168f58a8f8da07');
+  const guides=()=>import('/assistant-guide.js?v=44a8994eb088e7af');
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,

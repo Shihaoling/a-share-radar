@@ -421,26 +421,52 @@ async function preview(node,trip){
 }
 
 function track(t,trip){
-  // After arrival, refresh the outline in place on live data replacement.
-  // Only a layout shift that hides the reading warrants another movement.
-  const observer=new MutationObserver(()=>{
+  // The highlight is temporary. Keep the reading layout and the return
+  // action until the user actually leaves, starts a new guide or dismisses it.
+  const deadline=Date.now()+120000;
+  let expiry,retired=false;
+  const observer=new MutationObserver(refresh);
+  function pause(){
+    clearTimeout(expiry);
+    observer.disconnect();
+  }
+  function retire(){
+    pause();
+    retired=true;
+    trip.mark?.classList.remove('ag-mark');
+    trip.mark=null;
+    trip.bar?.querySelector('.ag-exit')?.setAttribute('aria-label','结束定位');
+    document.removeEventListener('visibilitychange',watch);
+  }
+  function refresh(){
+    if(retired||trip.signal.aborted||document.hidden)return;
     const mark=trip.mark;
     if(mark.isConnected){
-      if(mark.getAttribute('aria-pressed')==='false'||mark.closest('[hidden]'))trip.stop();
+      if(mark.getAttribute('aria-pressed')==='false'||mark.closest('[hidden]'))retire();
       return;
     }
     const next=focusNode(t);
-    if(!next)return trip.stop();
+    if(!next)return retire();
     trip.mark=next;
     next.classList.add('ag-mark');
-  });
-  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','hidden']});
-  const expiry=setTimeout(trip.stop,120000);
-  trip.signal.addEventListener('abort',()=>{observer.disconnect();clearTimeout(expiry);},{once:true});
+  }
+  function watch(){
+    pause();
+    if(retired||trip.signal.aborted||document.hidden)return;
+    const remaining=deadline-Date.now();
+    if(remaining<=0)return retire();
+    refresh();
+    if(retired)return;
+    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','hidden']});
+    expiry=setTimeout(retire,Math.min(120000,remaining));
+  }
+  trip.on(document,'visibilitychange',watch);
+  trip.signal.addEventListener('abort',pause,{once:true});
+  watch();
   async function settle(){
     for(const ms of [220,480,850,1300]){
       await wait(ms);
-      if(trip.signal.aborted||trip.interacted||!trip.mark.isConnected)return;
+      if(trip.signal.aborted||document.hidden||trip.interacted||!trip.mark?.isConnected)return;
       const r=trip.mark.getBoundingClientRect();
       if(r.top<88||r.bottom>pageBottom()-16)await reveal(trip.mark,trip);
     }

@@ -195,6 +195,7 @@
 #research-assistant .av-clock .av-clock-pct .av-clock-row {grid-template-columns:1.08fr .85fr 1.7fr}
 .av-clock-pct .av-gap {display:none}
 .av-clock-caption {line-height:1.7;font-size:13px;margin:2px 0 9px;text-wrap:pretty}
+.av-clock-caption>span {display:inline-block;max-width:100%;overflow-wrap:anywhere}
 @container answer (max-width:300px) {
   #research-assistant .av-clock button.av-clock-row {grid-template-columns:1.25fr 1fr 1.08fr;padding:6px}
   .av-clock-row .av-gap {display:none}

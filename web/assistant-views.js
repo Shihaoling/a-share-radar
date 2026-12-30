@@ -428,8 +428,9 @@ function clockCard({node,inline},c){
   }
   const long=c.baselines.at(-1);
   const short=c.baselines[0];
-  const caption=takeaway(short,true)+(short!==long?'，'+takeaway(long,false):'')+'。';
-  const summary=node('div','av-clock-caption',caption);
+  const summary=node('div','av-clock-caption');
+  summary.append(node('span','',takeaway(short,true)+(short!==long?'，':'。')));
+  if(short!==long)summary.append(node('span','',takeaway(long,false)+'。'));
   if(unit==='%')rows.classList.add('av-clock-pct');
   function draw(){
     const ticks=intraday?c.trace:daily;

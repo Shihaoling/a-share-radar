@@ -826,6 +826,13 @@ async def guided_reports(browser,url,width,at=None):
             await latest()
             await ask("请帮我定位全市场市净率",'#fundamental-pb.ag-mark[aria-pressed=true]')
             await latest()
+            if at:
+                await page.clock.fast_forward(4000)
+                dock=page.locator("#assistant-dock")
+                box=await dock.bounding_box()
+                await page.clock.fast_forward(123000)
+                await page.locator(".ag-mark").wait_for(state="detached")
+                assert await dock.bounding_box()==box and await page.locator(".ag-return").is_visible()
             assert await page.locator(".assistant-turn").count()==3
             await ask("带我看看最新一篇研报","#report-title.ag-mark[data-loaded]")
             assert urlsplit(page.url).query=="id="+first["id"]
@@ -838,6 +845,26 @@ async def guided_reports(browser,url,width,at=None):
                 return b.left>=r.left&&b.right<=r.right&&node.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
               });
             }""")
+            if at:
+                # Past the two-minute mark the reading pane must not jump back
+                # over the article, including across a hidden tab interval.
+                await page.clock.fast_forward(4000)
+                dock=page.locator("#assistant-dock")
+                box=await dock.bounding_box()
+                await page.evaluate("""()=>{
+                  Object.defineProperty(document,'hidden',{value:true,configurable:true});
+                  document.dispatchEvent(new Event('visibilitychange'));
+                }""")
+                await page.clock.fast_forward(123000)
+                assert await page.locator("#report-title.ag-mark").count()==1
+                assert await dock.bounding_box()==box
+                await page.evaluate("""()=>{
+                  delete document.hidden;
+                  document.dispatchEvent(new Event('visibilitychange'));
+                }""")
+                await page.locator(".ag-mark").wait_for(state="detached")
+                assert await dock.bounding_box()==box and await page.locator(".ag-return").is_visible()
+                assert await page.locator(".assistant-turn").count()==4
             await page.locator("#assistant-input").click()
             await page.fill("#assistant-input","继续核对摘要")
             assert await page.locator("#assistant-send").is_enabled()
