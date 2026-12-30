@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from pipeline.calendar import is_trading_day, market_session, next_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import primary_token, gate_state, _read as read_gate
-from history_cadence import archive_interval, release_window_delay, slow_history_feeds
+from history_cadence import archive_interval, repair_turn, release_window_delay, slow_history_feeds
 from pipeline.stock_api import FIELDS, _Client, _Failure
 from intraday_chart import archive_heat
 from closing_universe import MEMBERSHIP_FILE, roster as listings_for_day
@@ -206,7 +206,7 @@ def publish_reference(path, data):
     return True
 
 
-def local_request(token, api, params, active):
+def local_request(token, api, params, active, *, priority=False):
     gate = Path(os.environ["RADAR_SERVICE_GATE_FILE"])
     with gate.with_suffix(".lock").open("a") as lock:
         try:
@@ -218,6 +218,10 @@ def local_request(token, api, params, active):
             raise _Failure(reason, math.ceil(cool), deferred=True)
         if gap > (1.4 if active else 6):
             raise _Failure("relay_busy", deferred=True)
+        if not active and not priority:
+            now=shanghai_now()
+            if repair_turn(now,gate,gap) and is_trading_day(now.date()) is True:
+                raise _Failure("relay_busy", deferred=True)
         timeout = 5 if active else 10
         client = _Client(token, {"max_requests": 1, "min_interval_seconds": 6,
                         "timeout_seconds": timeout, "budget_seconds": timeout+2 if active else 17}, shanghai_now())
@@ -743,7 +747,7 @@ class Directory:
                 params[BATCH_KEYS[api]] = ",".join(item["code"] for item in jobs)
             try:
                 yielding = trading or active and (self.yield_since is None or time.monotonic() - self.yield_since < 300)
-                rows = local_request(token, api, params, yielding)
+                rows = local_request(token, api, params, yielding, priority=bool(job["requested"] or code in SPECIAL))
                 self.yield_since = None
             except _Failure as e:
                 if e.code == "relay_busy":

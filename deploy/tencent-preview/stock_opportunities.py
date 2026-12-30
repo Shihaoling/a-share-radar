@@ -10,6 +10,7 @@ import time
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import gate_state, reserve_request, primary_token
 from pipeline.stock_api import _Client, _Failure
+from history_cadence import closing_probe
 from market_fundamentals_history import idle_lock
 from relay_quotes import publish
 from research_valuation import read_packet
@@ -255,7 +256,7 @@ def publication_slot(now):
     h,m=now.hour,now.minute
     # Do not turn an overdelayed spare timer into another publication probe.
     return ((h,m) in ((11,36),(12,12)) or
-            36<=now.second<=40 and ((h==15 and m in (12,32,52)) or (16<=h<=18 and m%10==4)))
+            36<=now.second<=40 and closing_probe(now) is not None)
 
 
 def publication(root,now,client):

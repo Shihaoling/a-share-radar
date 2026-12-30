@@ -14,6 +14,57 @@ SECTOR_RELEASES = (time(19,22),time(21,8))
 SECTOR_RECHECKS = (time(19,43),time(21,39),time(23,9))
 
 
+def closing_probe(now):
+    """Shanghai time of the existing stock publication check, if due this minute."""
+    if now.hour==15 and now.minute in (12,32,52):
+        return 37
+    if 16<=now.hour<=18 and now.minute%10==4:
+        return 36
+    return None
+
+
+def repair_turn(now, gate, gap=0, *, flows=False):
+    """Defer background starts which would occupy a due closing repair.
+
+    A membership query can wait for spacing *under* the shared lock, so
+    consider its earliest send time, too. Never grant requests here. The
+    collector must still acquire all ordinary locks and pass every limit.
+    """
+    if not 15<=now.hour<=18 or now.weekday()>=5:
+        return False
+    sec=now.second+now.microsecond/1e6
+    def overlaps(turn, end):
+        return sec<end and sec+max(0,gap)+6.25>=turn
+    state=Path(gate).parent.parent
+    if (not flows and now.minute%3==1 and (now.hour>15 or now.minute>=10)
+            and overlaps(12,15)):
+        try:
+            progress=json.loads((state/"relay/capital-flows/history-progress.json").read_bytes())
+            if (0<=progress["coverage"]["a"]<progress["goal"]==60 and
+                    0<=(now-datetime.fromisoformat(progress["updated_at"])).total_seconds()<900):
+                return True
+        except (OSError,ValueError,TypeError,KeyError):
+            pass
+    probe=closing_probe(now)
+    release=probe and overlaps(probe,probe+3.5)
+    m=now.hour*60+now.minute
+    spare=(902<=m<1125 and now.minute!=27 and m!=978 and overlaps(44,45.6))
+    if not (release or spare):
+        return False
+    try:
+        record=json.loads((state/"asset-research/spare-repair.json").read_bytes())
+        if record.get("date")==now.date().isoformat():
+            if record.get("published"):
+                return False
+            if spare and not release and record.get("pause",0)>now.timestamp() and not record.get("pending_check"):
+                return False
+            return True
+    except (OSError,ValueError,TypeError,AttributeError):
+        pass
+    # A fresh installation can have no file. Keep only the batch check.
+    return bool(release)
+
+
 def archive_interval(now, *, publishing=False):
     """Keep the open, scheduled evening gaps and daily publication windows clear."""
     t=now.time().replace(tzinfo=None)

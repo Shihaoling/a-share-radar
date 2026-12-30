@@ -31,7 +31,7 @@ from research_valuation import read_packet
 import market_directory
 from cycle_priorities import cache_stock_values, focused_funds, dispersed, representative_stocks
 import etf_minutes
-from history_cadence import SECTOR_RELEASES, SECTOR_RECHECKS, archive_interval, slow_history_feeds
+from history_cadence import repair_turn, SECTOR_RELEASES, SECTOR_RECHECKS, archive_interval, slow_history_feeds
 
 PUBLIC = STATE / "quote-output"
 NAV_PAGE = 3900
@@ -610,6 +610,8 @@ class ArchiveClient(_Client):
                                        publishing=self.publishing and api=="ths_daily"):
             raise _Failure("live_work_first",deferred=True)
         gate=Path(path)
+        if not self.publishing and repair_turn(now,gate) and is_trading_day(now.date()) is True:
+            raise _Failure("live_work_first",deferred=True)
         # Do not wait for live jobs. Admission only locks out other work for
         # the atomic reservation. A slow archive response never holds the gate.
         with idle_lock(gate.with_suffix(".lock")),idle_lock(gate.with_suffix(".quotes.lock")):

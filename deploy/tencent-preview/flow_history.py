@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import daily_flows as flows
+from history_cadence import repair_turn
 from pipeline.calendar import is_trading_day, shanghai_now
 from pipeline.data_service import gate_state
 from pipeline.stock_api import _Client, _Failure
@@ -46,7 +47,8 @@ class Idle(_Client):
         from pipeline.data_service import reserve_request
         gate=Path(os.environ["RADAR_SERVICE_GATE_FILE"])
         with idle_lock(gate.with_suffix(".lock")),idle_lock(gate.with_suffix(".quotes.lock")):
-            if not allowed(shanghai_now()):
+            now=shanghai_now()
+            if not allowed(now) or (repair_turn(now,gate,flows=True) and is_trading_day(now.date()) is True):
                 raise _Failure("protected",deferred=True)
             cooldown,gap,reason,event=reserve_request(api,6,.000001,**options)
             if cooldown or gap or reason or event is None:

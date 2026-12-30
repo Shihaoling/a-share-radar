@@ -19,6 +19,57 @@ NOW=datetime.fromisoformat(DAY+"T10:01:52+08:00")
 CODE="000001.SZ"
 
 
+
+class RepairScheduling(unittest.TestCase):
+    def setUp(self):
+        import history_cadence
+        self.guard=history_cadence.repair_turn
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root=Path(temp.name)
+        self.gate=root/"relay/rate-gate.json"
+        self.stock=root/"asset-research/spare-repair.json"
+        self.cash=root/"relay/capital-flows/history-progress.json"
+        for f in (self.stock,self.cash):
+            f.parent.mkdir(parents=True)
+        self.now=NOW.replace(hour=16,minute=4,second=30)
+
+    def test_release_reserves_the_gap_but_does_not_occupy_the_hour(self):
+        t=self.now
+        self.assertTrue(self.guard(t,self.gate))
+        self.assertFalse(self.guard(t.replace(second=29),self.gate))
+        self.assertTrue(self.guard(t.replace(second=24),self.gate,6))
+        self.assertTrue(self.guard(t.replace(second=36),self.gate,flows=True))
+        self.assertFalse(self.guard(t.replace(second=41),self.gate))
+        self.assertTrue(self.guard(t.replace(hour=15,minute=52,second=31),self.gate))
+        self.assertFalse(self.guard(t.replace(hour=19),self.gate))
+        self.assertFalse(self.guard(t+timedelta(days=3),self.gate))
+        self.stock.write_text('{"date":"2026-12-30","published":"16:04:37"}')
+        self.assertFalse(self.guard(t,self.gate))
+
+    def test_leave_one_repair_tick_only_while_needed(self):
+        t=self.now.replace(minute=5,second=39)
+        self.stock.write_text('{"date":"2026-12-29"}')
+        self.assertFalse(self.guard(t,self.gate))
+        self.stock.write_text('{"date":"2026-12-30"}')
+        self.assertTrue(self.guard(t,self.gate))
+        self.assertTrue(self.guard(t.replace(second=32),self.gate,6))
+        for test in (t.replace(second=31),t.replace(second=46),t.replace(minute=18),
+                     t.replace(minute=27),t.replace(hour=18,minute=45)):
+            self.assertFalse(self.guard(test,self.gate))
+        self.stock.write_text('{"date":"2026-12-30","pause":9999999999}')
+        self.assertFalse(self.guard(t,self.gate))
+        self.assertTrue(self.guard(self.now,self.gate))
+
+    def test_no_self_deferral_or_stale_reservations(self):
+        t=self.now.replace(second=9)
+        for a in (44,60):
+            self.cash.write_text('{"coverage":{"a":%d},"goal":60,"updated_at":"2026-12-30T16:03:04+08:00"}'%a)
+            self.assertEqual(self.guard(t,self.gate),a<60)
+            self.assertFalse(self.guard(t,self.gate,flows=True))
+            self.assertFalse(self.guard(t+timedelta(minutes=1),self.gate))
+            self.assertFalse(self.guard(t+timedelta(minutes=15),self.gate))
+
 class Opportunities(unittest.TestCase):
     def setUp(self):
         directory=TemporaryDirectory()
