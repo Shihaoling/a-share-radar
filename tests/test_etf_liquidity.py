@@ -99,17 +99,20 @@ class EtfLiquidity(unittest.TestCase):
         self.assertTrue(trading_window(late.replace(hour=11,minute=34)))
 
     def test_late_or_blocked_slot_cannot_steal_the_next_window(self):
-        for sec in (16,49):
+        for sec in (16,46):
             start=self.now.replace(second=sec)
             self.assertEqual(slot_delay(start,start,(0,0)),0)
             self.assertEqual(slot_delay(start,start+timedelta(seconds=3),(0,1)),4)
             self.assertGreaterEqual(slot_delay(start,start,(10,2)),10)
             self.assertGreater(slot_delay(start,start+timedelta(seconds=31),(0,0)),4)
         start=self.now.replace(second=0)
-        self.assertEqual(slot_delay(start,start,(0,0)),11)
+        self.assertEqual(slot_delay(start,start,(0,0)),14)
+        for hour,minute in ((11,30),(15,0)):
+            after = start.replace(hour=hour,minute=minute,second=49)
+            self.assertEqual(slot_delay(after,after,(0,0)),0)
 
     def test_combined_shortfall_prefers_missing_exchange_on_following_slot(self):
-        for slot,delta in ((16,33),(49,27)):
+        for slot,delta in ((16,30),(46,30)):
             now=self.now.replace(second=slot)
             for preferred in ('SH','SZ'):
                 route=split(now,preferred)
@@ -151,10 +154,10 @@ class EtfLiquidity(unittest.TestCase):
             for hour,minute in ((10,9),(11,29),(14,59)):
                 with self.subTest(hour=hour):
                     state, starts = {}, []
-                    start = current = self.now.replace(hour=hour,minute=minute,second=49)
+                    start = current = self.now.replace(hour=hour,minute=minute,second=46)
                     feed.main()  # Combined returned SH only.
                     deadline=state[feed.ROUTING]["until"]
-                    for elapsed in ([27,60,87,120] if hour==10 else [60,120]):
+                    for elapsed in ([30,60,90,120] if hour==10 else [63,123]):
                         current=start+timedelta(seconds=elapsed)
                         feed.main()
                     self.assertEqual(starts,["5*.SH,1*.SZ","1*.SZ","5*.SH"])

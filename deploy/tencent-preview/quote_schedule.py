@@ -9,9 +9,14 @@ from pathlib import Path
 from pipeline.calendar import market_session, shanghai_now
 
 
-# Shared starts by second: indices 03/35, stocks 10/42, ETF 16/49,
-# news or minute repair 22, announcements 28, reports 55.
-QUOTE_SLOTS = ((3, "rt_idx_k"), (10, "rt_k"), (35, "rt_idx_k"), (42, "rt_k"))
+# The normal rotation still covers the whole index directory twice. The
+# two short reads contain only six mainland benchmarks. ETF :16/:46,
+# news or minute repair :22, reports (even) or announcements (odd) :52.
+QUOTE_SLOTS = ((4, "rt_k"), (10, "rt_idx_k"), (28, "rt_idx_k"),
+               (34, "rt_k"), (40, "rt_idx_k"), (58, "rt_idx_k"))
+PRIORITY_SLOTS = (10, 40)
+THROTTLED_SLOTS = ((4, "rt_k"), (28, "rt_idx_k"))
+LEGACY_SLOTS = ((3, "rt_idx_k"), (10, "rt_k"), (35, "rt_idx_k"), (42, "rt_k"))
 CLOSING_SLOTS = ((33, "rt_idx_k"), (41, "rt_k"))
 RETRY_MINUTES = (1, 2, 4, 7, 12, 17, 22, 32, 47)
 
@@ -35,6 +40,10 @@ class QuoteSchedule:
         self.cap = min(settings["project_cap_per_minute"], settings["collector_cap_per_minute"])
         self.batches = tuple(settings["batches"])
         self.staggered = settings.get("staggered_minutes", False)
+        self.priority = self.staggered and settings.get("priority_indices") is True
+        self.short_read = False
+        if self.priority and self.cap != 6:
+            raise ValueError("priority index rotation requires a six-start collector budget")
         self.stock_every_slots = settings.get("stock_every_slots", 5)
         if type(self.stock_every_slots) is not int or self.stock_every_slots < 2:
             raise ValueError("expected at least two slots per stock batch")
@@ -68,19 +77,31 @@ class QuoteSchedule:
         if self.starts and stamp - self.starts[-1] < self.gap:
             return None
         if self.staggered:
-            slots = QUOTE_SLOTS
+            slots = QUOTE_SLOTS if self.priority else LEGACY_SLOTS
             if retry:
                 slots = ((retry, "rt_k"),)
             elif settling:
                 # A 15:00:03 call can precede the exchange's closing timestamp.
                 # One ordinary pair only. No new cadence beyond the close minute.
                 slots = CLOSING_SLOTS if self.gap <= 8 else ((11,"rt_idx_k"), CLOSING_SLOTS[-1])
+            elif self.priority and self.gap > 5:
+                # Retain one stock batch and one complete index batch when
+                # the provider raises its backoff tier. Never add a retry.
+                slots = THROTTLED_SLOTS
             elif self.gap > 12:
                 slots = (slots[0], slots[-1])
             for second, batch in slots:
-                if batch not in self.batches or not second <= now.second < second + 4:
+                if batch not in self.batches or (now.second-second) % 60 >= 4:
                     continue
-                key = (now.replace(second=0,microsecond=0), second)
+                minute = now.replace(second=0, microsecond=0)
+                if now.second < second:
+                    # :58 may be waiting on the gap after a late report.
+                    # Only continue an already checked window, never start
+                    # a previous minute or a previous session on cold boot.
+                    minute -= timedelta(minutes=1)
+                    if self.checked_slot != (minute, second):
+                        continue
+                key = (minute, second)
                 if self.last_slot == key or stamp < self.paused_until.get(batch, 0):
                     return None
                 # A background request may finish just before this slot. Wait
@@ -93,6 +114,7 @@ class QuoteSchedule:
                     self.slot_ready_at = stamp + gap if not cooldown and 1 <= gap < slot_end - stamp else stamp
                 if stamp < self.slot_ready_at:
                     return None
+                self.short_read = slots is QUOTE_SLOTS and second in PRIORITY_SLOTS
                 self.last_slot = key
                 self.starts.append(stamp)
                 self.in_flight = batch
@@ -142,7 +164,8 @@ class QuoteSchedule:
             return .25
         stamp = now.timestamp()
         minute = now.replace(second=0, microsecond=0).timestamp()
-        cues = [minute + second for second, _ in QUOTE_SLOTS+CLOSING_SLOTS]
+        slots = QUOTE_SLOTS if self.priority else LEGACY_SLOTS
+        cues = [minute + second for second, _ in slots+CLOSING_SLOTS]
         if len(self.starts) >= self.cap:
             cues.append(self.starts[0] + 60)
         if self.starts:
@@ -174,7 +197,7 @@ def replay(settings, start, seconds):
         now = start + timedelta(seconds=offset)
         batch = schedule.admit(now)
         if batch:
-            requests.append({"time": now.isoformat(timespec="seconds"), "batch": batch})
+            requests.append({"time": now.isoformat(timespec="seconds"), "batch": batch, "priority":schedule.short_read})
             peak = max(peak, len(schedule.starts))
             schedule.finish(now)
     return {"mode": "offline_schedule_replay", "peak_starts_in_60s": peak,

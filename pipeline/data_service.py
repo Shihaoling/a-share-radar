@@ -93,6 +93,7 @@ ARCHIVE_BATCHES = frozenset({"daily","daily_basic","index_daily","index_dailybas
 
 
 HOST_LIMIT = MAX_REQUESTS
+RELAY_LIMIT = 6
 EVENT_LIMIT = 64
 METERED_APIS = REGULAR_APIS | REALTIME_BATCHES | {
     "rt_etf_k", "rt_sw_k", "news", "major_news", "cctv_news", "anns_d", "idx_mins",
@@ -180,6 +181,15 @@ def _gate_state(state, api, min_interval, now, starts, *, bulk=False):
     if bulk and api == state.get("last_api") == "stk_mins" and state.get("last_route") == "primary":
         gap = 3
     spacing = max(0, gap-(now-state.get('last', 0)), _settlement_wait(state, api, now))
+    if api in REALTIME_BATCHES and _worker() == "relay_quotes":
+        # The scheduler cannot see time spent waiting for a lock or starts
+        # from before a restart. Bound actual sends under the same lock as
+        # the host-wide quota. At >=5s spacing the 64-event tail is ample.
+        recent = [r["started_at"] for r in state.get("usage", {}).get("recent", ())
+                  if r.get("worker") == "relay_quotes" and r.get("api") in REALTIME_BATCHES
+                  and r.get("started_at", 0) > now - 60]
+        if len(recent) >= RELAY_LIMIT:
+            spacing = max(spacing, sorted(recent)[-RELAY_LIMIT] + 60 - now)
     return max(0, deadline-now), spacing, reason or 'rate_limited'
 
 

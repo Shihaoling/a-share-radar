@@ -23,10 +23,11 @@ PATTERNS = {"SH":"5*.SH", "SZ":"1*.SZ"}
 
 def slot_delay(start, current, gate):
     """Time past the reserved slot including any pending shared gate wait."""
-    slot = 49 if start.second >= 49 else 16
+    late = 49 if (start.hour == 11 and start.minute >= 30) or start.hour == 15 else 46
+    slot = late if start.second >= late else 16
     due = start.replace(second=slot,microsecond=0)
     if due > start:
-        due = due.replace(second=49) - timedelta(minutes=1)
+        due = due.replace(second=late) - timedelta(minutes=1)
     return max(0,(current-due).total_seconds()) + max(gate[0],gate[1])
 
 
@@ -155,9 +156,9 @@ def markets(now, route):
         # Earlier workers saved a clock-based route. Keep both venues eligible
         # at the close until the first actual send upgrades that route.
         cutoff = (now.hour == 11 and now.minute >= 30) or now.hour == 15
-        if not cutoff and route.get("at16") in PATTERNS and (16<=now.second<20 or 49<=now.second<53):
+        if not cutoff and route.get("at16") in PATTERNS and (16<=now.second<20 or 46<=now.second<50):
             first = route["at16"]
-            return (first if now.second < 49 else ("SH" if first=="SZ" else "SZ"),)
+            return (first if now.second < 46 else ("SH" if first=="SZ" else "SZ"),)
         even = route["even"]
         return (even if now.minute%2==0 else ("SH" if even=="SZ" else "SZ"),)
     return tuple(PATTERNS)
@@ -168,7 +169,7 @@ def split(now, preferred=None):
     wanted = preferred or "SH"
     other = "SH" if wanted=="SZ" else "SZ"
     even = wanted if now.minute%2 or not preferred else other
-    return dict(even=even,at16=wanted if now.second>=49 else other,
+    return dict(even=even,at16=wanted if now.second>=46 else other,
                 until=(now + timedelta(minutes=11)).replace(second=0,microsecond=0).isoformat())
 
 

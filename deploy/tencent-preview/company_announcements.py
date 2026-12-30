@@ -290,7 +290,7 @@ def collection_days(now, sessions, book=None):
 
 def collect_announcements(private, public, credentials, now, *, quick=False, book=None):
     # The head page is ordered newest first. An all-day walk can consume
-    # 8-12 consecutive shared starts. Keep collecting the head every minute
+    # 8-12 consecutive shared starts. Keep collecting the head every other minute
     # during trading and reconcile the complete day at lunch and after close.
     if not quick and book is not None and book.should_defer("announcement", now.timestamp()):
         # A quote gap survived its recovery window. Collect today only and leave

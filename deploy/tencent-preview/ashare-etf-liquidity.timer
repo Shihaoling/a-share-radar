@@ -2,9 +2,9 @@
 Description=Combined Shanghai and Shenzhen ETF batches in two reserved slots
 
 [Timer]
-OnCalendar=Mon..Fri *-*-* 09:30..59:16,49 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 10,13,14:*:16,49 Asia/Shanghai
-OnCalendar=Mon..Fri *-*-* 11:00..29:16,49 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 09:30..59:16,46 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10,13,14:*:16,46 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 11:00..29:16,46 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 11:30..31:49 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 15:00..01:49 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 11:34:49 Asia/Shanghai

@@ -16,6 +16,7 @@ with patch.object(sys, "path", [str(DEPLOY), *sys.path]):
     from relay_quotes import restore_gate_cooldowns
 
 ACTIVE = json.loads((DEPLOY / "relay-active.json").read_text())
+LEGACY = dict(ACTIVE, priority_indices=False, collector_cap_per_minute=4)
 PROFILE = dict(ACTIVE, staggered_minutes=False, collector_cap_per_minute=12)
 
 
@@ -79,10 +80,10 @@ class CloudQuoteScheduleTests(unittest.TestCase):
             events = collect(QuoteSchedule(ACTIVE),start,120)
             self.assertEqual([(int((stamp-start).total_seconds()),batch) for stamp,batch in events],
                              [(k+sec,batch) for k in (0,60) for sec,batch in
-                              ((3,"rt_idx_k"),(10,"rt_k"),(35,"rt_idx_k"),(42,"rt_k"))])
+                              ((4,"rt_k"),(10,"rt_idx_k"),(28,"rt_idx_k"),(34,"rt_k"),(40,"rt_idx_k"),(58,"rt_idx_k"))])
             slow = QuoteSchedule(ACTIVE)
             slow.gap = 15
-            self.assertEqual([batch for _,batch in collect(slow,start,120)], ["rt_idx_k","rt_k"]*2)
+            self.assertEqual([batch for _,batch in collect(slow,start,120)], ["rt_k","rt_idx_k"]*2)
 
     def test_final_pair_after_each_cutoff_obeys_limits_and_never_opens_a_holiday(self):
         for start in (at("11:30:00"),at("15:00:00")):
@@ -95,12 +96,12 @@ class CloudQuoteScheduleTests(unittest.TestCase):
             self.assertEqual(collect(limited,start,80),
                              [(start+timedelta(seconds=11),"rt_idx_k"),(start+timedelta(seconds=41),"rt_k")])
             hold=QuoteSchedule(ACTIVE)
-            self.assertEqual(hold.admit(start-timedelta(seconds=18)),"rt_k")
+            self.assertEqual(hold.admit(start-timedelta(seconds=26)),"rt_k")
             hold.finish(start-timedelta(seconds=13),retry_after=120,host=True)
             self.assertFalse(collect(hold,start,120))
 
     def test_gate_wait_and_unsent_turn_keep_actual_cap_and_do_not_replay(self):
-        schedule = QuoteSchedule(ACTIVE)
+        schedule = QuoteSchedule(LEGACY)
         self.assertIsNone(schedule.admit(at("09:30:03"),shared_gate=lambda *_:(0,2.08,"shared_spacing")))
         self.assertAlmostEqual(schedule.poll_delay(at("09:30:05")),.08,places=5)
         self.assertEqual(schedule.admit(at("09:30:05.080")),"rt_idx_k")
@@ -126,17 +127,77 @@ class CloudQuoteScheduleTests(unittest.TestCase):
     def test_all_scheduled_starts_leave_room_for_the_shared_gate(self):
         from quote_schedule import QUOTE_SLOTS
         import re
-        starts=[s for s,_ in QUOTE_SLOTS]
-        for unit, rule in (("etf-liquidity", "*"),("company-announcements","*"),
-                           ("research-report-collect","*"),("preview-news@","00/2")):
-            content = (DEPLOY/("ashare-"+unit+".timer")).read_text()
-            line = next(r for r in content.splitlines() if "10,13,14:"+rule+":" in r)
-            starts.extend(map(int,re.search(r":([0-9,]+) Asia/Shanghai",line)[1].split(",")))
-        starts.sort()
-        self.assertEqual(len(starts),9)
-        self.assertGreaterEqual(min(v-u for u,v in zip(starts,starts[1:]+[starts[0]+60])),6)
+        for minute in (0,1):
+            starts=[s for s,_ in QUOTE_SLOTS]
+            alternate = "company-announcements" if minute else "research-report-collect"
+            for unit, rule in (("etf-liquidity", "*"), (alternate, f"0{minute}/2"), ("preview-news@", "00/2")):
+                content = (DEPLOY/("ashare-"+unit+".timer")).read_text()
+                line = next(r for r in content.splitlines() if "10,13,14:"+rule+":" in r)
+                starts.extend(map(int,re.search(r":([0-9,]+) Asia/Shanghai",line)[1].split(",")))
+            self.assertEqual(sorted(starts),list(range(4,60,6)))
         for unit in ("news-context","minute-recovery"):
             self.assertIn(":22 Asia/Shanghai",(DEPLOY/("ashare-"+unit+".timer")).read_text())
+
+    def test_only_two_reads_are_narrow_and_only_include_the_six_benchmarks(self):
+        from relay_quotes import INDUSTRIES, priority_indices
+        codes = "000001.SH 000300.SH 000905.SH 000688.SH 399001.SZ 399006.SZ".split()
+        main = {code:"test-"+code for code in codes}
+        self.assertEqual(priority_indices({**INDUSTRIES, **main, "399999.SZ":"other"}),main)
+        self.assertEqual(priority_indices(INDUSTRIES),{})
+        schedule = QuoteSchedule(ACTIVE)
+        for second in [4,10,28,34,40,58]:
+            now = at("09:30:%02d" % second)
+            self.assertIsNotNone(schedule.admit(now))
+            self.assertEqual(schedule.short_read,second in (10,40))
+            schedule.finish(now)
+        self.assertEqual(schedule.admit(at("11:30:33")), "rt_idx_k")
+        self.assertFalse(schedule.short_read)
+
+    def test_restarted_collector_obeys_rolling_actual_sends_under_lock(self):
+        from pipeline import data_service as api
+        from tempfile import TemporaryDirectory
+        self.assertEqual(api.RELAY_LIMIT, ACTIVE["collector_cap_per_minute"])
+        with TemporaryDirectory() as tmp, patch.object(api,"_gate_path",return_value=Path(tmp)/"gate.json"), \
+             patch.object(api,"_worker",return_value="relay_quotes"), \
+             patch.object(api,"read_policy",return_value={"limit_60s":100}), \
+             patch.object(api.time,"time",return_value=1000) as clock:
+            for sec in (4,10,28,34,40,58):
+                clock.return_value = 1000.3+sec
+                batch = "rt_k" if sec in (4,34) else "rt_idx_k"
+                event = api.reserve_request(batch,5,10)[3]
+                self.assertIsNotNone(event)
+                api.finish_request(batch,event,"ok",120)
+            clock.return_value = 1063.8
+            self.assertAlmostEqual(api.gate_state("rt_k",5)[1],.5)
+            self.assertIsNone(api.reserve_request("rt_k",5,10)[3])
+            self.assertEqual(api.request_usage()["starts_last_60s"],6)
+            clock.return_value = 1064.301
+            self.assertIsNotNone(api.reserve_request("rt_k",5,10)[3])
+            self.assertEqual(api.request_usage()["starts_last_60s"],6)
+
+    def test_allow_only_in_progress_final_window_to_cross_a_minute(self):
+        schedule=QuoteSchedule(ACTIVE)
+        self.assertIsNone(schedule.admit(at("09:30:00")))
+        gate = lambda *_: (0,2.3,"shared_spacing")
+        self.assertIsNone(schedule.admit(at("09:30:58"),shared_gate=gate))
+        self.assertEqual(schedule.admit(at("09:31:00.300"),shared_gate=gate),"rt_idx_k")
+        schedule.finish(at("09:31:00.450"))
+        self.assertIsNone(schedule.admit(at("09:31:01.900")))
+        self.assertIsNone(schedule.admit(at("11:29:58"),shared_gate=gate))
+        self.assertIsNone(schedule.admit(at("11:30:00.5"),shared_gate=gate))
+        self.assertIsNone(schedule.admit(at("13:00:00")))
+
+    def test_new_short_reads_never_override_host_or_endpoint_holds(self):
+        for host in (False, True):
+            schedule=QuoteSchedule(ACTIVE)
+            self.assertEqual(schedule.admit(at("10:32:10")),"rt_idx_k")
+            schedule.finish(at("10:32:12"),retry_after=120,host=host)
+            events=collect(schedule,at("10:32:13"),119)
+            self.assertEqual([b for _,b in events],[] if host else ["rt_k"]*4)
+        for gap in (10,15):
+            slow = QuoteSchedule(ACTIVE)
+            slow.gap = gap
+            self.assertEqual([b for _,b in collect(slow,at("13:00:00"),60)], ["rt_k","rt_idx_k"])
 
     def test_slow_background_reader_cannot_take_a_quote_slot_or_bypass_the_gate(self):
         from tempfile import TemporaryDirectory
@@ -169,8 +230,8 @@ class CloudQuoteScheduleTests(unittest.TestCase):
                 now += timedelta(seconds=4.42 if batch=="rt_k" else 1.27)
                 schedule.finish(now)
             now += timedelta(seconds=schedule.poll_delay(now)+.002)
-        self.assertEqual(Counter(b for _,b in events),{"rt_idx_k":120,"rt_k":120})
-        self.assertTrue(all((b[0]-a[0]).total_seconds()>=60 for a,b in zip(events,events[4:])))
+        self.assertEqual(Counter(b for _,b in events),{"rt_idx_k":240,"rt_k":120})
+        self.assertTrue(all((b[0]-a[0]).total_seconds()>=60 for a,b in zip(events,events[6:])))
 
     def test_slower_recovery_keeps_both_batches_and_retries_unsent_stock_turn(self):
         schedule = QuoteSchedule(PROFILE)
@@ -237,7 +298,7 @@ class CloudQuoteScheduleTests(unittest.TestCase):
     def test_one_transport_hold_keeps_the_next_quote_slot_and_both_rolling_caps(self):
         # Replay the morning in which a timeout at :03 lasted five seconds
         # and the stock timeout at :10 lasted nine. No catch-up starts.
-        schedule=QuoteSchedule(ACTIVE)
+        schedule=QuoteSchedule(LEGACY)
         opening=at("10:43:00")
         first=opening+timedelta(seconds=3)
         self.assertEqual(schedule.admit(first),"rt_idx_k")

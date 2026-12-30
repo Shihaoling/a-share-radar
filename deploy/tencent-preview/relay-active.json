@@ -2,7 +2,8 @@
   "slot_seconds": 5,
   "min_gap_seconds": 5,
   "project_cap_per_minute": 100,
-  "collector_cap_per_minute": 4,
+  "collector_cap_per_minute": 6,
+  "priority_indices": true,
   "staggered_minutes": true,
   "stock_every_slots": 2,
   "batches": ["rt_idx_k", "rt_k"]

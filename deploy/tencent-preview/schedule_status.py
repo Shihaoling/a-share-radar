@@ -196,8 +196,12 @@ def quote_schedule(profile):
     for batch, label in (("rt_idx_k", "指数"), ("rt_k", "个股")):
         seconds = [datetime.fromisoformat(slot["time"]).strftime("%S") for slot in slots if slot["batch"] == batch]
         if seconds:
+            if batch == "rt_idx_k" and settings.get("priority_indices"):
+                label = "六大指数"
+                full = [slot["time"][17:19] for slot in slots if slot["batch"] == batch and not slot.get("priority")]
+                parts.append(f"全量指数第{'、'.join(full)}秒")
             parts.append(f"{label}第{'、'.join(seconds)}秒")
-    return ("盘中每分钟 · " + " / ".join(parts)) if parts else None
+    return ("盘中每分钟 " + " / ".join(parts)) if parts else None
 
 
 def history(tasks):

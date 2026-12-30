@@ -38,6 +38,14 @@ INDUSTRIES = {
 }
 
 
+# Keep this explicit. A change to the directory must not enlarge short reads.
+PRIORITY_INDICES = frozenset({"000001.SH", "000300.SH", "000905.SH", "000688.SH", "399001.SZ", "399006.SZ"})
+
+
+def priority_indices(universe):
+    return {code:ident for code, ident in universe.items() if code in PRIORITY_INDICES}
+
+
 def groups(data, weights):
     indices = {_index_code(item): item["id"] for item in data["market"] if _index_code(item)}
     indices.update({code: code for code in INDUSTRIES})
@@ -587,13 +595,16 @@ def start(args):
                                                          now.timestamp(), settling=settling, listed=market_universe.listed)
                                    if close_batches is None else None)
                     symbols, selector = (market_plan.symbols, market_plan.selector) if market_plan else (priority_symbols, None)
-                rotating = batch == "rt_idx_k" and sector_feed is not None and close_batches is None
+                short = batch == "rt_idx_k" and schedule.short_read and close_batches is None
+                if short:
+                    symbols = priority_indices(symbols)
+                rotating = batch == "rt_idx_k" and not short and sector_feed is not None and close_batches is None
                 if rotating:
                     symbols, selector = index_batches.choose(now.timestamp())
                 observed_count = 0
                 evidence_of_size = False
                 receipt = dict(event="quote_batch", api=batch, started_at=now.isoformat(timespec="milliseconds"),
-                               mode=(market_plan.kind if market_plan else "priority") if batch == "rt_k" else "index",
+                               mode=(market_plan.kind if market_plan else "priority") if batch == "rt_k" else ("benchmark" if short else "index"),
                                requested=len(symbols),settlement=settling)
                 try:
                     options = {"selector": selector, "receipt": receipt}
@@ -612,7 +623,7 @@ def start(args):
                         if (market_plan is None and not board_plan.extra and requested_stocks and extras_allowed
                                 and len(universe[batch].keys() & observed_ids) < len(universe[batch]) * .9):
                             watch_retry_at = now.timestamp() + 180
-                    if batch == "rt_idx_k" and sector_feed is not None:
+                    if batch == "rt_idx_k" and sector_feed is not None and not short:
                         directory_rows = fetched
                         # The original publication, retry ledger and model input
                         # keep only their original index universe.
@@ -631,14 +642,20 @@ def start(args):
                     fresh_ids = {q["id"] for q in observed_quotes
                                  if cutoff <= datetime.fromisoformat(q["quote_timestamp"]) <= finished_at}
                     expected_count = len(universe[batch])
+                    if short:
+                        # Never count old directory quotes as freshly collected.
+                        expected_count = len(symbols)
+                        fresh_ids.intersection_update(observed_ids)
                     if batch == "rt_k":
                         fresh_ids.intersection_update(universe[batch])
                         market_batches.finish(market_plan, observed_ids, universe[batch], now.timestamp(),
                                               listed=market_universe.listed, watched=requested_stocks,
                                               fresh_core=len(fresh_ids))
-                    status[batch] = "stale" if not fresh_ids else "ok" if len(fresh_ids) == expected_count else "partial"
+                    result = "stale" if not fresh_ids else "ok" if len(fresh_ids) == expected_count else "partial"
+                    if not short or status[batch] == "waiting":
+                        status[batch] = result
                     receipt.update(observed=observed_count, core_fresh=len(fresh_ids), core_count=expected_count,
-                                   status=status[batch], collected_at=finished_at.isoformat(timespec="milliseconds"))
+                                   status=result, collected_at=finished_at.isoformat(timespec="milliseconds"))
                 except _Failure as failure:
                     # Only evidence about this batch's contents changes its size or cursor.
                     # Transport and service failures still take the normal scheduler cooldown.
