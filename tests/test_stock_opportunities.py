@@ -180,6 +180,30 @@ class Opportunities(unittest.TestCase):
             self.assertEqual(live.call_count,1)
             self.assertTrue(spare.read_packet(path).get("published"))
 
+    def test_published_sweep_resumes_only_due_symbols_on_the_existing_check(self):
+        root=self.root/"asset-research"
+        root.mkdir()
+        t=NOW.replace(hour=16,minute=44,second=36)
+        db=sqlite3.connect(root/"research.sqlite3")
+        self.addCleanup(db.close)
+        db.executescript(spare.stock.SCHEMA+"CREATE TABLE board_stock_bases(day,code,previous_close);")
+        db.execute("INSERT INTO board_stock_bases VALUES(?,?,?)",(DAY,CODE,7))
+        db.commit()
+        spare.publish(root/"spare-repair.json",dict(date=DAY,published=NOW.replace(hour=16).isoformat()))
+        with patch.object(spare,"primary_token",return_value="test"),patch.object(spare,"publication") as probe:
+            self.assertTrue(spare.dispatch(self.root,t.replace(second=44)))
+            self.assertFalse(spare.dispatch(self.root,t))
+            for retry,coverage,skip in ((20,30,True),(-1,80,False),(-1,240,True)):
+                db.execute("INSERT OR REPLACE INTO stock_history_jobs VALUES(?,?,?,?,?,?)",
+                           (DAY,CODE,0,t.timestamp()+retry,coverage,"sample"))
+                db.commit()
+                self.assertEqual(spare.dispatch(self.root,t),skip)
+            db.execute("DELETE FROM stock_history_jobs")
+            db.commit()
+            spare.publish(root/"evening-stock-suspensions.json",dict(trade_date=DAY,codes=[CODE]))
+            self.assertTrue(spare.dispatch(self.root,t))
+            probe.assert_not_called()
+
     def test_one_retry_only_and_never_bypass_backoff(self):
         root=self.root/"asset-research"
         root.mkdir()

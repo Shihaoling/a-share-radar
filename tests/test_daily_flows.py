@@ -175,6 +175,23 @@ class TestIdleRepair(unittest.TestCase):
         self.assertFalse(self.worker.allowed(self.now.replace(hour=14)))
         self.assertFalse(self.worker.allowed(self.now.replace(minute=18)))
 
+    def test_late_hkex_release_keeps_refilling_history_during_the_hold(self):
+        now=self.now.replace(minute=40)
+        end=now.date().isoformat()
+        packet=flows.merge(end,self.put(26),[dict(date=end,a={"date":end,"matched":5200})])
+        self.path.write_text(json.dumps(packet))
+        self.assertEqual(self.worker.plan(packet,{},self.now)["south"],self.days[26])
+        self.assertEqual(self.worker.plan(packet,{},now)["south"],end)
+        def lag(day):
+            raise OSError("upstream has no daily file yet")
+        state=self.worker.run(self.root,self.root/"history","test",clock=lambda:now,read_a=lambda *a:None,read_south=lag)
+        self.assertEqual(self.worker.plan(packet,state,now)["south"],self.days[26])
+        self.assertEqual(self.worker.plan(packet,state,now.replace(hour=17,minute=41))["south"],end)
+        self.assertEqual(self.worker.plan(packet,state,now.replace(hour=19,minute=18))["south"],self.days[26])
+        # An explicit non-trading status is a valid receipt, not a zero amount.
+        packet["history"][-1]["south"]={"date":end,"closed":True}
+        self.assertEqual(self.worker.plan(packet,{},now)["south"],self.days[26])
+
     def test_stock_limit_terminal_and_no_other_feed_change(self):
         samples=sample_rows()
         calls=[]

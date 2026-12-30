@@ -3,7 +3,7 @@ const fs=require('node:fs'), assert=require('node:assert/strict'), vm=require('n
 const src=fs.readFileSync('web/daily-flows.js','utf8');
 const scope={window:{},dateKey:d=>/^\d{4}-\d{2}-\d{2}$/.test(d)};
 vm.runInNewContext(src.replace('window.GuanlanFlowPlot=',
-  'window.test={check,intradayRows,displayQuote,plotRows,minuteCursor,exchangeRows,directSnapshot,directPoints,behind,contactNeeded,mergeCash}; window.GuanlanFlowPlot='),scope);
+  'window.test={total,entry,check,intradayRows,displayQuote,plotRows,minuteCursor,exchangeRows,directSnapshot,directPoints,behind,contactNeeded,mergeCash}; window.GuanlanFlowPlot='),scope);
 const {check,intradayRows,displayQuote,minuteCursor}=scope.window.test;
 const day='2026-12-23';
 const packet={schema_version:1,currency:'CNY',date:day,source:'https://data.eastmoney.com/zjlx/dpzjlx.html',
@@ -89,3 +89,22 @@ for(const mode of [0,1]){
 assert.equal(JSON.stringify(auction),original);
 assert.equal(plotRows({...auction,history:[]},1,displayQuote(auction)).length,0);
 assert.equal(plotRows({...auction,points:[],samples:[]},0,displayQuote(auction))[0][0],'15:00');
+
+// A full 60-session view never replaces a delayed observation with zero.
+{
+  const {total}=scope.window.test;
+  const legs={buy:13,sell:5,net:8}, both={buy:26,sell:10,net:16,sh:legs,sz:legs};
+  const rows=Array.from({length:60},(_,i)=>{
+    const date=new Date(Date.UTC(2026,9,i+1)).toISOString().slice(0,10);
+    return {date,a:{currency:'CNY',date,main:legs},south:{currency:'HKD',date,...both}};
+  });
+  assert.equal(total(rows,'main').net,480);
+  rows[1].south={date:rows[1].date,closed:true};
+  assert.equal(total(rows,'south').net,944);
+  assert.equal(total(rows,'south').count,59);
+  delete rows[2].south;
+  assert.equal(total(rows,'south').message,'数据未齐');
+  assert.equal(total(rows,'main').net,480);
+  rows[3].a.date=rows[4].date;
+  assert.equal(total(rows,'main').message,'数据未齐');
+}

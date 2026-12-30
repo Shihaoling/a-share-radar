@@ -24,7 +24,12 @@ def plan(old,state,now):
     rows={t["date"]:t for t in old.get("history",[])}
     work={}
     for side in ("a","south"):
-        for day in calendar[1:]:
+        # HKEX can publish after the 16:18 collection. Check again in the
+        # existing off-hours windows. Respect individual retry holds and
+        # still fill earlier dates if today's file is pending.
+        check_current=(side=="south" and end==now.date().isoformat()
+                       and 1000<=now.hour*60+now.minute<1158)
+        for day in (calendar if check_current else calendar[1:]):
             row=rows.get(day,{}).get(side)
             if row and row.get("date")==day:
                 continue

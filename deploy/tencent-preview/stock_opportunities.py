@@ -281,6 +281,24 @@ def publication(root,now,client):
     return "publication "+end+" "+str(len(valid)),ready
 
 
+def closing_backlog(root,now):
+    """A successful release check stays valid for the day. A budget-limited
+    sweep can resume on an existing check, without polling the provider again.
+    """
+    day=now.date().isoformat()
+    receipt=read_packet(root/"evening-stock-suspensions.json")
+    halted=set(receipt.get("codes",[])) if receipt.get("trade_date")==day else set()
+    path=root/"research.sqlite3"
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=.2)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_history_jobs'").fetchone():
+            return True
+        rows=db.execute("""SELECT b.code FROM board_stock_bases b
+            LEFT JOIN stock_history_jobs j ON b.day=j.day AND b.code=j.code
+            WHERE b.day=? AND b.previous_close>0 AND (j.code IS NULL OR
+            (j.coverage<240 AND j.retry_at<=?))""",(day,now.timestamp()))
+        return any(code not in halted and stock.A_SHARE.fullmatch(code) for code, in rows)
+
+
 def dispatch(state,now):
     """True consumes this wake. A successful release check continues into the ordinary sweep."""
     if is_trading_day(now.date()) is not True or not (slot(now) or publication_slot(now)):
@@ -301,8 +319,15 @@ def dispatch(state,now):
             if not record.get("schema") and record.get("reason")=="invalid_payload":
                 record.pop("pause",None)
             record["schema"]=2
-            if slot(now) and now.hour>=15 and record.get("published"):
-                return True
+            if now.hour>=15 and record.get("published"):
+                if slot(now):
+                    return True
+                # Only a scheduled publication check reaches here. Preserve
+                # the per-symbol retry dates and ordinary recovery limits.
+                due=closing_backlog(root,now)
+                record["last_backlog"]=[now.isoformat(timespec="seconds"),"resume" if due else "no_due_jobs"]
+                publish(path,record)
+                return not due
             pending=record.get("pending_check",0)
             # A rejected lock/spacing admission spent no provider call. Allow
             # one replacement in a later idle slot, not an immediate retry.

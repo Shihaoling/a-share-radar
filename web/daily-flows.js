@@ -49,13 +49,13 @@
       }},[...all].reverse().map(row=>h('option',{value:row.date},row.date)));
       date.value=day.date;
       const periods=h('div',{class:'flow-periods',role:'group','aria-label':'累计交易日'},
-        [1,5,10,20].map(n=>h('button',{type:'button',id:'flow-n'+n,'aria-pressed':String(span===n),
-          disabled:n>end+1,onClick:()=>{span=n;paint('flow-n'+n);}},n===1?'单日':n+' 日')));
+        [1,5,10,20,60].map(n=>h('button',{type:'button',id:'flow-n'+n,'aria-pressed':String(span===n),
+          disabled:n>end+1,onClick:()=>{if(span!==n){span=n;paint('flow-n'+n);}}},n===1?'单日':n+' 日')));
       const cards=h('div',{class:'flow-cards',role:'group','aria-label':'选择下方图表'},
         choices.map(([key,title,unit])=>{
           const value=totals[key];
           return h('button',{type:'button',class:'flow-stat',id:'flow-'+key,'aria-pressed':String(selected===key),
-              'aria-controls':'flow-chart',onClick:()=>{selected=key;paint('flow-'+key);}},
+              'aria-controls':'flow-chart',onClick:()=>{if(selected!==key){selected=key;paint('flow-'+key);}}},
             h('span',{class:'flow-name'},h('strong',{},title),h('small',{},key==='south'?'港股通':'沪深')),
             value.message?h('span',{class:'flow-nodata'},value.message):[
               h('span',{class:'flow-money'},signed(value.net),h('small',{},unit)),
@@ -63,16 +63,25 @@
         }));
       // Bars always show individual sessions. Moving the cursor does not change the selected window.
       const [,label,unit]=choices.find(c=>c[0]===selected);
-      const visible=all.slice(Math.max(0,end-19),end+1);
+      const visible=all.slice(Math.max(0,end+1-Math.max(20,span)),end+1);
       const points=visible.map(d=>({day:d,amount:entry(d,selected)}));
       const scale=Math.max(1,...points.map(p=>Math.abs(p.amount?.net||0)));
       const readout=h('span',{class:'flow-readout'});
       const bars=h('div',{class:'flow-bars',role:'group','aria-label':label+'每日净买入'});
-      const message=p=>p.day.south?.closed&&selected==='south'?'休市':'未采集到数据';
+      const message=p=>p.day.south?.closed&&selected==='south'?'休市':
+        p.day.date===packet.target_session?'待披露':'未采集到数据';
+      let active=-1;
       const show=i=>{
+        if(i===active||!points[i])return;
+        if(active>=0){
+          bars.children[active].classList.remove('is-read');
+          bars.children[active].tabIndex=-1;
+        }
         const p=points[i];
         readout.replaceChildren(p.day.date+'　',...(p.amount?[signed(p.amount.net),' '+unit]:[h('span',{class:message(p)==='休市'?'':'up'},message(p))]));
-        Array.from(bars.children).forEach((b,j)=>b.classList.toggle('is-read',i===j));
+        bars.children[i].classList.add('is-read');
+        bars.children[i].tabIndex=0;
+        active=i;
       };
       points.forEach((p,i)=>{
         const n=p.amount?.net;
@@ -85,18 +94,32 @@
             const next=e.key==='Home'?0:e.key==='End'?points.length-1:i+(e.key==='ArrowLeft'?-1:1);
             bars.children[next]?.focus({preventScroll:true});
           }},p.amount?h('i',{style:'height:'+(n?Math.max(1.8,46*Math.abs(n)/scale):0)+'%'}):h('span',{},'–'));
+        bar.tabIndex=-1;
         bars.append(bar);
       });
       show(points.length-1);
-      bars.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')show(points.length-1);});
+      bars.addEventListener('pointerleave',e=>{
+        if(e.pointerType!=='mouse')return;
+        const focused=Array.prototype.indexOf.call(bars.children,document.activeElement);
+        show(focused<0?points.length-1:focused);
+      });
       bars.addEventListener('pointermove',e=>{
         if(e.pointerType==='mouse')return;
         const bounds=bars.getBoundingClientRect();
         show(Math.max(0,Math.min(points.length-1,Math.floor(points.length*(e.clientX-bounds.left)/bounds.width))));
       });
-      const chart=h('div',{id:'flow-chart'},
-        h('div',{class:'flow-chart-head'},h('strong',{},label+' 每日净买入'),readout),bars,
-        h('div',{class:'flow-axis'},h('span',{},visible[0].date.slice(5)),h('span',{},day.date.slice(5))));
+      const axis=h('div',{class:'flow-axis'});
+      for(const i of (span===60?[0,20,39,59]:[0,visible.length-1]))
+        axis.append(h('span',{},visible[i].date.slice(5)));
+      const chart=h('div',{id:'flow-chart',class:span===60?'flow-wide':''},
+        h('div',{class:'flow-chart-head'},h('strong',{},label+' 每日净买入'),readout),bars,axis);
+      const received=points.filter(p=>p.amount).length;
+      const closed=selected==='south'?points.filter(p=>p.day.south?.closed===true).length:0;
+      const pending=visible.length-received-closed;
+      if(span===60||pending||closed){
+        const status=[received+' 日有数据',closed?closed+' 日休市':'',pending?pending+' 日待补齐':''];
+        chart.append(h('div',{class:'flow-completeness'},status.filter(Boolean).join('　')));
+      }
       const counts=days.map(d=>d.a?.matched).filter(Number.isInteger);
       const coverage=counts.length===span?[...new Set([Math.min(...counts),Math.max(...counts)])].join('–')+' 只':'样本待齐';
       const parts=totals.south.message?totals.south.message:['沪 ',signed(days.reduce((n,d)=>n+(d.south.sh?.net||0),0)),

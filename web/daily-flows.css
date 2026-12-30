@@ -32,6 +32,10 @@
 #flow-chart {margin:16px 0 6px}
 .flow-chart-head {font-size:13px;flex-wrap:wrap}
 .flow-chart-head strong {font-weight:600}
+.flow-completeness {font-size:12px;line-height:1.6;color:var(--muted);margin-top:5px}
+.flow-wide .flow-bar.gap span {display:block;font-size:0;margin:auto;width:min(64%,9px);height:1px;background:currentColor}
+.flow-wide .flow-bar i {width:65%}
+.flow-wide .flow-bar:focus-visible {outline:1.5px solid var(--workspace-accent);outline-offset:0}
 .flow-readout {color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .flow-bars {position:relative;display:flex;isolation:isolate;height:100px;touch-action:pan-y;user-select:none;-webkit-user-select:none;margin:7px 0 2px}
 .flow-bars::before {content:"";position:absolute;top:50%;background:var(--workspace-edge);width:100%;height:1px;z-index:-1}
@@ -69,6 +73,9 @@
 
 /* The intraday view always uses Eastmoney's SH + SZ session, in CNY. */
 #order-book {margin-top:14px}
+@media(max-width:490px),(min-width:821px) and (max-width:1120px){
+  #order-book:has(.flow-wide) .flow-money {flex-direction:column;align-items:flex-start}
+}
 #order-book[hidden],#order-intraday[hidden] {display:none}
 .order-post-title {margin-right:auto;font-size:14px}
 #overview-trend index-orders {display:block;min-width:0;min-height:99px;color:var(--muted);font-size:12px}

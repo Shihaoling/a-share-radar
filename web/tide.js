@@ -99,7 +99,7 @@ if(window.customElements&&!customElements.get('index-orders')){
     packet=next;
     if(window.GuanlanFlowPlot)window.GuanlanFlowPlot(root,next);
     else if(!loading){
-      loading=fundAsset('/daily-flows.js?v=9be909a89726961d').then(()=>window.GuanlanFlowPlot(root,packet)).catch(()=>{
+      loading=fundAsset('/daily-flows.js?v=98d1a31f951afcaa').then(()=>window.GuanlanFlowPlot(root,packet)).catch(()=>{
         loading=null;
         root.replaceChildren(h('p',{class:'inline-note'},'每日资金动向暂不可用'));
       });
