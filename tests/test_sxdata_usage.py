@@ -129,6 +129,7 @@ class SameGateTests(unittest.TestCase):
         with patch.object(gate,"_worker",return_value="relay_quotes"), patch.object(gate.time,"time",return_value=2000) as clock:
             def timeout(api,expected):
                 c=_Client("",{},NOW)
+                c.request_fields={api: "ts_code,trade_time"}
                 c.opener=Mock()
                 c.opener.open.side_effect=TimeoutError()
                 with self.assertRaises(_Failure) as caught:
@@ -147,6 +148,56 @@ class SameGateTests(unittest.TestCase):
             clock.return_value=2340
             timeout("rt_idx_k",18)
             self.assertEqual(gate.request_usage()["starts_last_60s"],1)
+
+    def test_etf_timeout_preserves_the_next_reserved_send_and_shared_limits(self):
+        api = "rt_etf_k"
+        self.assertNotIn(api, gate.REALTIME_BATCHES)
+        with patch.object(sys, "argv", ["/service/etf_liquidity.py"]), patch.object(gate.time, "time", return_value=2000) as clock:
+            client = _Client("", {}, NOW)
+            client.request_fields = {api: "ts_code,trade_time"}
+            client.opener = Mock()
+            client.opener.open.side_effect = TimeoutError()
+            with self.assertRaises(_Failure) as failure:
+                client.request_primary(api, {"ts_code":"5*.SH,1*.SZ"})
+            self.assertEqual(failure.exception.retry_seconds, 18)
+            client.opener.open.assert_called_once()
+            clock.return_value = 2017
+            self.assertIsNone(gate.reserve_request(api, 5, 7)[3])
+            # The shorter of the two gaps is 27 s. A 7 s timeout leaves 20 s.
+            clock.return_value = 2020
+            self.assertIsNotNone(gate.reserve_request(api, 5, 7)[3])
+            self.assertEqual(gate.request_usage()["starts_last_60s"], 2)
+            self.assertEqual(gate.failed(api, code="transport_error", transport="read_timeout"), 60)
+            clock.return_value = 2050
+            self.assertEqual(gate.gate_delay(api)[0], 30)
+            clock.return_value = 2320
+            self.assertEqual(gate.failed(api, code="transport_error", transport="open_timeout"), 18)
+
+    def test_etf_recovery_never_overrides_a_limit_or_changes_the_other_workers(self):
+        api = "rt_etf_k"
+        with patch.object(gate.time, "time", return_value=2000) as clock:
+            def timeout(key=api, **kwargs):
+                return gate.failed(key, code="transport_error", transport="open_timeout", **kwargs)
+            with patch.object(gate, "_worker", return_value="relay_quotes"):
+                self.assertEqual(timeout(), 60)
+            with patch.object(gate, "_worker", return_value="etf_liquidity"):
+                clock.return_value = 2100
+                self.assertEqual(timeout("rt_idx_k"), 60)
+                self.assertEqual(timeout("fund_daily"), 60)
+                self.assertEqual(timeout(seconds=120), 120)
+                clock.return_value = 2220
+                self.assertEqual(gate.failed(api, 180, host=True, code="rate_limited"), 180)
+                self.assertEqual(timeout(), 180)
+                self.assertEqual(gate.gate_state("rt_k")[0], 180)
+                clock.return_value = 2730
+                self.assertEqual(timeout(), 60)
+                clock.return_value = 3110
+                self.assertEqual(timeout(), 18)
+                clock.return_value = 3500
+                gate.finish_request("rt_k", gate.reserve_request("rt_k",5,10)[3], "http_429", 10, 429)
+                self.assertEqual(timeout(), 60)
+                clock.return_value = 4170
+                self.assertEqual(gate.failed(api, code="transport_error", transport="reset_on_open"), 60)
 
     def test_pause_does_not_shorten_provider_holds_or_affect_other_workers(self):
         with patch.object(gate.time,"time",return_value=2000) as clock:

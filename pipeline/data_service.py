@@ -43,7 +43,7 @@ def _read():
         return {}
     if not isinstance(state, dict):
         raise ValueError("invalid shared gate")
-    for key in ("last", "host_until", "primary_until", "last_accounted"):
+    for key in ("last", "host_until", "primary_until", "last_accounted", "etf_limited_at"):
         stamp = state.get(key, 0)
         if type(stamp) not in (int, float) or not math.isfinite(stamp):
             raise ValueError("invalid gate timestamp")
@@ -323,12 +323,17 @@ def failed(api, seconds=60, host=False, *, code='rate_limited', primary=True, tr
     pause = max(60, seconds)
     if not primary:
         raise ValueError("secondary route disabled")
-    transient = (api in REALTIME_BATCHES and not host and code == "transport_error"
+    # The ETF timer has its own reserved :16/:49 slots. It never participates
+    # in the faster stock/index request spacing, including after a timeout.
+    etf = api == "rt_etf_k" and _worker() == "etf_liquidity"
+    transient = (not host and code == "transport_error"
                  and transport in ("open_timeout","read_timeout") and seconds == 60
-                 and _worker() == "relay_quotes")
+                 and (etf or (api in REALTIME_BATCHES and _worker() == "relay_quotes")))
     api = "primary:"+api
     with _edit_gate() as state:
         deadlines = state.setdefault('apis', {})
+        if etf and code == "rate_limited":
+            state["etf_limited_at"] = now
         # One isolated local timeout should not cost two more half-minute
         # slots. Preserve the full pause on a repeat, a 429, or a host hold.
         # Store this in the shared gate so process restarts cannot reset it.
@@ -337,6 +342,7 @@ def failed(api, seconds=60, host=False, *, code='rate_limited', primary=True, tr
             previous = state.get(key)
             if ((previous is None or type(previous) in (int,float) and previous <= now-300)
                     and deadlines.get(api,0) <= now and state.get("primary_until",0) <= now
+                    and (not etf or state.get("etf_limited_at", now-600) <= now-600)
                     and not any(t > now-600 for t in state.get("recent_rt_429",()))):
                 pause = 18
             state[key] = now
