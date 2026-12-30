@@ -497,16 +497,14 @@ SOURCE = re.compile(r"/(?:\?code=(?P<fund>\d{6}\.(?:OF|SH|SZ))#funds(?:-otc)?|"
 
 
 def recent_charts(store, question, answer, sources):
-    """Attach context to direct spot lookups only when the cited endpoint,
+    """Offer context whenever useful, but only when the cited endpoint,
     day and last observed number actually match. Never manufacture points
     by parsing a model's prose. Failure is local to this optional view.
     """
-    if not sources or len(question)>120 or not hasattr(store,"cache") or re.search(
-            "什么是|什么意思|怎么算|为什么|分析|公告|研报|新闻|原理|公式|计算方法|期货|预期|分位|研判",question):
+    if not sources or not hasattr(store,"cache") or visuals.text_only(question) or re.search(
+            "什么是|什么意思|怎么算|原理|公式|计算方法|期货|预期|分位",question):
         return []
-    metrics = list(dict.fromkeys(METRICS[m[0]] for m in METRIC.finditer(normalized(question))))
-    if not metrics or len(metrics)>3:
-        return []
+    requested = list(dict.fromkeys(METRICS[m[0]] for m in METRIC.finditer(normalized(question))))
     results=[]
     for source in sources[:4]:
         day, ref = source.get("date"), source.get("ref")
@@ -524,7 +522,12 @@ def recent_charts(store, question, answer, sources):
         if len(name)>56:
             name=code
         target = series.Target(kind,code,name)
-        for metric in metrics:
+        # The answer can identify an informative metric absent from the question.
+        # Only use a single unambiguous requested metric when the citation is terse.
+        metrics=list(dict.fromkeys(METRICS[m[0]] for m in METRIC.finditer(normalized(cited))))
+        if not metrics and len(requested)==1:
+            metrics=requested
+        for metric in metrics[:3]:
             if len(results)>=6:
                 return results
             key = metric

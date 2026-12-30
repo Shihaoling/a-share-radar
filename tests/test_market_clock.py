@@ -53,7 +53,28 @@ class MarketArchive(unittest.TestCase):
             path=Path(tmp)
             task=clock.history_due(path,NOW)
             self.assertEqual(task[0],CODE)
-            self.assertEqual(clock.collect(path,task,NOW,lambda p:rows(),publish),1)
+            opening=dict(rows()[0],trade_time=DAY+" 09:30:00",vol=5,amount=23)
+            self.assertEqual(clock.collect(path,task,NOW,lambda p:[opening,*rows()],publish),1)
             self.assertNotEqual(clock.history_due(path,NOW)[0],CODE)
             self.assertEqual(clock.collect(path,task,NOW,lambda p:[],publish),1)
-            self.assertEqual(len(read_packet(path/(CODE+".json"))[DAY]),240)
+            result=read_packet(path/(CODE+".json"))[DAY]
+            self.assertEqual(len(result),241)
+            self.assertEqual(result[0],[23,5])
+            self.assertEqual(result[-1],[2400023,240005])
+
+    def test_auction_is_required_once_and_checked_independently(self):
+        r=rows()
+        opening=dict(r[0],trade_time=DAY+" 09:30:00",vol=900,amount=1600)
+        self.assertFalse(clock.prefix(r,CODE,{DAY},NOW,auction=True))
+        with_open=[opening,*r,opening]
+        curve=clock.prefix(with_open,CODE,{DAY},NOW,auction=True)[DAY]
+        self.assertEqual(curve[0],[1600,900])
+        self.assertEqual(curve[1],[11600,1900])
+        self.assertFalse(clock.prefix(with_open+[dict(opening,vol=42)],CODE,{DAY},NOW,auction=True))
+        self.assertFalse(clock.prefix(with_open+[dict(opening,trade_time=DAY+" 13:00:00")],CODE,{DAY},NOW,auction=True))
+        daily=dict(date=DAY,sh_amount=2403300,sh_volume=240999)
+        self.assertTrue(clock.usable(curve,DAY,"sh",daily))
+        for bad in (curve[:-1],curve[1:]+[curve[0]],curve[:-1]+[[2390500,240100]],curve[:-1]+[[2402110,24090000]]):
+            self.assertFalse(clock.usable(bad,DAY,"sh",daily))
+        self.assertFalse(clock.usable(curve,DAY,"sz",daily))
+        self.assertFalse(clock.usable(curve,"2026-12-28","sh",daily))

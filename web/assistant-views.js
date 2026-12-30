@@ -170,7 +170,8 @@ function barList(node,c){
 
 function compare(node,charts,cards){
   const start=charts[0];
-  if(charts.length<3||!start?.points||start.bars||!start.percentile)return;
+  if(charts.length<2||!start?.points||start.bars)return;
+  if(!charts.every(c=>c.compare)&&(charts.length<3||!numeric(start.percentile)))return;
   const day=start.points.at(-1)[0];
   // Compare only the same measure on the very same date and source basis.
   // Keep the order of the question. Do not rank unrelated or stale readings.
@@ -192,7 +193,8 @@ function compare(node,charts,cards){
     button.addEventListener('click',()=>{
       const card=cards[i], thread=card.closest('.assistant-thread');
       if(!thread)return;
-      thread.scrollTop+=card.getBoundingClientRect().top-thread.getBoundingClientRect().top-8;
+      const delta=card.getBoundingClientRect().top-thread.getBoundingClientRect().top-8;
+      thread.scrollBy({top:delta,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
       card.querySelector('.av-plot')?.focus({preventScroll:true});
     });
     group.append(button);
@@ -367,6 +369,194 @@ function prose(ctx,text){
   return group;
 }
 
+
+// Values have already been aligned to trading sessions on the server. Preserve
+// nulls both in the daily distribution and the two intraday paths.
+function clockReady(view){
+  const ok=v=>numeric(v)&&v>=0;
+  const optional=v=>v===null||ok(v);
+  const list=(rows,min,max,fn)=>Array.isArray(rows)&&rows.length>=min&&rows.length<=max&&
+    rows.every((r,i)=>!!r&&fn(r,i)&&(!i||!Array.isArray(r)||r[0]>rows[i-1][0]));
+  const hm=t=>typeof t==='string'&&/^\d\d:\d\d$/.test(t);
+  return view?.layout==='clock'&&list(view.comparisons,1,3,c=>
+    Number.isInteger(c.ref)&&c.ref>0&&typeof c.name==='string'&&c.name.length<=22&&
+    stamp(c.date)&&hm(c.minute)&&ok(c.current)&&['亿元','亿股','%','家'].includes(c.unit)&&
+    list(c.history,1,20,r=>Array.isArray(r)&&stamp(r[0])&&r[0]<c.date&&optional(r[1]))&&
+    list(c.baselines,1,3,r=>typeof r.label==='string'&&ok(r.value)&&
+      Number.isInteger(r.days)&&Number.isInteger(r.observed)&&r.observed>0&&r.observed<=r.days&&r.days<=20)&&
+    list(c.trace,0,241,r=>Array.isArray(r)&&hm(r[0])&&r[0]<=c.minute&&optional(r[1])&&optional(r[2])));
+}
+
+function clockCard({node,inline},c){
+  const card=node('section','av-card av-clock');
+  const unit=c.unit;
+  function fmt(n,sign=false){
+    if(n===null)return '缺数';
+    const places=unit==='家'&&Number.isInteger(n)?0:Math.abs(n)>0&&Math.abs(n)<.01?4:2;
+    return (sign&&n>0?'+':'')+n.toLocaleString('zh-CN',{minimumFractionDigits:places,maximumFractionDigits:places});
+  }
+  function difference(n,b){
+    if(!numeric(n)||!numeric(b))return '缺少对照';
+    if(n===b)return '持平';
+    if(unit==='%')return fmt(n-b,true)+' 个百分点';
+    return b?fmt((n-b)*100/b,true)+'%':fmt(n-b,true)+unit;
+  }
+  const header=node('div','av-head');
+  const badge=node('span','av-time',c.minute+' 同刻对比');
+  header.append(node('strong','av-title',c.name),badge);
+  inline(header,'['+c.ref+']');
+  const trend=node('div','av-clock-current');
+  trend.append(node('strong','av-number',fmt(c.current)),node('span','av-metric',unit));
+  const body=node('div','av-clock-figure'),tabs=node('div','av-clock-modes');
+  const legend=node('div','av-clock-legend'),output=node('div','av-clock-values');
+  const plot=node('div','av-plot av-clock-plot'),axis=node('div','av-dates');
+  body.append(legend,output,plot,axis);
+  const rows=node('div','av-clock-rows');
+  const daily=c.history.concat([[c.date,c.current]]);
+  const other=c.history.at(-1)[0];
+  const last=c.trace.length>=3;
+  let intraday=false,selected=0,move,point,index;
+  const shortName=b=>b.days===1?(b.label==='前一交易日'?'上日':other.slice(5)):
+    b.days+' 日均值'+(b.observed<b.days?' ('+b.observed+'/'+b.days+')':'');
+  function takeaway(b,full){
+    const d=c.current-b.value;
+    const title=(b.days>1?' ':'')+shortName(b);
+    if(!d)return '与'+title+'持平';
+    const delta=unit==='%'?fmt(Math.abs(d))+' 个百分点':
+      full||!b.value?fmt(Math.abs(d))+' '+unit:fmt(Math.abs(d)*100/b.value)+'%';
+    return '比'+title+(d>0?'多 ':'少 ')+delta;
+  }
+  const long=c.baselines.at(-1);
+  const short=c.baselines[0];
+  const caption=takeaway(short,true)+(short!==long?'，'+takeaway(long,false):'')+'。';
+  const summary=node('div','av-clock-caption',caption);
+  if(unit==='%')rows.classList.add('av-clock-pct');
+  function draw(){
+    const ticks=intraday?c.trace:daily;
+    const end=ticks.length-1;
+    const width=320,height=98;
+    const step=width/ticks.length;
+    const x=i=>intraday?4+i*312/end:(i+.5)*step;
+    const values=ticks.flatMap(row=>row.slice(1)).filter(numeric);
+    const ceiling=Math.max(.000001,...values),floor=intraday?Math.min(...values):0;
+    const y=v=>ceiling===floor?height/2:height-5-(v-floor)*(height-12)/(ceiling-floor);
+    const svgPlot=svg('svg',{viewBox:'0 0 320 '+height,preserveAspectRatio:'none','aria-hidden':true});
+    function rule(yValue,cls){
+      return svg('line',{x1:0,x2:width,y1:yValue,y2:yValue,class:cls,'vector-effect':'non-scaling-stroke'});
+    }
+    const base=c.baselines[selected];
+    const lineKey=node('span','av-clock-key',intraday?c.date.slice(5):unit==='家'||unit==='%'?'同刻读数':'同刻累计');
+    const refKey=node('span','av-clock-key av-prior',intraday?other.slice(5):shortName(base));
+    legend.replaceChildren(lineKey,refKey,node('span','',unit));
+    axis.replaceChildren(node('span','',ticks[0][0].slice(-5)),node('span','',ticks[end][0].slice(-5)));
+    svgPlot.append(rule(y(floor),'av-clock-bound'));
+    if(intraday){
+      for(const j of [2,1]){
+        let d='',on=false;
+        for(let i=0;i<=end;i++){
+          const v=ticks[i][j];
+          if(!numeric(v)){on=false;continue;}
+          if(ticks[i][0]==='13:01')on=false;
+          const vertex=x(i).toFixed(2)+' '+y(v).toFixed(2);
+          if(!on&&(!numeric(ticks[i+1]?.[j])||ticks[i+1]?.[0]==='13:01')){
+            svgPlot.append(svg('circle',{cx:x(i),cy:y(v),r:1.8,fill:j===1?'currentColor':'var(--quiet)'}));
+          }
+          d+=(on?' L':' M')+vertex;
+          on=true;
+        }
+        svgPlot.append(svg('path',{d,fill:'none',class:j===1?'av-line':'av-clock-dash','vector-effect':'non-scaling-stroke'}));
+      }
+    }else{
+      const span=Math.min(42,step*.65);
+      for(let i=0;i<=end;i++){
+        const v=ticks[i][1],left=x(i)-span/2;
+        if(numeric(v)){
+          svgPlot.append(svg('rect',{x:left,y:y(v),width:span,height:Math.max(.8,y(0)-y(v)),rx:Math.min(3,span/4),
+            fill:'currentColor',opacity:i===end?1:.36}));
+        }else{
+          svgPlot.append(svg('path',{d:'M'+(x(i)-2)+' 90l4-5m-1 5l4-5',stroke:'var(--quiet)',fill:'none'}));
+        }
+      }
+      svgPlot.append(rule(y(base.value),'av-clock-dash'));
+    }
+    const cursor=svg('line',{y1:1,y2:height-3,class:'av-rule'});
+    const dot=svg('circle',{r:3.3,class:'av-dot'});
+    svgPlot.append(cursor,dot);
+    plot.replaceChildren(svgPlot);
+    plot.setAttribute('aria-valuemax',String(end));
+    plot.setAttribute('aria-label',c.name+(intraday?' 盘中累计':' 同刻历史')+'，用左右键查看读数');
+    const when=node('span'),value=node('b'),reference=node('span');
+    output.replaceChildren(when,value,reference);
+    index=-1;
+    move=i=>{
+      i=Math.max(0,Math.min(end,i));
+      if(i===index||!Number.isInteger(i))return;
+      index=i;
+      const [date,v,p]=ticks[i];
+      const b=intraday?p:base.value;
+      const t=date.slice(-5);
+      when.textContent=t;
+      value.textContent=fmt(v);
+      reference.textContent=fmt(b);
+      plot.setAttribute('aria-valuenow',String(i));
+      plot.setAttribute('aria-valuetext',t+' '+fmt(v)+unit+' 对照 '+fmt(b)+unit+' '+difference(v,b));
+      cursor.setAttribute('opacity',i!==end||intraday?1:0);
+      cursor.setAttribute('x1',x(i));cursor.setAttribute('x2',x(i));
+      dot.setAttribute('cx',x(i));dot.setAttribute('cy',numeric(v)?y(v):0);
+      dot.setAttribute('opacity',numeric(v)&&(i!==end||intraday)?1:0);
+    };
+    point=e=>{
+      const bounds=plot.getBoundingClientRect(),u=(e.clientX-bounds.left)*width/bounds.width;
+      move(intraday?Math.round((u-4)*end/312):Math.floor(u/step));
+    };
+    move(end);
+    for(const [i,b] of [...rows.children].entries())b.setAttribute('aria-pressed',String(!intraday&&i===selected));
+    for(const [i,b] of [...tabs.children].entries())b.setAttribute('aria-pressed',String(i===Number(intraday)));
+  }
+  plot.tabIndex=0;
+  plot.setAttribute('role','slider');
+  plot.setAttribute('aria-valuemin','0');
+  for(const event of ['pointerdown','pointermove'])plot.addEventListener(event,e=>point(e));
+  plot.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')move(Infinity);});
+  plot.addEventListener('blur',()=>move(Infinity));
+  plot.addEventListener('keydown',e=>{
+    const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:Infinity}[e.key];
+    if(next===undefined)return;
+    e.preventDefault();
+    move(next);
+  });
+  if(last){
+    for(const [i,title] of ['历史','分时'].entries()){
+      const b=node('button','',title);
+      b.type='button';
+      b.addEventListener('click',()=>{
+        if(intraday===!!i)return;
+        intraday=!!i;draw();
+      });
+      tabs.append(b);
+    }
+    trend.append(tabs);
+  }
+  for(const [i,b] of c.baselines.entries()){
+    const row=node('button','av-clock-row');
+    row.type='button';
+    const delta=c.current-b.value;
+    const label=shortName(b);
+    const amount=fmt(delta,true);
+    const change=difference(c.current,b.value);
+    row.setAttribute('aria-label','以'+b.label+'为基准，'+fmt(b.value)+unit+'，'+change);
+    row.append(node('span','',label),node('span','',fmt(b.value)),
+               node('span','av-gap',unit==='%'?'':amount),
+               node('strong',delta>0?'positive':delta<0?'negative':'',change));
+    row.addEventListener('click',()=>{if(intraday||i!==selected){selected=i;intraday=false;draw();}});
+    rows.append(row);
+  }
+  draw();
+  card.append(header,trend,summary,body,rows);
+  return card;
+}
+
+
 export function enhance(ctx){
   const {node,view,message,plain,inline}=ctx;
   const container=document.createDocumentFragment();
@@ -375,7 +565,16 @@ export function enhance(ctx){
   if(plots&&charts.length===1)charts=[dailyLine(charts[0])];
   const metrics=plots&&view.layout==='metrics';
   const flow=plots&&view.layout==='flow';
-  if(metrics){
+  const aligned=clockReady(view)&&view.comparisons.length===(plain.match(/\[\d{1,2}\]/g)||[]).length;
+  if(aligned){
+    const firstLine=plain.split('\n')[0];
+    const intro=node('div','av-time',firstLine);
+    container.append(intro);
+    for(const card of view.comparisons)container.append(clockCard(ctx,card));
+    const detail=node('details','av-detail');
+    detail.append(node('summary','','查看完整比较与数据口径'),prose(ctx,plain));
+    container.append(detail);
+  }else if(metrics){
     const label=node('div','av-intro');
     const known=charts.filter(c=>!c.problem);
     const shared=known.length&&known.every(c=>c.metric===known[0].metric)?known[0].metric:'';
@@ -396,7 +595,7 @@ export function enhance(ctx){
   if(plots){
     const group=node('div','av-charts');
     const cards=charts.map((c,i)=>metricCard(ctx,c,i));
-    const overview=metrics&&compare(node,charts,cards);
+    const overview=compare(node,charts,cards);
     if(overview)group.append(overview);
     const anchors=view.inline?[...container.querySelectorAll('.av-prose>div')]:[];
     for(let i=0;i<cards.length;i++){

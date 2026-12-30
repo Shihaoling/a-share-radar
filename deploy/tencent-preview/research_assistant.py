@@ -1262,7 +1262,9 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         open_pages = []
         if not view and (choices:=visuals.clarification(packet["question"],answer,used)):
             view={"choices":choices}
-        if not view and store is not None and used and not summary and page!="admin" and (
+        if visuals.text_only(packet["question"]):
+            view={k:view[k] for k in ("choices","prompt") if k in view} if view and view.get("choices") else None
+        elif not view and store is not None and used and not summary and page not in web_policy.PRIVATE_PAGES and (
                 charts:=metric_answers.recent_charts(store,packet["question"],answer,used)):
             view={"charts":charts,"inline":True}
         progress = {"steps":steps,"elapsed_ms":round((monotonic()-started)*1000),"items":items}
@@ -1367,6 +1369,12 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         return finish("当前列表没有匹配的条目。请在所需快讯或公告旁点“问助手”再试。",[])
     if store is None:
         store=snapshots(now)
+    if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
+            and packet.get("web_mode")!="on" and packet.get("suggested_skill") in
+            (None,"market","metrics","compass","valuations","flows")):
+        import research_clock
+        if aligned:=research_clock.answer(store,packet["question"],recent,emit):
+            return finish(aligned[0],aligned[1],view=aligned[2],tour=None)
     if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
             and packet.get("suggested_skill") in (None,"policy","news","market")):
         import agency_news

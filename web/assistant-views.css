@@ -152,3 +152,58 @@
   .av-about {font-size:11px}
   .av-stats.av-gap .av-stat:last-child {visibility:hidden}
 }
+
+/* Same-minute comparisons live inside the lazily loaded assistant. */
+#research-assistant .av-clock {
+  font-variant-numeric:tabular-nums;
+  font-size:13px;
+  background:linear-gradient(158deg,color-mix(in srgb,var(--accent) 6%,transparent),transparent 43%),var(--assistant-sheet);
+}
+.av-clock .av-head {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.av-clock-current {display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;margin:7px 0 8px}
+.av-clock-current .av-number {font-size:clamp(21px,7cqw,27px);letter-spacing:-.034em}
+.av-clock-current .av-metric {font-size:12px}
+.av-clock-modes {margin-left:auto;align-self:center;display:flex;gap:1px;padding:2px;border-radius:10px;background:color-mix(in srgb,var(--accent) 7%,transparent)}
+#research-assistant .av-clock button {
+  color:var(--quiet);cursor:pointer;background:transparent;border:0;font:inherit;font-size:12px;
+  margin:0;line-height:1.5;font-variant-numeric:tabular-nums;padding:5px 10px;border-radius:8px;
+  transition:background-color .16s ease,color .16s ease;
+}
+#research-assistant .av-clock button:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+#research-assistant .av-clock-modes button[aria-pressed=true] {background:var(--assistant-sheet);color:var(--accent);box-shadow:0 1px 4px #234c5e16;font-weight:620}
+.av-clock-legend,.av-clock-values {display:flex;justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--quiet);line-height:1.5}
+.av-clock-legend span:last-child {margin-left:auto}
+.av-clock-key {display:flex;align-items:center;gap:5px}
+.av-clock-key::before {content:'';width:13px;border-top:2px solid var(--accent)}
+.av-clock-key.av-prior::before {border-top:1.5px dashed var(--quiet)}
+.av-clock-values {font-size:12px;padding:4px 0 0}
+.av-clock-values b {font-size:13px;color:var(--accent)}
+.av-clock-figure .av-clock-plot {height:clamp(78px,27cqw,115px);margin:3px 0 0}
+.av-clock-dash {stroke:var(--quiet);stroke-width:1.4;stroke-dasharray:4 3;stroke-linecap:round}
+.av-clock-bound {stroke:var(--rule)}
+.av-clock-rows {display:grid;gap:2px;padding-top:7px;margin-top:6px;border-top:1px solid var(--rule)}
+#research-assistant .av-clock button.av-clock-row {
+  width:100%;text-align:right;display:grid;grid-template-columns:1.12fr 1fr 1fr 1fr;align-items:center;
+  gap:4px;padding:6px 7px;min-height:33px;color:var(--assistant-ink);font-size:clamp(12px,3.5cqw,14px);
+}
+#research-assistant .av-clock-row span:first-child {text-align:left;color:var(--quiet)}
+#research-assistant .av-clock-row:is(:hover,[aria-pressed=true]) {background:color-mix(in srgb,var(--accent) 7%,transparent)}
+#research-assistant .av-clock-row[aria-pressed=true] span:first-child {font-weight:600;color:var(--accent)}
+.av-clock-row .positive {color:var(--up)}
+.av-clock-row .negative {color:var(--down)}
+.av-clock-row .av-gap {color:var(--quiet)}
+#research-assistant .av-clock .av-clock-pct .av-clock-row {grid-template-columns:1.08fr .85fr 1.7fr}
+.av-clock-pct .av-gap {display:none}
+.av-clock-caption {line-height:1.7;font-size:13px;margin:2px 0 9px;text-wrap:pretty}
+@container answer (max-width:300px) {
+  #research-assistant .av-clock button.av-clock-row {grid-template-columns:1.25fr 1fr 1.08fr;padding:6px}
+  .av-clock-row .av-gap {display:none}
+  .av-clock-modes button {padding-inline:8px}
+}
+@media (pointer:coarse) {
+  #research-assistant .av-clock-modes button {min-height:33px}
+  #research-assistant .av-clock button.av-clock-row {min-height:38px}
+}
+@media (prefers-reduced-motion:reduce) {
+  #research-assistant .av-clock button {transition:none}
+}

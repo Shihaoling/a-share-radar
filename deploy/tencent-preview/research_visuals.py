@@ -112,9 +112,45 @@ def without_preview(answer):
     return _PREVIEW_LINE.sub("", answer).removesuffix("\n\n" + _OLD_TAB_NOTE) or answer
 
 
-def cited_charts(box, refs):
-    """Tool handles never leave the turn. Only project series actually cited in the answer."""
-    return [chart(s, box.refs[key]) for key, s in box.handles.items() if box.refs[key] in refs][:MAX_CHARTS]
+NO_CHART=r"(?:不(?:用|必|想|要|需|需要|显示|展示|画|提供|附)|别|无需|去掉|取消)(?:再|给我|生成|画|制|显示|展示|提供|使用|加|给|附|做|任何|用|带|看|以)*(?:图|可视化|曲线|折线|柱状)|(?:只|仅|纯)(?:需要|要|用|需|看|给我|给)?(?:纯)?(?:文字|文本)|(?:只|用|就)?一句话(?:回答|说明|告诉我|概括|说清|即可|就好|$)"
+
+
+def text_only(question):
+    q=re.sub(r"(?:不要|别|无需)(?:仅|只)(?:用|给|写|提供)?(?:纯)?(?:文字|文本)","",normalized(question))
+    return bool(re.search(NO_CHART,q))
+
+
+def presentation(raw,box):
+    """A model may pick a view of a known series. No model-supplied values, labels or actions."""
+    if not isinstance(raw,list) or len(raw)>MAX_CHARTS:
+        return {}
+    chosen={}
+    for item in raw:
+        if not isinstance(item,dict) or item.keys()!={"series","style"}:
+            continue
+        key=item["series"]
+        if (isinstance(key,str) and key in box.handles and item["style"] in ("trend","bars","compare")
+                and len(box.handles[key].data)>1):
+            chosen.setdefault(key,item["style"])
+    return chosen
+
+
+def cited_charts(box, refs, plan=None):
+    """Keep citation order. Unspecified series retain their domain defaults."""
+    charts=[]
+    for key,s in box.handles.items():
+        if box.refs[key] not in refs:
+            continue
+        card=chart(s, box.refs[key])
+        style=(plan or {}).get(key)
+        if style=="bars" and len(s.data)<=100:
+            card["bars"]=True
+        elif style=="trend" and len(s.data)>1:
+            card.pop("bars",None)
+        elif style=="compare":
+            card["compare"]=True
+        charts.append(card)
+    return charts[:MAX_CHARTS]
 
 
 def flow_charts(readings):

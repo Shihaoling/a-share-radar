@@ -601,7 +601,8 @@ def fill_directory(db, token, clock=shanghai_now):
     # Only after the core queue declines the turn. In session use an
     # optional :09 slot, where the feature reader already yields to repair.
     trading=570<=now.hour*60+now.minute<690 or 780<=now.hour*60+now.minute<900
-    extra=None if target(now) or trading and now.minute%10!=9 else market_clock.history_due(folder,now)
+    eligible=not target(now) or now.minute%10 in (6,9)
+    extra=market_clock.history_due(folder,now) if eligible and (not trading or now.minute%10==9) else None
     if not extra and not target(now):
         return
     # The same persistent minute budget is shared with the core index job.
@@ -663,7 +664,7 @@ def main():
                 payload = run(db, output, symbols, lambda borrow: low_priority_client(token, borrow),
                               ledger=GapLedger(state=STATE),supplement=closing_checks.fetch)
                 # Avoid competing with core or deferred requests. They always get first refusal.
-                if (payload.get("coverage",{}).get("missing_symbol_minutes")==0
+                if (market_clock.available(payload.get("coverage",{}),shanghai_now(),db)
                         or empty_intraday_slot(db,shanghai_now())):
                     fill_directory(db, token)
                 return payload

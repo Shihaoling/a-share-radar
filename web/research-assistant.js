@@ -376,7 +376,7 @@
     }
     const style=node('link');
     style.rel='stylesheet';
-    style.href='/assistant-views.css?v=b9d3caeee3bd1582'+suffix;
+    style.href='/assistant-views.css?v=36558da0d4f4231d'+suffix;
     const css=new Promise((resolve,reject)=>{
       style.onload=resolve;
       style.onerror=reject;
@@ -385,7 +385,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=128ff0b7cdabd23f'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=9c4447b88eaff364'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;

@@ -19,6 +19,8 @@ RULES="""你是观澜研究助手。围绕用户的具体问题做只读研究�
 同一资金档位两段时间比较，优先只取最长的区间，segments 会给出分段结果。每批可按顺序调用多个工具。首批把已知的读数和运算一起发，按成功读取顺序编号 S1、S2，可直接在同一批后续 calculate 引用。已有统计或 calculation_completed 已有结果不重算。最终只交 JSON {"answer":"中文答案","used_items":[]}。先回答用户的问题，再列关键数字、日期和必要的解释，默认180字以内，复杂问题可展开。每个事实附近用 [1] 这样的 ref 标注，联合计算标齐各来源，如 [1][2]。文档可在 used_items 中填已引用原文的字符串 id。不要编造引用、网址或额外数字。"""
 RULES+="\n政策与市场要闻优先查国务院国资委、国家金融监督管理总局、中国证监会、中国人民银行的相关发布。用 policy 核对原文、日期和适用范围，news 补充时注明转述。不要把地方局、海外央行或猜测写成中央机构发布，保留其他相关来源。"
 RULES+="\n先用一句话回答。多标的按原顺序逐项写，一项一段，用 **短标题** 加一两句、就近引用。即便缺少数据也要单列名称、缺少的指标或日期。涉及多个指标时尽量一次批量读取。站内会为引用的序列自动绘图，不输出图表代码、字符画或虚构数据。"
+VISUAL_RULES='\n可自主选择可视化工具，无需等用户提出画图。能帮助比较、解释趋势、识别异常时，可在最终 JSON 增加 "visuals":[{"series":"S1","style":"trend"}]。只选本轮已读且正文引用的序列。趋势用 trend，分日变化用 bars，同指标同口径的多标的对照给各序列标 compare。无需提供图形数据、代码或文字图。尊重只要文字的要求。'
+RULES+=VISUAL_RULES
 PLAN_PROMPT=RULES+"""
 先区分问题在问原理，还是在问特定对象、日期或实际变化。纯概念和假设情形直接解释，不拉取行情，不套入当前市场。问多个指标时，按提问顺序每项一句，写明看什么、怎样理解。问单一原理通常用一两句讲清关键条件，不用同义句重复，不另加总结。用户要求例子或详细推导时再展开，假设数值须标明。
 涉及具体读数、实际原因或历史比较时，直接调用所需工具，不输出计划。剔除前N个用一次 exclude 即给出剔除前后合计、均值和日期，不另查 sum、mean、list。只有纯概念、闲聊、澄清或超出范围的问题可以直接回答。"""
@@ -81,6 +83,8 @@ def _citation_text(text):
 def _clean(value,box,validate):
     allowed={c["id"] for cards in box.cards.values() for c in cards if c.get("id")}
     result=validate(value,allowed_items=allowed,source_refs={str(i["ref"]) for i in box.sources})
+    if styles:=visuals.presentation(value.get("visuals"),box):
+        result["visuals"]=styles
     text=result["answer"]=_citation_text(result["answer"])
     if UNSAFE.search(text) or re.search(r"<(?:think|tool_call|function|reasoning)|reasoning_content|tool_call_id|https?://|\[[0-9]{4,}\]",text,re.I):
         raise ValueError("invalid_analysis")
@@ -103,7 +107,7 @@ def _final(box,finish,result):
     refs={int(i) for i in CITE.findall(text)}
     used=[s for s in box.sources if s["ref"] in refs]
     view={}
-    if charts:=visuals.cited_charts(box,refs):
+    if charts:=visuals.cited_charts(box,refs,plan=result.get("visuals")):
         view["charts"]=charts
     if choices:=visuals.tool_choices(box,text):
         view["choices"]=choices
@@ -196,6 +200,9 @@ FINAL_PROMPT="""你是观澜研究助手。所需的数据和运算已经完成�
 
 
 FINAL_PROMPT+="\n逐个核对原问题的标的，每项独立成段，先写 **标的名**。缺值要点名，不遗漏。引用的序列由网站自动配图。"
+
+
+FINAL_PROMPT+=VISUAL_RULES
 
 
 def _scope(text):

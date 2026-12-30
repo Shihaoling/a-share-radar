@@ -405,6 +405,11 @@ class MetricAnswers(unittest.TestCase):
         self.assertFalse(render(text,href="https://untrusted.invalid/"))
         self.assertFalse(render(text,date="2024-12-30"))
         self.assertFalse(render(text,ref=2))
+        # The analyst can introduce a helpful metric without a chart keyword in the query.
+        q="分析沪深300近期表现"
+        self.assertEqual(answers.recent_charts(store,q,text,[source])[0]["points"][-1],["2024-12-31",14.41])
+        self.assertFalse(answers.recent_charts(store,q+" 只要文字",text,[source]))
+        self.assertFalse(answers.recent_charts(store,q,text.replace("14.41","18.40"),[source]))
 
     def test_other_questions_retain_their_own_routes(self):
         for q in ("银行股为什么PE低","分析近三年的沪深300与银行的股息率",

@@ -9,7 +9,10 @@ from research_valuation import read_packet
 # A-share indices only. Never add a component index to a total-market index.
 CODES = ("000002.SH","399107.SZ")
 LABELS = tuple(f"{m//60:02d}:{m%60:02d}" for m in (*range(571,691),*range(781,901)))
-SESSION = frozenset((*LABELS,"09:30","13:00"))
+# SXData reports the opening auction separately. Use the 241 observations in order,
+# leaving the lunch gap without a synthetic 13:00 tick.
+TAPE=("09:30",*LABELS)
+SESSION = frozenset((*TAPE,"13:00"))
 FIELDS = ("date","as_of","settled","advancing","flat","declining","advancing_pct",
           "sh_amount","sz_amount","sh_volume","sz_volume","trading_volume","trading_amount")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:00(?:\+08:00)?$")
@@ -51,7 +54,7 @@ def valid_number(n):
     return type(n) in (int,float) and math.isfinite(n) and 0<=n<1e14
 
 
-def prefix(rows,code,days,now):
+def prefix(rows,code,days,now,*,auction=False):
     """Sum end-labelled one-minute increments once, stopping at the first missing bar."""
     raw={}
     for r in rows:
@@ -73,11 +76,16 @@ def prefix(rows,code,days,now):
     result={}
     for day,row in raw.items():
         # Do not silently omit a separately labelled auction.
-        if any(row.get(hm) not in (None,[0,0]) for hm in ("09:30","13:00")):
+        if "13:00" in row and row["13:00"]!=[0,0]:
+            continue
+        if auction:
+            if not row.get("09:30") or min(row["09:30"])<=0:
+                continue
+        elif "09:30" in row and row["09:30"]!=[0,0]:
             continue
         a=v=0
         series=[]
-        for hm in LABELS:
+        for hm in TAPE if auction else LABELS:
             if not row.get(hm):
                 break
             x,y=row[hm]
@@ -87,6 +95,38 @@ def prefix(rows,code,days,now):
         if series and a>0 and v>0:
             result[day]=series
     return result
+
+
+def available(coverage,now,db):
+    """If all outstanding tasks are waiting for their own retry, use that free
+    interval as well. The shared one-minute gate is still enforced by the caller."""
+    if coverage.get("missing_symbol_minutes")==0:
+        return True
+    if now.hour<15 or now.minute%10 not in (6,9):
+        return False
+    return not db.execute("SELECT 1 FROM minute_recovery_tasks WHERE complete=0 AND retry_at<=? LIMIT 1",
+                          (now.timestamp(),)).fetchone()
+
+
+def usable(curve,day,exchange,base):
+    """A complete prefix alone cannot establish the exchange universe or units.
+    Check both totals against an independent publication for that exact date."""
+    if not (isinstance(curve,list) and len(curve)==len(TAPE) and exchange in ("sh","sz")
+            and isinstance(base,dict) and base.get("date")==day):
+        return False
+    a=v=0
+    for pair in curve:
+        if not (type(pair) is list and len(pair)==2 and all(valid_number(x) for x in pair)
+                and pair[0]>=a and pair[1]>=v):
+            return False
+        a,v=pair
+    # Daily equity tables can include fixed-price after-hours trades. They are
+    # used for a scale/coverage check only, never substituted into an intraday curve.
+    for value,field in ((a,"amount"),(v,"volume")):
+        expected=base.get(exchange+"_"+field)
+        if not valid_number(expected) or not expected or abs(value/expected-1)>.01:
+            return False
+    return True
 
 
 def history_due(folder,now):
@@ -103,7 +143,7 @@ def history_due(folder,now):
         if (check.get("retry",0)>now.timestamp() and (check.get("error") or check.get("through")==end)):
             continue
         data=read_packet(folder/(code+".json"))
-        missing=[d for d in days if len(data.get(d,[]))!=240]
+        missing=[d for d in days if len(data.get(d,[]))!=len(TAPE)]
         if not missing:
             continue
         if check.get("through")==end and check.get("at",0)>now.timestamp()-3600:
@@ -128,7 +168,7 @@ def collect(folder,task,now,request,publish):
                          "retry":now.timestamp()+max(300,exc.retry_seconds or 0)}
             publish(path,state)
         raise
-    received=prefix(rows,code,set(days),now) if len(rows)<limit else {}
+    received=prefix(rows,code,set(days),now,auction=True) if len(rows)<limit else {}
     cache=folder/(code+".json")
     existing=read_packet(cache)
     data={d:existing[d] for d in days if d in existing}
@@ -137,7 +177,7 @@ def collect(folder,task,now,request,publish):
             data[day]=curve
     if data and data!=existing:
         publish(cache,data)
-    ready=sum(len(curve)==240 for curve in data.values())
+    ready=sum(len(curve)==len(TAPE) for curve in data.values())
     # Counts and field names are safe diagnostics. Keep raw source payloads private.
     note={"through":days[0],"at":now.timestamp(),"rows":len(rows),"days":ready,
           "latest":len(data.get(days[0],[])), "retry":now.timestamp()+(3600 if rows else 7200)}
