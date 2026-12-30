@@ -118,6 +118,34 @@ def confirmed_stock_minutes(db, code, day, cutoff):
     return {day+"T"+m:(day+"T"+m+":00+08:00",bars[m]) for m in wanted}
 
 
+def same_day_stock_minutes(db, code, day, cutoff, quote):
+    """A complete, separately dated rt_min_daily curve before bulk publication."""
+    if cutoff[:16]<day+"T15:02" or not code.endswith((".SH",".SZ",".BJ")):
+        return {}
+    try:
+        row=db.execute("SELECT body FROM stock_day_curves WHERE day=? AND code=?",(day,code)).fetchone()
+        if not row:
+            return {}
+        values=json.loads(row[0])
+        if not isinstance(values,list) or len(values)!=241:
+            return {}
+        if not all(finite(v) and 0<v<1e12 for v in values[1:]):
+            return {}
+        closed=db.execute("SELECT close FROM bars WHERE kind='stock' AND code=? AND day=?",(code,day)).fetchone()
+        end=closed[0] if closed else None
+        if not closed and quote.get("quote_date")==day:
+            tick=observation(quote.get("quote_timestamp"),quote.get("price"),day)
+            if tick and tick[0]<=cutoff and tick[0][11:16]=="15:00":
+                end=tick[1]
+        if not finite(end) or abs(end-values[-1])>=.0001:
+            return {}
+    except (sqlite3.OperationalError,ValueError,TypeError):
+        return {}
+    moments=("09:30",*SESSION_MINUTES)
+    return {day+"T"+m:(day+"T"+m+":00+08:00",v) for m,v in zip(moments,values)
+            if finite(v) and 0<v<1e12}
+
+
 def session_samples(store, days, *, indices=True):
     """Read each feed once. Break ties in favour of observed ticks, then the later display feed."""
     packets = []
@@ -270,6 +298,11 @@ class IntradayCharts:
         # Select one coherent source for a completed period. Opening auction
         # is separate and the 13:00 boundary is never an invented 241st bar.
         confirmed=confirmed_stock_minutes(db,code,day,cutoff) if kind=="stock" and latest else {}
+        secondary=False
+        if kind=="stock" and latest and len(confirmed)<240:
+            if daily:=same_day_stock_minutes(db,code,day,cutoff,quote):
+                confirmed=daily
+                secondary=True
         if confirmed:
             end=max(confirmed)
             latest={**confirmed,**{k:r for k,r in latest.items() if k>end and k<=day+"T15:00"}}
@@ -286,7 +319,8 @@ class IntradayCharts:
             n=len(confirmed)-int(day+"T09:30" in confirmed)
             out["minute_coverage"]=dict(observed=known,expected=len(expected),confirmed=n)
             if n==240:
-                out["basis"]="正式分钟收盘价 240/240"
+                out["basis"]=("当日分钟收盘价" if secondary else "正式分钟收盘价")+" 240/240"
+                out["minute_source"]="rt_min_daily" if secondary else "stk_mins"
             elif expected:
                 label="上午正式分钟，午后实采" if n and hm>="13:00" else "上午正式分钟" if n else "实时采样与补采"
                 out["basis"]=f"{label} {known}/{len(expected)}"

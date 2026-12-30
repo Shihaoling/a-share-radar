@@ -69,6 +69,35 @@ class IntradayChartTests(unittest.TestCase):
             self.assertEqual(len(read(NOW)["points"]),121)
             self.assertEqual(read(close)["points"][-1][1],12.33)
 
+    def test_early_curve_needs_all_minutes_and_independent_close_and_cannot_supplant_archive(self):
+        import stock_opportunities as spare
+        from stock_minute_recovery import SCHEMA,MINUTES
+        t=NOW.replace(hour=15,minute=6)
+        day,code=str(t.date()),"600000.SH"
+        q=dict(quote_date=day,quote_timestamp=day+"T15:00:09+08:00",price=11)
+        sample=[dict(ts_code=code,freq="1MIN",time=day+" "+m+":00",close=11) for m in ("09:30",*MINUTES)]
+        with closing(self.store.db()) as db,db:
+            db.executescript(SCHEMA)
+            db.execute("INSERT INTO chart_points VALUES('stock',?,?,?,?,?)",
+                       (code,day,day+"T09:31",day+"T09:31:47+08:00",12))
+            def chart():
+                return self.store.intraday.render(db,"stock",code,q,t)
+            self.assertEqual(spare.repair(db,code,t,sample[:-1]),(239,238))
+            self.assertEqual(chart()["minute_coverage"]["confirmed"],0)
+            self.assertEqual(spare.repair(db,code,t,sample),(240,1))
+            self.assertEqual(chart()["minute_source"],"rt_min_daily")
+            self.assertEqual(chart()["points"][1][1],11)
+            self.assertEqual(db.execute("select count(*) from stock_history_jobs").fetchone()[0],0)
+            q["price"]=12
+            self.assertNotIn("minute_source",chart())
+            db.execute("INSERT INTO bars VALUES('stock',?,?,11,11,0,'daily')",(code,day))
+            self.assertEqual(chart()["minute_source"],"rt_min_daily")
+            db.executemany("INSERT INTO stock_history_minutes VALUES(?,?,?,?)",
+                           [(day,code,m,11 if m=="15:00" else 10) for m in ("09:30",*MINUTES)])
+            db.execute("INSERT INTO stock_history_jobs VALUES(?,?,1,2,240,'complete')",(day,code))
+            self.assertEqual(chart()["minute_source"],"stk_mins")
+            self.assertEqual(chart()["points"][1][1],10)
+
     def test_archives_source_heat_without_inventing_an_index_level(self):
         code='885864.TI'; path=self.store.out/'sector-heat-samples.json'
         base={'ts_code':code,'data_type':'概念板块','trade_date':'20261119'}

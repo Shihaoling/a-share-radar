@@ -144,13 +144,14 @@ def choose(db, now, codes, watched, state):
     return min(order)[-1] if order else None
 
 
-def completed(rows, code, now):
+def completed(rows, code, now, *, auction=False):
     """Strictly end-labelled, dated 1MIN bars only. Reject conflicts and other instruments."""
     day=now.date().isoformat()
+    allowed=stock.MINUTES+("09:30",) if auction else stock.MINUTES
     sample=[]
     for row in rows:
         if (not isinstance(row,dict) or row.get("ts_code")!=code or str(row.get("freq","")).upper()!="1MIN"
-                or not isinstance(row.get("time"),str) or row["time"][11:16] not in stock.MINUTES
+                or not isinstance(row.get("time"),str) or row["time"][11:16] not in allowed
                 or row["time"][11:16]>now.strftime("%H:%M")):
             continue
         sample.append({"ts_code":code,"trade_time":row["time"],"close":row.get("close")})
@@ -160,12 +161,24 @@ def completed(rows, code, now):
 def repair(db,code,now,rows):
     # Distinguish a live supplement from the independent after-hours reconciliation.
     day=now.date().isoformat()
-    bars=completed(rows,code,now)
+    closed=now.hour*60+now.minute>=902
+    bars=completed(rows,code,now,auction=closed)
+    opening=bars.pop((code,"09:30"),None)
     before=db.total_changes
     with db:
         db.executemany("INSERT OR IGNORE INTO chart_points VALUES('stock',?,?,?,?,?)",(
             (c,day,day+'T'+m,day+'T'+m+':00+08:00',price) for (c,m),price in bars.items()))
-    return len(bars),db.total_changes-before
+        added=db.total_changes-before
+        if closed and len(bars)==len(stock.MINUTES):
+            # Separate from both live ticks and the independently reconciled
+            # stk_mins archive. This must never mark a batch job as completed.
+            db.execute("""CREATE TABLE IF NOT EXISTS stock_day_curves(
+                day TEXT,code TEXT,body TEXT NOT NULL,PRIMARY KEY(day,code)) WITHOUT ROWID""")
+            values=[opening]+[bars[code,m] for m in stock.MINUTES]
+            db.execute("DELETE FROM stock_day_curves WHERE day<?",((now.date()-timedelta(days=10)).isoformat(),))
+            db.execute("INSERT OR REPLACE INTO stock_day_curves VALUES(?,?,?)",
+                       (day,code,json.dumps(values,separators=(",",":"),allow_nan=False)))
+    return len(bars),added
 
 
 def archive_job(db,now,codes):
@@ -308,7 +321,8 @@ def dispatch(state,now):
             except _Failure as exc:
                 if now.hour>=15:
                     record.pop("pending_check",None)
-                    if not retry and exc.deferred and exc.code in ("slot_expired","relay_busy","collector_busy","shared_spacing"):
+                    if not retry and exc.deferred and exc.code in (
+                            "slot_expired","relay_busy","collector_busy","shared_spacing","budget_exhausted"):
                         record["pending_check"]=now.timestamp()
                     record["last_probe"]=[now.isoformat(timespec="seconds"),exc.code]
                     publish(path,record)
