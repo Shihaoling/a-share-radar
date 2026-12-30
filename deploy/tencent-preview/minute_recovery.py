@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 import index_minute_checks as closing_checks
 import index_live_checks as live_checks
+import market_clock
 
 from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import primary_token, credential_matches, gate_state
@@ -596,12 +597,11 @@ def fill_directory(db, token, clock=shanghai_now):
     now = clock()
     if not token or not credential_matches(token):
         return
-    import market_clock
     folder=STATE/"relay/market-clock"
     # Only after the core queue declines the turn. In session use an
     # optional :09 slot, where the feature reader already yields to repair.
     trading=570<=now.hour*60+now.minute<690 or 780<=now.hour*60+now.minute<900
-    extra=None if trading and now.minute%10!=9 else market_clock.history_due(folder,now)
+    extra=None if target(now) or trading and now.minute%10!=9 else market_clock.history_due(folder,now)
     if not extra and not target(now):
         return
     # The same persistent minute budget is shared with the core index job.
