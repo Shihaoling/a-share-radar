@@ -23,6 +23,19 @@ def closing_probe(now):
     return None
 
 
+def flow_waiting(now, gate):
+    """Only yield to a running background repair. A killed job releases
+    its turn no later than the existing 56-second paging budget.
+    """
+    if 8<=now.hour<15:
+        return False
+    try:
+        hint=json.loads((Path(gate).parent/"capital-flows/history-slot.json").read_bytes())
+        return 0<=now.timestamp()-hint["at"]<56
+    except (OSError,ValueError,TypeError,KeyError):
+        return False
+
+
 def repair_turn(now, gate, gap=0, *, flows=False):
     """Defer background starts which would occupy a due closing repair.
 

@@ -175,6 +175,40 @@ class TestIdleRepair(unittest.TestCase):
         self.assertFalse(self.worker.allowed(self.now.replace(hour=14)))
         self.assertFalse(self.worker.allowed(self.now.replace(minute=18)))
 
+    def test_stock_limit_terminal_and_no_other_feed_change(self):
+        samples=sample_rows()
+        calls=[]
+        def page(query,*args):
+            calls.append((query["limit"],query["offset"]))
+            return samples[query["offset"]:query["offset"]+query["limit"]]
+        for fetch in (lambda:self.worker.domestic(DAY,self.root,self.now,"test",page),
+                      lambda:capital_flows.all_rows(lambda api,q:page(q),"moneyflow",{})):
+            calls.clear()
+            self.assertTrue(fetch())
+            self.assertEqual(calls,[(6000,0),(6000,len(samples))])
+        calls.clear()
+        capital_flows.all_rows(lambda api,q:page(q),"moneyflow_ind_ths",{})
+        self.assertEqual(calls,[(2500,0),(2500,2500),(2500,len(samples))])
+
+    def test_hint_visible_only_during_the_a_share_read_even_if_deferred(self):
+        from datetime import timedelta
+        from history_cadence import flow_waiting
+        from pipeline.stock_api import _Failure
+        gate=self.root/"relay/rate-gate.json"
+        cache=gate.parent/"capital-flows"
+        def busy(*args):
+            self.assertTrue(flow_waiting(self.now,gate))
+            self.assertFalse(flow_waiting(self.now-timedelta(seconds=1),gate))
+            self.assertFalse(flow_waiting(self.now+timedelta(seconds=56),gate))
+            raise _Failure("collector_busy",deferred=True)
+        def south(d):
+            self.assertFalse(flow_waiting(self.now,gate))
+            return {"date":d,"closed":True}
+        result=self.worker.run(self.root,cache,"stub",clock=lambda:self.now,read_a=busy,read_south=south)
+        self.assertFalse(flow_waiting(self.now,gate))
+        self.assertEqual(result["jobs"]["a"][1],"collector_busy")
+        self.assertEqual(result["coverage"],dict(a=26,south=27))
+
     def test_replay_confirmed_page_and_never_release_truncation(self):
         from pipeline.stock_api import _Failure
         samples=sample_rows()

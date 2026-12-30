@@ -84,7 +84,7 @@ def fetch(params,deadline,fields):
 
 def domestic(day,cache,now,fields,reader=fetch):
     """Persist a verified page between windows, never publish until a terminal page."""
-    from capital_flows import PAGE
+    from capital_flows import MONEYFLOW_PAGE
     path=cache/"partial"/(day+".json")
     partial=read_packet(path)
     rows=partial.get("rows",[]) if (partial.get("day")==day and
@@ -94,7 +94,7 @@ def domestic(day,cache,now,fields,reader=fetch):
         rows,ids=[],set()
     deadline=monotonic()+56
     for _ in range(4):
-        query={"trade_date":day.replace("-",""),"limit":PAGE,"offset":len(rows)}
+        query={"trade_date":day.replace("-",""),"limit":MONEYFLOW_PAGE,"offset":len(rows)}
         page=reader(query,deadline,fields)
         if not page:
             result=flows.domestic(rows,day)
@@ -102,7 +102,7 @@ def domestic(day,cache,now,fields,reader=fetch):
                 path.unlink(missing_ok=True)
             return result
         unique={r.get("ts_code") for r in page}
-        if (len(page)>PAGE or len(unique)!=len(page) or not all(isinstance(c,str) and c for c in unique)
+        if (len(page)>MONEYFLOW_PAGE or len(unique)!=len(page) or not all(isinstance(c,str) and c for c in unique)
                 or ids.intersection(unique) or any(r.get("trade_date")!=query["trade_date"] for r in page)
                 or len(rows)+len(page)>10000):
             path.unlink(missing_ok=True)
@@ -131,7 +131,17 @@ def run(quotes,cache,fields,*,clock=shanghai_now,read_a=domestic,read_south=flow
     for side,day in jobs.items():
         key=side+day
         try:
-            row=read_south(day) if side=="south" else read_a(day,cache,now,fields)
+            if side=="south":
+                row=read_south(day)
+            else:
+                # Only the two background archive workers look at this hint.
+                # Neither a realtime request nor a closing sweep waits on it.
+                hint=cache/"history-slot.json"
+                publish(hint,{"at":now.timestamp(),"day":day})
+                try:
+                    row=read_a(day,cache,now,fields)
+                finally:
+                    hint.unlink(missing_ok=True)
             if not row or row.get("date")!=day:
                 raise ValueError("unconfirmed")
             updates.append(dict(date=day,**{side:row}))

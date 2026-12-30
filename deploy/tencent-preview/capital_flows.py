@@ -37,6 +37,9 @@ SOURCE = {"moneyflow": "个股资金流向", "moneyflow_ind_ths": "同花顺行�
 KINDS = ("stock", "sector", "index", "fund")
 BUCKETS = [f"{i:02d}" for i in range(100)] + ["intl"]
 PAGE = 2500
+# Tushare moneyflow (doc 170) allows 6,000 rows. The forward may impose a
+# smaller cap, so even a short response must be followed by a terminal read.
+MONEYFLOW_PAGE = 6000
 
 
 def request(api, params):
@@ -47,12 +50,13 @@ def request(api, params):
 
 def all_rows(fetch, api, params):
     rows, seen = [], set()
+    size = MONEYFLOW_PAGE if api == "moneyflow" else PAGE
     while len(rows) < 20000:
-        page = fetch(api, {**params, "limit": PAGE, "offset": len(rows)})
+        page = fetch(api, {**params, "limit": size, "offset": len(rows)})
         if not page:
             return rows
         identifiers = [(r.get("ts_code") or r.get("con_code"), r.get("trade_date")) for r in page]
-        if len(page) > PAGE or seen.intersection(identifiers) or len(set(identifiers)) != len(identifiers):
+        if len(page) > size or seen.intersection(identifiers) or len(set(identifiers)) != len(identifiers):
             raise _Failure("invalid_pagination")
         rows.extend(page)
         seen.update(identifiers)
