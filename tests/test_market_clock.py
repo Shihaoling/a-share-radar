@@ -62,6 +62,44 @@ class MarketArchive(unittest.TestCase):
             self.assertEqual(result[0],[23,5])
             self.assertEqual(result[-1],[2400023,240005])
 
+    def test_extended_window_only_at_night_and_preserves_complete_sessions(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            now=NOW.replace(hour=23)
+            days=list(clock.sessions(now.date(),61))
+            values=[[i+1,i+1] for i in range(241)]
+            for code in clock.CODES:
+                publish(path/(code+".json"),{d:values for d in days[:21]})
+            self.assertIsNone(clock.history_due(path,NOW))
+            task=clock.history_due(path,now)
+            self.assertEqual(task,(CODE,days,days[21:41]))
+            def get(params):
+                self.assertEqual(params["start_date"][:10],days[40])
+                self.assertEqual(params["end_date"][:10],days[21])
+                return [dict(ts_code=CODE,trade_time=d+" "+hm+":00",amount=25,vol=4,close=6)
+                        for d in task[2] for hm in clock.TAPE]
+            self.assertEqual(clock.collect(path,task,now,get,publish),41)
+            self.assertEqual(read_packet(path/(CODE+".json"))[DAY],values)
+            self.assertEqual(clock.history_due(path,now)[0],clock.CODES[1])
+            publish(path/(clock.CODES[1]+".json"),{d:values for d in days})
+            self.assertIsNone(clock.history_due(path,now+timedelta(minutes=2)))
+            n=now+timedelta(minutes=3)
+            next_task=clock.history_due(path,n)
+            self.assertEqual(next_task,(CODE,days,days[41:]))
+            clock.collect(path,next_task,n,lambda args:[],publish)
+            self.assertIsNone(clock.history_due(path,n+timedelta(minutes=10)))
+            self.assertEqual(len(read_packet(path/(CODE+".json"))),41)
+
+    def test_scattered_holes_never_fetch_a_multi_month_response(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            now=NOW.replace(hour=22)
+            days=list(clock.sessions(now.date(),61))
+            values=[[i+1,i+1] for i in range(241)]
+            for code in clock.CODES:
+                publish(path/(code+".json"),{d:values for d in days[1:-1]})
+            self.assertEqual(clock.history_due(path,now)[2],[days[0]])
+
     def test_auction_is_required_once_and_checked_independently(self):
         r=rows()
         opening=dict(r[0],trade_time=DAY+" 09:30:00",vol=900,amount=1600)

@@ -237,7 +237,15 @@ def listed_constituents(packet, retired, hk_names, day):
             any(not isinstance(r,dict) or not isinstance(r.get("code"),str) for r in rows)):
         return packet
     current=packet.get("method") in ("ths_member","index_member_all")
-    valid=[r for r in rows if not current or r["code"] not in retired]
+    # An obsolete SH/SZ alias sometimes remains in the current constituent
+    # list but has no six-digit entry in the listing master. Require BOTH
+    # the non-trading alias and an explicit delisting label. Ordinary codes
+    # (including stocks in a delisting period) still require dated evidence.
+    def obsolete(row):
+        return (re.fullmatch(r"T[0-9]{5}\.S[HZ]",row["code"]) and
+                isinstance(row.get("name"),str) and
+                row["name"].strip().endswith(("(退市)","（退市）")))
+    valid=[r for r in rows if not current or r["code"] not in retired and not obsolete(r)]
     if not valid:
         return packet
     valid=[{**r,"name":hk_names[r["code"]]} if r["code"] in hk_names and
@@ -316,7 +324,7 @@ class Directory:
         self.hk_names={r[0]:r[1] for r in index.get("HK",[]) if isinstance(r,list) and len(r)>=2
                        and isinstance(r[0],str) and re.fullmatch(r"\d{5}\.HK",r[0])
                        and isinstance(r[1],str) and r[1].strip()}
-        if self.retired or self.hk_names:
+        if self.retired or self.hk_names or self.listing_version is None:
             for file in self.members.glob("*.json"):
                 if file.stem not in self.known:
                     continue

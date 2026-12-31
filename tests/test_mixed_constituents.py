@@ -64,6 +64,19 @@ class CrossMarket(unittest.TestCase):
             seen.update(rows)
         self.assertCountEqual(seen,codes)
 
+    def test_obsolete_alias_needs_both_the_marker_and_retirement_label(self):
+        from sector_directory import listed_constituents
+        current=[dict(code="600001.SH",name="示例(退市)"),dict(code="T00099.SH",name="待确认"),
+                 dict(code="000010.SZ",name="退市整理"),dict(code="000012.SZ",name=None)]
+        retired=[dict(code="T00210.SH",name="示例(退市)"),dict(code="T00213.SZ",name="示例（退市） ")]
+        data=dict(status="ready",method="index_member_all",members=current+retired,checked_at=DAY,expected_count=6)
+        result=listed_constituents(data,{}, {},DAY)
+        self.assertEqual(result["members"],current)
+        self.assertEqual((result["source_member_count"],result["expected_count"]),(6,4))
+        self.assertEqual(len(data["members"]),6)
+        for other in (dict(data,method="index_weight"),dict(data,status="partial")):
+            self.assertIs(listed_constituents(other,{}, {},DAY),other)
+
     def test_only_confirmed_past_delistings_leave_a_current_unweighted_roster(self):
         from sector_directory import Directory,publish,listed_constituents,mapping
         from closing_universe import MEMBERSHIP_FILE

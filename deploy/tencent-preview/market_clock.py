@@ -12,6 +12,10 @@ LABELS = tuple(f"{m//60:02d}:{m%60:02d}" for m in (*range(571,691),*range(781,90
 # SXData reports the opening auction separately. Use the 241 observations in order,
 # leaving the lunch gap without a synthetic 13:00 tick.
 TAPE=("09:30",*LABELS)
+# One anchor and sixty earlier sessions. Large initial repairs share only
+# idle night turns. A single request always fits below the provider row cap.
+HORIZON=61
+WINDOW=20
 SESSION = frozenset((*TAPE,"13:00"))
 FIELDS = ("date","as_of","settled","advancing","flat","declining","advancing_pct",
           "sh_amount","sz_amount","sh_volume","sz_volume","trading_volume","trading_amount")
@@ -135,7 +139,8 @@ def history_due(folder,now):
     if not latest:
         return None
     end=latest.isoformat()
-    days=list(sessions(latest,21))
+    days=list(sessions(latest,HORIZON))
+    active=days if now.hour>=22 or now.hour<7 else days[:21]
     marker=read_packet(folder/"index-status.json")
     tasks=[]
     for code in CODES:
@@ -143,12 +148,17 @@ def history_due(folder,now):
         if (check.get("retry",0)>now.timestamp() and (check.get("error") or check.get("through")==end)):
             continue
         data=read_packet(folder/(code+".json"))
-        missing=[d for d in days if len(data.get(d,[]))!=len(TAPE)]
+        missing=[d for d in active if not isinstance(data.get(d),list) or len(data[d])!=len(TAPE)]
         if not missing:
             continue
-        if check.get("through")==end and check.get("at",0)>now.timestamp()-3600:
+        if (check.get("through")==end and check.get("at",0)>now.timestamp()-3600
+                and not check.get("advance")):
             continue
-        tasks.append((check.get("at",0),code,days,missing))
+        # Bound calendar span, not just the number of missing dates. Scattered
+        # gaps on either side of a complete month cannot fit in one response.
+        start=active.index(missing[0])
+        chunk=set(active[start:start+WINDOW])
+        tasks.append((check.get("at",0),code,days,[d for d in missing if d in chunk]))
     return min(tasks)[1:] if tasks else None
 
 
@@ -168,19 +178,25 @@ def collect(folder,task,now,request,publish):
                          "retry":now.timestamp()+max(300,exc.retry_seconds or 0)}
             publish(path,state)
         raise
-    received=prefix(rows,code,set(days),now,auction=True) if len(rows)<limit else {}
+    received=prefix(rows,code,set(missing),now,auction=True) if len(rows)<limit else {}
     cache=folder/(code+".json")
     existing=read_packet(cache)
-    data={d:existing[d] for d in days if d in existing}
+    data={d:existing[d] for d in days if isinstance(existing.get(d),list)}
     for day,curve in received.items():
         if len(curve)>=len(data.get(day,[])):
             data[day]=curve
     if data and data!=existing:
         publish(cache,data)
-    ready=sum(len(curve)==len(TAPE) for curve in data.values())
+    def complete(series):
+        return isinstance(series,list) and len(series)==len(TAPE)
+    ready=sum(complete(curve) for curve in data.values())
     # Counts and field names are safe diagnostics. Keep raw source payloads private.
     note={"through":days[0],"at":now.timestamp(),"rows":len(rows),"days":ready,
           "latest":len(data.get(days[0],[])), "retry":now.timestamp()+(3600 if rows else 7200)}
+    if (ready<len(days) and missing and all(complete(received.get(d)) for d in missing)):
+        # A completed chunk of a larger repair can yield to the next one.
+        # Any interrupted/partial/empty response keeps the normal backoff.
+        note.update(advance=True,retry=now.timestamp()+180)
     if rows and isinstance(rows[0],dict):
         note["fields"]=sorted(set(rows[0]) & {"ts_code","trade_time","close","amount","vol"})
         note["legible"]=sum(1 for r in rows if isinstance(r,dict) and r.get("ts_code")==code
