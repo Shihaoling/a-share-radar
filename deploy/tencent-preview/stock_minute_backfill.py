@@ -273,6 +273,41 @@ def counts(db,day):
     return n,done
 
 
+def review_delay(db,day,batch,stamp):
+    """One independent, previously cooled group per minute at most.
+
+    A confirmed repeat of a carried BJ close should not renew a 35-minute
+    wait on *other* stocks whose own first wait has elapsed. Only recognise
+    a second, identical packet with complete evidence for every open name.
+    A new discrepancy or any change keeps the full date-wide pause.
+    """
+    normal=2100
+    if not batch or any(attempt!=1 or not code.endswith(".BJ") for code,_,_,attempt in batch):
+        return normal
+    group={c for c,*_ in batch}
+    repeat=set()
+    due=[]
+    pending=db.execute("""SELECT j.code,j.attempt,j.retry,p.at,p.previous,p.reported,r.at
+        FROM jobs j LEFT JOIN close_issues p ON p.day=j.day AND p.code=j.code
+        LEFT JOIN close_rechecks r ON r.day=j.day AND r.code=j.code AND r.at=p.at
+        WHERE j.day=? AND j.body IS NULL""",(day,))
+    for code,n,retry,at,previous,reported,recheck in pending:
+        if (not code.endswith(".BJ") or type(at) is not int or at<=0 or type(retry) is not int
+                or not books.positive(previous) or previous!=reported or n not in (1,2)):
+            return normal
+        if n==1:
+            if recheck or retry<at+normal:
+                return normal
+            due.append(retry)
+        elif not recheck or retry<at+21600:
+            return normal
+        elif code in group and at==stamp:
+            repeat.add(code)
+    if not due or repeat!=group:
+        return normal
+    return min(normal,max(60,min(due)-stamp))
+
+
 def ready_venues(db,day):
     """Allow only two ENTIRE venues, never a subset of a venue or a pending quote.
 
@@ -445,11 +480,12 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
                         and all(code.endswith(".BJ") for code,*_ in batch)):
                     # An intact packet with an isolated exchange discrepancy
                     # should not suspend checks for every other trading date.
+                    cooldown=review_delay(db,day,batch,int(stamp.timestamp()))
                     with db:
                         db.execute("""UPDATE sessions SET after=?,
                             reason=CASE WHEN reason='paired' THEN reason ELSE 'close_review' END WHERE day=?""",
-                                   (int(clock().timestamp())+2100,day))
-                    print("minute archive closing review",day,len(batch),flush=True)
+                                   (int(clock().timestamp())+cooldown,day))
+                    print("minute archive closing review",day,len(batch),"delay",cooldown,flush=True)
                     return
                 defer(db,clock(),"empty_or_inconsistent",2100)
                 return

@@ -454,6 +454,100 @@ class Backfill(unittest.TestCase):
             f.seal(self.db,self.out,self.src,DAY,NOW,venues=True)
         self.assertFalse(books.books(self.root,NOW))
 
+    def prepare_close_groups(self):
+        sh=self.codes+[f"601{i:03}.SH" for i in range(190)]
+        sz=[f"000{i:03}.SZ" for i in range(216)]
+        bj=[f"920{i:03}.BJ" for i in range(48)]
+        with self.source:
+            self.source.execute("UPDATE coverage SET rows=480")
+            self.source.executemany("INSERT INTO bars VALUES('stock',?,?,'equity_cache',8,7)",
+                [(c,DAY) for c in sh[26:]+sz+bj])
+        self.assertTrue(f.seed(self.db,self.src,self.out,DAY,self.stamp))
+        for codes in (sh,sz,bj):
+            for start in range(0,len(codes),24):
+                current=codes[start:start+24]
+                rows=self.rows(current)
+                if codes is bj:
+                    for r in rows:
+                        if r["trade_time"][11:16] in ("14:59","15:00"):
+                            r["close"]=8.1
+                f.accept(self.db,DAY,[(c,8,7,0) for c in current],rows,self.stamp)
+        self.assertEqual(f.counts(self.db,DAY),(480,432))
+        self.assertIsNone(self.plan(self.stamp+2099))
+        self.assertFalse(f.ready_venues(self.db,DAY))
+        return bj
+
+    def held_close(self,t,params):
+        return [{**r,"close":8.1} if r["trade_time"][11:16] in ("14:59","15:00") else r
+                for r in self.request(t,params)]
+
+    def test_mature_identical_groups_do_not_renew_each_others_cooldown(self):
+        bj=self.prepare_close_groups()
+        start=NOW+timedelta(hours=1)
+        later=start+timedelta(seconds=60)
+        self.sweep(request=self.held_close,now=start)
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.calls[0]["ts_code"].split(","),bj[:24])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM close_rechecks").fetchone(),(24,))
+        self.assertEqual(self.db.execute("SELECT after,reason FROM sessions").fetchone(),
+                         (int(later.timestamp()),"close_review"))
+        self.assertFalse(books.books(self.root,start))
+        self.assertIsNone(self.plan(int(later.timestamp())-1))
+        self.assertEqual(self.db.execute("SELECT min(retry) FROM jobs WHERE attempt=2").fetchone(),
+                         (int(start.timestamp())+21600,))
+        self.sweep(request=self.held_close,now=later,gate=lambda t:(1,0))
+        self.assertEqual(len(self.calls),1)
+        self.sweep(request=self.held_close,now=later)
+        self.assertEqual(len(self.calls),2)
+        self.assertEqual(self.calls[1]["ts_code"].split(","),bj[24:])
+        info=books.books(self.root,later)[DAY]
+        self.assertEqual((info["stocks"],info["eligible"],info["venues"]),(432,480,["SH","SZ"]))
+        self.assertEqual(f.counts(self.db,DAY),(480,432))
+        self.assertIsNone(books.read(self.root,bj[0],DAY,{DAY:info}))
+        self.assertEqual(self.db.execute("SELECT sum(added) FROM verified_batches").fetchone(),(432,))
+
+    def test_changed_repeat_or_unconfirmed_job_keeps_whole_date_protection(self):
+        bj=self.prepare_close_groups()
+        start=NOW+timedelta(hours=1)
+        def changed(t,params):
+            return [{**r,"close":8.2} if r["ts_code"]==bj[1] else r
+                    for r in self.held_close(t,params)]
+        self.sweep(request=changed,now=start)
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.db.execute("SELECT after,reason FROM sessions").fetchone(),
+                         (int(start.timestamp())+2100,"close_review"))
+        self.assertIsNone(self.plan(int(start.timestamp())+2099))
+        self.assertFalse(books.books(self.root,start))
+        self.assertFalse(f.ready_venues(self.db,DAY))
+
+    def test_second_read_requires_intact_time_guards_on_other_jobs(self):
+        bj=self.prepare_close_groups()
+        at=self.stamp+3600
+        batch=[(c,8,7,1) for c in bj[:24]]
+        params=dict(ts_code=",".join(bj[:24]),freq="1min",start_date=DAY+" 09:30:00",end_date=DAY+" 15:00:59")
+        f.accept(self.db,DAY,batch,self.held_close(NOW,params),at)
+        self.assertEqual(f.review_delay(self.db,DAY,batch,at),60)
+        self.assertEqual(f.review_delay(self.db,DAY,batch,at+1),2100)
+        self.assertEqual(f.review_delay(self.db,DAY,[(bj[0],8,7,2)],at),2100)
+        with self.db:
+            self.db.execute("UPDATE jobs SET retry=? WHERE attempt=1 AND body IS NULL",(at+185,))
+        self.assertEqual(f.review_delay(self.db,DAY,batch,at),185)
+        for change,params in (
+            ("UPDATE jobs SET retry=? WHERE code=?",(at+60,bj[2])),
+            ("UPDATE jobs SET retry=0 WHERE code=?",(bj[-1],)),
+            ("UPDATE jobs SET attempt=0 WHERE code=?",(bj[-1],)),
+            ("DELETE FROM close_issues WHERE code=?",(bj[-1],)),
+            ("DELETE FROM close_rechecks WHERE code=?",(bj[4],)),
+            ("UPDATE close_issues SET previous=7 WHERE code=?",(bj[5],)),
+            ("UPDATE jobs SET body=NULL WHERE code='600001.SH'",()),
+        ):
+            with self.subTest(change=change):
+                self.db.execute("SAVEPOINT change")
+                self.db.execute(change,params)
+                self.assertEqual(f.review_delay(self.db,DAY,batch,at),2100)
+                self.db.execute("ROLLBACK TO change")
+                self.db.execute("RELEASE change")
+
     def test_separate_close_reviews_cannot_consume_every_extraction_slot(self):
         self.db.executemany("INSERT INTO sessions VALUES(?, 'hash', 60, 0, 'paired')",
                             [(f"2026-12-{day:02}",) for day in range(10,16)])
