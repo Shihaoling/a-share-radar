@@ -62,7 +62,8 @@ def sheet(db,day,feed):
 def confirm(db,day,pair,report):
     quotes,counts=inspect_rows("daily",day,pair["daily"])
     valuation,other=inspect_rows("daily_basic",day,pair["daily_basic"])
-    report.update(per_exchange=dict(counts),ratios={})
+    report.update(per_exchange=dict(counts),valuation_counts=dict(other),ratios={},
+                  missing_daily=len(valuation.keys()-quotes.keys()),missing_basic=len(quotes.keys()-valuation.keys()))
     if counts!=other or quotes.keys()!=valuation.keys():
         raise ValueError("coverage_disagrees")
     if any(row["close"]!=valuation[c]["close"] for c,row in quotes.items()):
@@ -105,6 +106,37 @@ def confirm(db,day,pair,report):
     return result
 
 
+
+def diagnosis(feed,day,rows,reason):
+    """Aggregate audit evidence only. Never use rejected rows as observations."""
+    counts=Counter()
+    issues=Counter()
+    seen=set()
+    for row in rows:
+        if not isinstance(row,dict):
+            issues["bad_shape"]+=1
+            continue
+        code=row.get("ts_code")
+        if not isinstance(code,str) or not code.endswith((".SH",".SZ")):
+            issues["other_venue"]+=1
+            continue
+        if code in seen:
+            issues["duplicate"]+=1
+        seen.add(code)
+        if row.get("trade_date")!=day.replace("-",""):
+            issues["date"]+=1
+        kind=stock_class(code)
+        if kind!="A股":
+            issues["other_class"]+=1
+            continue
+        counts[code[-2:]]+=1
+        required=("close","amount","vol") if feed=="daily" else ("close","circ_mv","total_mv")
+        for field in required:
+            if num(row.get(field),positive=True) is None:
+                issues[field]+=1
+    return dict(feed=feed,day=day,reason=reason,rows=len(rows),counts=dict(counts),issues=dict(issues))
+
+
 def observe(db,job,rows,now):
     """Return None for ordinary rejections. An empty dict means quarantined."""
     day=job.first
@@ -113,7 +145,9 @@ def observe(db,job,rows,now):
         return
     try:
         inspect_rows(job.feed,day,rows)
-    except ValueError:
+    except ValueError as exc:
+        if isinstance(rows,list) and 0<len(rows)<=6000:
+            print("sparse rejection",compact(diagnosis(job.feed,day,rows,str(exc))),flush=True)
         return
     if db.execute("SELECT 1 FROM market WHERE day=? AND feed IN ('daily','daily_basic')",(day,)).fetchone():
         return

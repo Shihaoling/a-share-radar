@@ -53,7 +53,7 @@ function chart(node,c,readout,axis){
   const x=i=>4+312*i/last;
   const y=v=>ceiling===floor?height/2:height-7-(v-floor)*(height-14)/(ceiling-floor);
   const xy=(i,v)=>x(i).toFixed(2)+' '+y(v).toFixed(2);
-  const baseline=y(c.bars?0:c.mean);
+  const baseline=y(c.bars?0:c.prior_mean??c.mean);
   if(long){
     shell.classList.add('av-long');
     const scale=node('div','av-scale');
@@ -250,7 +250,8 @@ function metricCard({node,inline},c,i){
   };
   card.append(strip);
   if(c.points.length>1){
-    metric('均值',format(c,c.mean)+c.unit);
+    const prior=numeric(c.prior_mean);
+    metric(prior?'此前均值':'均值',format(c,prior?c.prior_mean:c.mean)+c.unit);
     if(numeric(c.percentile))rank=metric('区间分位',format(c,c.percentile)+'%');
     const axis=node('div','av-dates');
     axis.append(node('span','',first[0]),node('span','',end[0]));

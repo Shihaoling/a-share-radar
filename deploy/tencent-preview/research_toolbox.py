@@ -33,7 +33,8 @@ TOOLS=[
     _tool("read_series","查真实历史并自动计算统计量。多指标并列可同时请求多次。返回序列号、有效日期、缺口、单位、首末值和极值。"
           "资金还给累计净额、日均、流入流出天数、最近5日、去掉最大绝对值日后的净额。仅需这些结果时不要重复计算。",{
           "subject":SUBJECT,"kind":KIND,
-          "metric":_text("个股盘后资金用 stock_large_net 大单净额（含特大单），stock_large_buy 买入，stock_large_sell 卖出，stock_active_net 主动净额。最多60个交易日。"
+          "metric":_text("个股历史分时用 stock_price_HHMM 原价或 stock_change_HHMM 相对各日前收的涨跌幅，如 stock_price_1030。限09:30、09:31至11:30及13:01至15:00，最多60个已收盘交易日。"
+                         "个股盘后资金用 stock_large_net 大单净额（含特大单），stock_large_buy 买入，stock_large_sell 卖出，stock_active_net 主动净额。最多60个交易日。"
                          "两市资金 main主力 extra超大单 large大单 medium中单 small小单 both中小单 south南向。"
                          "市场 financing_balance融资余额 financing_pct融资占比 trading_amount成交额 trading_volume成交量 advancing_pct上涨占比 below_book_pct破净占比。"
                          "行情 close收盘价 change_pct日涨跌幅 volume成交量 amount成交额 turnover_rate换手率 market_cap总市值 pe市盈率 pb市净率 dv_ttm股息率。"
@@ -260,9 +261,12 @@ class Toolbox:
         if id(s) in self.readings:
             return {**self.readings[id(s)],"repeated":True}
         alias="S"+str(1+len(self.handles))
-        title=s.target.name+(" " if s.metric in series.stock_orders.FIELDS else " · ")+s.title
-        ref=self._add_source(dict(label=title+(" · 东方财富" if s.target.kind=="flow" and s.metric!="south" else ""),
-                                  href=s.target.link()+("#stock-flow-tape" if s.metric in series.stock_orders.FIELDS else ""),
+        title=s.target.name+" "+s.title
+        at=series.minute_books.minute(s.metric)
+        href=(series.minute_books.link(s.target.code,max(s.data),at) if at else
+              s.target.link()+("#stock-flow-tape" if s.metric in series.stock_orders.FIELDS else ""))
+        ref=self._add_source(dict(label=title+(" 东方财富" if s.target.kind=="flow" and s.metric!="south" else ""),
+                                  href=href,
                                   date=max(s.data),count=len(s.data)))
         self.handles[alias]=s
         self.refs[alias]=ref

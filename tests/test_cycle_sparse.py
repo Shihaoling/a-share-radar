@@ -120,6 +120,19 @@ class JointSession(unittest.TestCase):
             self.add("daily_basic")
         self.unconfirmed()
         self.assertEqual(self.report()["result"],"awaiting_pair")
+    def test_failed_validation_diagnostic_only(self):
+        self.bars[0]["vol"]=0
+        self.bars[-1]["amount"]=None
+        import io
+        from contextlib import redirect_stdout
+        capture=io.StringIO()
+        with redirect_stdout(capture),self.assertRaises(_Failure):
+            self.add("daily")
+        report=json.loads(capture.getvalue().split("sparse rejection ")[-1])
+        self.assertEqual(report["issues"],dict(vol=1,amount=1))
+        self.assertEqual(report["counts"],dict(SH=654,SZ=683))
+        self.assertNotIn(".SH",capture.getvalue())
+        self.unconfirmed()
     def test_existing_values_do_not_get_overwritten(self):
         inputs.save_market(self.db,"daily",{self.day:{"retained":123}})
         self.db.commit()

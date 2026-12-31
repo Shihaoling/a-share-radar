@@ -1049,6 +1049,14 @@ def run():
                 except (OSError,ValueError,sqlite3.Error) as exc:
                     print("valuation merge deferred",type(exc).__name__,flush=True)
             collect(db)
+            # A separate, bounded local cache after higher-priority collection.
+            # No source writes, private request slots or new systemd services.
+            if (now.hour>=19 or now.hour<7) and now.minute%15==7:
+                try:
+                    import stock_minute_books
+                    stock_minute_books.maintain(STATE,now)
+                except (OSError,sqlite3.Error,ValueError,TypeError) as exc:
+                    print("minute book deferred",type(exc).__name__,flush=True)
     except _Failure as exc:
         print("defer",exc.code)
 

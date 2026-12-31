@@ -73,3 +73,33 @@
   .ac-head .ac-controls{min-width:0;justify-content:flex-start}
   .ac-controls button.cycle-launch{padding:5px 8px;min-height:32px}
 }
+
+/* Date controls reuse the existing chart, preserving the selected time. */
+#asset-chart .ac-replay {
+  display:flex;align-items:center;flex-wrap:wrap;gap:7px;
+  padding:9px 11px;margin:7px 0 11px;
+  border:1px solid var(--market-border,#d9e4ec);background:color-mix(in srgb,var(--market-raised,#eaf2fc) 60%,transparent);
+  border-radius:12px;font-variant-numeric:tabular-nums
+}
+#asset-chart .ac-replay[hidden],#asset-chart .ac-replay [hidden]{display:none!important}
+#asset-chart .ac-replay .ac-arrow{width:34px;height:34px;line-height:1}
+#asset-chart .ac-replay .ac-select{min-width:126px;min-height:34px;padding-inline:9px 22px;font:inherit;font-size:14px}
+#asset-chart .ac-replay-note{font-size:12px;color:var(--market-muted,#5b687b);margin-inline-start:6px}
+#asset-chart .ac-replay-ask,#asset-chart .ac-retry {
+  background:none;border:0;color:var(--market-link,#1c5f96);cursor:pointer;
+  margin-inline-start:auto;min-height:32px;font-size:13px;font-weight:650;padding:3px 4px
+}
+#asset-chart .ac-replay button:disabled{opacity:.43;cursor:default}
+@media (max-width:600px){
+  #asset-chart .ac-replay{gap:5px;padding:7px 8px}
+  #asset-chart .ac-replay .ac-arrow{width:32px}
+  #asset-chart .ac-replay .ac-select{min-width:118px;padding-inline:8px 16px}
+  #asset-chart .ac-replay .ac-replay-note{order:3;flex:0 0 100%;margin:0 2px 1px}
+  #asset-chart .ac-replay-ask,#asset-chart .ac-retry{font-size:12px;padding:3px 1px}
+  #asset-chart .ac-controls:has(.ac-replay-button){flex-wrap:nowrap;max-width:100%;gap:1px}
+  #asset-chart .ac-controls:has(.ac-replay-button) .ac-choice{padding-inline:8px;white-space:nowrap}
+}
+@media(max-width:355px){
+  #asset-chart .ac-controls:has(.ac-replay-button) .ac-choice{font-size:12px;padding-inline:5px}
+  #asset-chart .ac-replay .ac-replay-note{flex:1 0 auto}
+}

@@ -86,6 +86,10 @@
       text('min-detail',m.eligible==null?'应采股票总数待复核，当前仅统计已检查的股票。':
         (m.eligible===m.complete?'已覆盖全部应采股票。':'还有 '+fmt(m.eligible-m.complete)+' 只待补齐。')+
         (m.suspended?'全天停牌 '+fmt(m.suspended)+' 只单列。':''));
+      const a=m.archive;
+      if(a&&Number.isInteger(a.days)&&a.days>0&&a.days<=60&&a.capacity===60){
+        get('min-detail').textContent+=' 历史分时可回看 '+a.days+' 个交易日，最多保留 60 日。';
+      }
       text('min-check',when(m.checked_at)+' 核验');
     }
     if(h){

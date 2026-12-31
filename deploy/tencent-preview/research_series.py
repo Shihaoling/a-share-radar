@@ -22,6 +22,7 @@ from research_calculations import finite
 import research_windows as windows
 import research_flows as flows
 import research_stock_flows as stock_orders
+import research_stock_minutes as minute_books
 
 
 ORDER={**flows.LABEL}
@@ -444,6 +445,8 @@ def _venue(target,packet,metric=None):
 
 
 def _raw(target,key,packet,official):
+    if minute_books.minute(key):
+        return minute_books.raw(packet,key)
     if key in stock_orders.FIELDS:
         return stock_orders.raw(packet,key)
     market=target.kind=="market"
@@ -507,7 +510,7 @@ def metric_key(raw):
     if not isinstance(raw,str) or not raw.strip() or len(raw)>45:
         raise ValueError("指标名无效")
     word=normalized(raw)
-    if word in stock_orders.FIELDS:
+    if word in stock_orders.FIELDS or minute_books.minute(word):
         return word
     for key,(title,_) in stock_orders.FIELDS.items():
         if word=="个股"+title:
@@ -531,9 +534,9 @@ def _plan(store,args,context):
     official=args.get("official",False)
     if not isinstance(subject,str) or type(official) is not bool:
         raise ValueError("参数类型无效")
-    if key in stock_orders.FIELDS:
+    if key in stock_orders.FIELDS or minute_books.minute(key):
         if kind not in ("stock","auto"):
-            raise ValueError("个股资金只可按股票代码核对")
+            raise ValueError("个股指标只可按股票代码核对")
         if subject:
             matches=stock_orders.exact(store,subject)
             if len(matches)==1:
@@ -563,6 +566,9 @@ def _plan(store,args,context):
 
 
 def _inputs(store,target,key,args):
+    if minute_books.minute(key):
+        interval=_period(args,store,"CN",False)
+        return target,key,interval,minute_books.packet(store,target,key,interval),"CN"
     if key in stock_orders.FIELDS:
         if target.kind!="stock" or target.via:
             raise ValueError("请指定大陆上市的个股")

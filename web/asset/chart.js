@@ -164,8 +164,22 @@ window.AssetChart = (() => {
       const choices=[['intraday',this.hasMembers?marketLabel:'分时'],['daily','日线']];
       if(this.hasMembers)choices.splice(this.officialSector?1:0,0,['members','成分股分时']);
       for (const [id,text] of choices) {
-        this.modes[id]=control(text,()=>{this.manualMode=true;this.mode=id;this.draw();},'ac-choice');
+        this.modes[id]=control(text,()=>{
+          if(this.mode==='archive'){
+            this.replayReader?.stop();
+            this.replayPanel.hidden=true;
+            this.archiveId++;
+          }
+          this.manualMode=true;this.mode=id;this.draw();
+        },'ac-choice');
         modes.append(this.modes[id]);
+      }
+      if(/^stock\/\d{6}\.(SH|SZ|BJ)$/.test(key)){
+        this.archiveId=0;
+        this.replayPanel=el('div','ac-replay');
+        this.replayPanel.hidden=true;
+        this.modes.archive=control('历史分时',()=>this.openArchive(),'ac-choice ac-replay-button');
+        modes.append(this.modes.archive);
       }
       if(window.GuanlanCycles&&key.includes('/')){
         const [kind,code]=key.split('/');
@@ -199,7 +213,9 @@ window.AssetChart = (() => {
       subhead.append(this.selector,this.relativeTitle,this.studyValue); this.sub=el('div','ac-plot ac-study-plot');
       this.subpanel.append(subhead,this.sub);
       this.note=el('div','ac-note');
-      this.root.append(header,this.readout,this.legend,this.main,this.subpanel,this.note);
+      this.root.append(header);
+      if(this.replayPanel)this.root.append(this.replayPanel);
+      this.root.append(this.readout,this.legend,this.main,this.subpanel,this.note);
       host.replaceChildren(this.root);
       for (const area of [this.main,this.sub]) {
         const probe=event=>{
@@ -265,6 +281,7 @@ window.AssetChart = (() => {
       this.currency=currency;
       this.money=this.key.endsWith('.HK')?({CNY:'人民币元',USD:'美元'}[currency]||'港元'):'元';
       this.chart=read(chart,this.key); this.name=name||'';
+      if(this.mode==='archive')return;
       if (this.hasMembers) {
         const complete=Array.isArray(members?.points) && members.points.length>0;
         const partial=Array.isArray(members?.sample_points) && members.sample_points.length>0 &&
@@ -293,7 +310,46 @@ window.AssetChart = (() => {
       }
       this.draw();
     }
-    currentChart() {return this.mode==='members'?this.memberChart:this.chart;}
+    archiveLink(){
+      const m=/^#minute-(20\d\d-\d\d-\d\d)(?:-(\d\d)(\d\d))?$/.exec(window.location?.hash||'');
+      if(!m||!this.replayPanel)return;
+      void this.openArchive(m[1],m[2]?m[2]+':'+m[3]:'');
+      const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      this.host.scrollIntoView?.({block:'start',behavior:reduce?'auto':'smooth'});
+    }
+    async openArchive(day,time){
+      if(!this.replayPanel)return;
+      const epoch=++this.archiveId;
+      this.manualMode=true;
+      this.mode='archive';
+      this.replayPanel.hidden=false;
+      this.archiveChart=read(null,this.key);
+      this.archiveMessage='正在读取历史分时…';
+      this.draw();
+      try{
+        const module=await import('/asset/minute-replay.js?v=909dd2a842fa3e26');
+        if(this.mode!=='archive'||epoch!==this.archiveId||instances.get(this.host)!==this)return;
+        if(!this.replayReader)this.replayReader=module.controls(this.replayPanel,this.key.slice(6),
+          (data,message,hm)=>{
+            if(this.mode!=='archive')return;
+            this.archiveChart=read(data,this.key);
+            this.archiveMessage=message;
+            this.anchor.archive=this.archiveChart.minutes.find(r=>r.time.slice(0,5)===hm)?.id||null;
+            this.draw();
+          },()=>this.points[this.index]?.time);
+        await this.replayReader.open(day,time);
+      }catch{
+        if(this.mode==='archive'&&epoch===this.archiveId){
+          this.archiveMessage='历史分时暂不可用，请稍后重试';
+          this.replayPanel.replaceChildren(control('重新读取',()=>this.openArchive(day,time),'ac-retry'));
+          this.replayReader=null;
+          this.draw();
+        }
+      }
+    }
+    currentChart() {
+      return this.mode==='archive'?this.archiveChart:this.mode==='members'?this.memberChart:this.chart;
+    }
     step(d) { if(this.points.length)this.select(this.index+d); }
     select(index,inspectStudy=false) {
       this.index=Math.max(0,Math.min(this.points.length-1,index));
@@ -346,7 +402,7 @@ window.AssetChart = (() => {
         this.mainGuides=this.plot(this.main,this.field,daily?['ma20']:[],baseline,false,showDrop?[peak,trough]:null);
       } else {
         this.main.replaceChildren(el('p','ac-empty',daily?'等待已核验的日线收盘数据':
-          mode==='members'?'等待覆盖达标的成分股报价':'等待交易时段的真实采样'));
+          mode==='archive'?this.archiveMessage:mode==='members'?'等待覆盖达标的成分股报价':'等待交易时段的真实采样'));
       }
       if(daily) {
         if(this.rows.some(r=>finite(r[this.study]))) {
@@ -454,7 +510,14 @@ window.AssetChart = (() => {
     let view=instances.get(host);
     if(!view || view.key!==key){
       if(view?.observer)view.observer.disconnect();
+      if(view?.onArchiveHash)window.removeEventListener?.('hashchange',view.onArchiveHash);
+      view?.replayReader?.stop();
       view=new View(host,key);instances.set(host,view);
+      if(view.replayPanel){
+        view.onArchiveHash=()=>view.archiveLink();
+        window.addEventListener?.('hashchange',view.onArchiveHash);
+        if(window.location?.hash?.startsWith('#minute-'))requestAnimationFrame(view.onArchiveHash);
+      }
     }
     view.update(chart,name,members,currency);
   }

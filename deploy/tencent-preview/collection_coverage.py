@@ -160,6 +160,10 @@ def project(state,now):
     data={"schema_version":1}
     m=minutes(load(private/"stock-minute-recovery-report.json"),load(private/"evening-gap-report.json"),now)
     if m:
+        import stock_minute_books as archive
+        idx=archive.books(state,now)
+        if idx:
+            m["archive"]=dict(days=len(idx),first=min(idx),last=max(idx),capacity=archive.N)
         data["minutes"]=m
     public=load(cache/"public.json")
     # Older publishers recorded only the count. All shards carry the same
@@ -216,6 +220,10 @@ def answer(store,text):
                     line+=f"全天停牌的 {m['suspended']} 只单列。"
             else:
                 line=f"{day} 已检查 {attempted:,} 只股票，其中 {n:,} 只具备 240 个交易分钟。全部应采股票数还在核对。"
+            a=m.get("archive")
+            if (isinstance(a,dict) and type(a.get("days")) is int and 1<=a["days"]<=60
+                    and session(a.get("first"),store.now) and session(a.get("last"),store.now)):
+                line+=f"个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
             lines.append(line+f"核对时间为 {checked[5:10]} {checked[11:16]}。")
             asof.append(day)
     if ((want_flows or not want_minutes) and session(h.get("target"),store.now)

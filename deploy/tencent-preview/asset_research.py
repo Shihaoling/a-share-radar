@@ -709,6 +709,9 @@ def main():
             try:
                 if hk_value:
                     payload=equity_page.valuation(store,hk_value[1],shanghai_now())
+                elif history and url.query.startswith("view=minutes"):
+                    import stock_minute_books
+                    payload=stock_minute_books.response(store.state,history[2],url.query,shanghai_now()) if history[1]=="stock" else None
                 elif history and url.query == "view=intraday":
                     payload=etf_minutes.packet(history[2],shanghai_now(),state=store.state) if history[1]=="fund" else None
                 elif history and url.query=="view=valuation" and history[1] in ("index","sector","fund"):
@@ -733,7 +736,9 @@ def main():
             body=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode()
             self.send_response(200)
             self.send_header("Content-Type","application/json; charset=utf-8")
-            self.send_header("Cache-Control","public, max-age=180" if history and (payload.get("rows") or payload.get("daily_valuations")) else "no-store")
+            cacheable=history and (payload.get("rows") or payload.get("daily_valuations")
+                                   or payload.get("source")=="stock_minute_close" and payload.get("prices"))
+            self.send_header("Cache-Control","public, max-age=180" if cacheable else "no-store")
             self.send_header("Content-Length",str(len(body)))
             self.end_headers()
             self.wfile.write(body)

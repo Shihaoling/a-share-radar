@@ -267,6 +267,7 @@
     if (sourceLinks.has(href)) return href.replace(/^\.\//, '/');
     if (/^\/asset\/\?type=stock&code=(?:\d{6}\.(?:SH|SZ|BJ)|\d{5}\.HK)#ownership$/.test(href)) return href;
     if (/^\/asset\/\?type=stock&code=\d{6}\.(?:SH|SZ|BJ)#stock-flow-tape$/.test(href)) return href;
+    if (/^\/asset\/\?type=stock&code=\d{6}\.(?:SH|SZ|BJ)#minute-20\d\d-\d\d-\d\d-\d{4}$/.test(href)) return href;
     if (/^\/\?benchmark=[A-Za-z0-9][A-Za-z0-9_-]{0,15}(?:\.[A-Za-z0-9]{1,7}){0,2}#indices$/.test(href)) return href;
     const story=/^\/\?story=(?:channel|stock-api)-news-[a-f0-9]{24}&day=(\d{4}-\d{2}-\d{2})#news$/.exec(href);
     if(story){
@@ -386,7 +387,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=e9ad96c66a2f3950'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=48af5ca16b91c770'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;

@@ -1387,6 +1387,9 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
     if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
             and packet.get("web_mode")!="on" and packet.get("suggested_skill") in
             (None,"instrument","market","metrics","valuations","flows")):
+        import research_stock_minutes
+        if minute_reply:=research_stock_minutes.answer(store,packet["question"],context,recent,emit):
+            return finish(minute_reply[0],minute_reply[1],view=minute_reply[2],tour=None)
         import research_stock_flows
         if stock_reply:=research_stock_flows.answer(store,packet["question"],context,recent,emit):
             return finish(stock_reply[0],stock_reply[1],view=stock_reply[2],tour=None)
