@@ -992,3 +992,100 @@ html:has(.read-pair[open]) {overflow:hidden}
   border:1px solid var(--digest-edge);
   border-top:0;border-radius:0 0 15px 15px
 }
+
+/* A single disclosure treatment for the small reading stack in the digest.
+   The two main panes retain their interruptible, clipped glass animation. */
+#app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)>summary{
+  cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
+  min-height:32px;padding-block:4px;line-height:1.6;font-size:12px;
+  border-radius:8px;position:relative
+}
+#app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)>summary::-webkit-details-marker{display:none}
+#app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)>summary::before{
+  content:"";width:6px;height:6px;flex:none;box-sizing:border-box;
+  border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 1px 0 2px
+}
+#app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)[open]>summary::before{transform:translateY(-1px) rotate(45deg)}
+#app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)>summary:focus-visible{outline:2px solid var(--workspace-accent);outline-offset:-2px}
+#app .news-workspace .news-digest .digest-global>summary{gap:9px;font-size:13px;min-height:40px;padding:8px 10px;flex-wrap:wrap}
+#app .news-workspace .news-digest .digest-global>summary>span{margin-left:auto;float:none;white-space:nowrap}
+#app .news-workspace .news-digest .digest-evidence{
+  margin-top:2px;border:0;background:none;box-shadow:none;border-radius:0;padding:0
+}
+#app .news-workspace .news-digest .digest-evidence>summary{
+  color:var(--muted);margin:0;border:0;padding-inline:0;background:none;box-shadow:none
+}
+#app .news-workspace .news-digest .digest-source .weekly-headline>summary{border:0}
+#app .news-workspace .news-digest .digest-evidence .digest-source+.digest-source{margin-top:7px}
+#app .news-workspace .news-digest .digest-evidence[open]>summary{color:var(--workspace-accent)}
+#app .news-workspace .news-digest .digest-source{
+  margin:2px 0 6px;padding:7px 10px 8px;border-radius:3px 10px 10px 3px;
+  background:color-mix(in srgb,var(--workspace-accent) 5%,transparent);
+  border:0;border-left:2px solid color-mix(in srgb,var(--workspace-accent) 42%,transparent)
+}
+#app .news-workspace .news-digest .digest-source small{font-size:11px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+#app .news-workspace .news-digest .digest-pane .digest-point{padding:10px 0 5px}
+#app .news-workspace .news-digest .digest-column>summary{
+  background:linear-gradient(112deg,#ffffff17 0%,#ffffff05 47%,transparent 75%),
+    linear-gradient(165deg,color-mix(in srgb,var(--signal) 7%,transparent),transparent 75%);
+  box-shadow:inset 0 1px #ffffff26;letter-spacing:.01em;min-height:45px
+}
+#app .news-workspace .news-digest .digest-column>summary>span{display:inline-flex;align-items:center;gap:7px}
+#app .news-workspace .news-digest .digest-column>summary>span::before{
+  content:"";background:currentColor;width:18px;height:18px;flex:none;
+  clip-path:polygon(0 76%,34% 40%,53% 55%,85% 22%,62% 22%,62% 13%,98% 13%,98% 49%,89% 49%,89% 29%,54% 67%,35% 52%,6% 83%)
+}
+#app .news-workspace .news-digest .digest-column[data-tone=down]>summary>span::before{transform:scaleY(-1)}
+#app .news-workspace .news-digest .digest-column .digest-sectors .pill{font-size:11px}
+#app .news-workspace .news-digest .digest-coverage{margin-top:4px}
+#app .news-workspace .news-digest .digest-columns{margin-top:5px}
+#app .news-workspace .news-digest .digest-watch{border:0;margin-top:4px}
+#app .news-workspace .news-digest .digest-watch>div{padding:4px 0}
+@media (hover:hover){
+  #app .news-workspace .news-digest :is(.digest-coverage,.digest-watch,.digest-evidence)>summary:hover{color:var(--workspace-accent)}
+}
+@media (pointer:coarse){
+  #app .news-workspace .news-digest :is(.digest-coverage,.digest-watch,.digest-evidence)>summary{min-height:38px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)>summary{transition:color .14s}
+  #app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence)>summary::before{transition:transform .19s cubic-bezier(.2,.72,.22,1)}
+  @supports selector(details::details-content) and (interpolate-size:allow-keywords) and (transition-behavior:allow-discrete){
+    #app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence,.digest-source .weekly-headline)::details-content{
+      display:flow-root;overflow:clip;interpolate-size:allow-keywords;block-size:0;
+      content-visibility:visible;visibility:hidden;opacity:0;
+      transition:block-size .235s cubic-bezier(.27,.56,.29,1),opacity .155s ease-out,visibility .235s
+    }
+    #app .news-workspace .news-digest :is(.digest-global,.digest-coverage,.digest-watch,.digest-evidence,.digest-source .weekly-headline)[open]::details-content{block-size:auto;opacity:1;visibility:inherit}
+    /* A nested open details can otherwise make its descendants focusable
+       through an ancestor's collapsed pseudo-element in WebKit. */
+    #app .news-workspace .news-digest :is(.digest-global,.digest-watch,.digest-evidence):not([open]) :is(.digest-evidence,.weekly-headline)[open]::details-content{
+      visibility:hidden
+    }
+  }
+}
+
+/* Use the published character count to reserve only the initial reading
+   space. Natural overflow stays available to the existing text scroller. */
+#app .news-workspace .news-digest .digest-source .weekly-headline>.news-article-body{
+  --unit:1.16px;
+  min-height:min(34vh,320px,calc(21px + var(--story-chars,0) * var(--unit)));
+  font-size:13px;line-height:1.78;
+  margin:6px 0 0;scrollbar-width:thin
+}
+@supports(container-type:inline-size){
+  #app .news-workspace .news-digest .digest-source{container:report-proof / inline-size}
+  @container report-proof (max-width:222px){
+    #app .news-workspace .news-digest .digest-source .weekly-headline>.news-article-body{--unit:1.55px}
+  }
+  @container report-proof (min-width:335px){
+    #app .news-workspace .news-digest .digest-source .weekly-headline>.news-article-body{--unit:.76px}
+  }
+  @container report-proof (min-width:480px){
+    #app .news-workspace .news-digest .digest-source .weekly-headline>.news-article-body{--unit:.51px}
+  }
+}
+#app .news-workspace .news-digest .digest-source .weekly-headline>summary svg{flex:none}
+@media(prefers-reduced-motion:no-preference){
+  #app .news-workspace .news-digest .digest-source .weekly-headline>summary svg{transition:transform .18s ease-out}
+}

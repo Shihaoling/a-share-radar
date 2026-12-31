@@ -666,7 +666,8 @@ function newsDigestCard(d){
   if(!evidence.length)return null;
   const key=['digest',a.date,kind,index,...(row.article_ids||[])].join('-');
   return h('details',{class:'digest-evidence','data-reader-key':key},
-    h('summary',{},evidence.length+' 条资讯依据'),evidence.map(n=>h('div',{class:'digest-source'},
+    h('summary',{},evidence.length+' 条资讯依据'),evidence.map(n=>h('div',{class:'digest-source',
+     style:Number.isFinite(n.article_text_characters)&&n.article_text_characters>0?'--story-chars:'+Math.min(800,n.article_text_characters):null},
      h('small',{},[newsKind(n),n.source,n.published_at?dateText(n.published_at):''].filter(Boolean).join(' ')),
      n.article_text_url?newsTextCard(n,n.title,key+'-'+n.id):link(n.title,n.url))));
  };
