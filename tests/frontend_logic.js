@@ -1713,6 +1713,10 @@ async function runRefreshChecks(source) {
   assert.deepEqual(requests.slice(startCalendar).map(r=>r.file),['economic-calendar-current.json']);
   assert.equal(api.state.economicCalendar.month,smallCalendar.month);
   assert.equal(calendarSpec.valid({...smallCalendar,month:'1900-01'}),false);
+  for(const [schedule_day,month,expected] of [['2026-12-31','2027-01',true],['2026-12-30','2027-01',false],
+   ['2028-02-28','2028-03',false],['2028-02-29','2028-03',true],['2026-01-01','2025-12',false]]){
+   assert.equal(calendarSpec.valid({...smallCalendar,schedule_day,month}),expected);
+  }
   let finishCompact;
   replies.set('economic-calendar-current.json',new Promise(resolve=>{finishCompact=resolve;}));
   const stillPending=api.refreshFeed(calendarSpec);

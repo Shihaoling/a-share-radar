@@ -223,6 +223,38 @@ class CalendarProjectionTests(unittest.TestCase):
         self.assertEqual(len(feed["events"]),2)
         self.assertEqual(result["events"],[{k:v for k,v in feed["events"][0].items() if k!="unneeded"}])
 
+    def test_new_month_uses_published_schedule_without_relabelling_its_source(self):
+        feed=dict(self.sample(),schedule_day="2026-12-31",updated_at="2026-12-31T23:10:00+08:00")
+        before=usage.current_calendar(feed,"2026-12")
+        key,after=usage.opening_card("economic-calendar",feed,"2027-01-01")
+        self.assertEqual((key,after["month"]),("economicCalendar","2027-01"))
+        self.assertEqual([x["indicator"] for x in after["events"]],["cpi"])
+        self.assertEqual(after["schedule_day"],feed["schedule_day"])
+        self.assertEqual(after["updated_at"],feed["updated_at"])
+        self.assertEqual(usage.current_calendar(feed,"2027-02"),before)
+        self.assertIsNone(usage.opening_card("economic-calendar",self.sample(),"2027-01-01"))
+        self.assertIsNone(usage.opening_card("economic-calendar",feed,"2026-12-30"))
+        feb=dict(feed,schedule_day="2028-02-29")
+        self.assertEqual(usage.current_calendar(feb,"2028-03")["month"],"2028-03")
+        self.assertEqual(usage.current_calendar(dict(feb,schedule_day="2028-02-28"),"2028-03")["month"],"2028-02")
+
+    def test_calendar_month_invalidates_only_the_small_projection(self):
+        with TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            path=state/"quote-output/economic-calendar.json"
+            usage.write_snapshot(path,dict(self.sample(),schedule_day="2026-12-31"))
+            target=state/"request-usage/public-economic-calendar-current.json"
+            versions={}
+            def run(day):
+                with patch.object(usage,"shanghai_now",return_value=datetime.fromisoformat(day+"T00:01:00+08:00")):
+                    usage.publish_feeds(state,versions,state/"site")
+                return json.loads(target.read_text())["month"]
+            self.assertEqual(run("2026-12-31"),"2026-12")
+            prior=versions["economic-calendar-current"]
+            self.assertEqual(run("2027-01-01"),"2027-01")
+            self.assertNotEqual(prior,versions["economic-calendar-current"])
+            self.assertEqual(json.loads(path.read_text())["schedule_day"],"2026-12-31")
+
     def test_current_month_fails_closed_and_full_calendar_survives(self):
         for key,value in [("source","other"),("events",None),("schedule_day","12-2026"),
                           ("events",[dict(indicator="fed",at="2026-12-01T16:00")])]:

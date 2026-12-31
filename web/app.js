@@ -2967,7 +2967,9 @@ const feeds=[
    })},
  {file:'economic-calendar',key:'economicCalendar',label:'重要经济指标日程',interval:300000,pages:['overview'],source:'official_economic_calendar',
   valid:p=>records(p.events)&&record(p.indicators)&&record(p.analysis)&&
-   (p.month==null||dateKey(p.schedule_day)&&p.schedule_day.slice(0,7)===p.month&&quoteTime(p.updated_at)!=null&&
+   (p.month==null||dateKey(p.schedule_day)&&quoteTime(p.updated_at)!=null&&
+    (p.schedule_day.slice(0,7)===p.month||chinaDay(quoteTime(p.schedule_day))===p.schedule_day&&
+     chinaDay(quoteTime(p.schedule_day)+86400000)?.slice(0,7)===p.month)&&
     p.events.every(r=>chinaDay(r.at)?.slice(0,7)===p.month))&&
    Object.values(p.indicators).every(r=>record(r)&&['name','country','definition','formula','method_url'].every(k=>typeof r[k]==='string')&&
     (r.short_name==null||typeof r.short_name==='string'))&&

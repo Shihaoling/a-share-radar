@@ -1,6 +1,6 @@
 """Aggregate the shared gate locally and expose privacy-filtered administrator totals."""
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from functools import lru_cache
 import json
@@ -1317,7 +1317,7 @@ def opening_card(name,raw,today):
     if (not isinstance(raw,dict) or raw.get("schema_version")!=1 or raw.get("source")!=source):
         return None
     if key=="economicCalendar":
-        data=current_calendar(raw)
+        data=current_calendar(raw,today[:7])
         if data["month"]!=today[:7] or data["schedule_day"]>today:
             return None
     elif key=="weekendBrief":
@@ -1440,13 +1440,20 @@ def publish_opening(state, previous=None):
 
 
 
-def current_calendar(raw):
+def current_calendar(raw,display_month=None):
     """Keep the active Shanghai month, including the original release values and references."""
     if not (isinstance(raw,dict) and raw.get("source")=="official_economic_calendar"
             and raw.get("schema_version")==1 and isinstance(raw.get("events"),list)
             and isinstance(raw.get("analysis"),dict) and isinstance(raw.get("indicators"),dict)):
         raise ValueError("invalid calendar source")
-    month = date.fromisoformat(raw["schedule_day"]).isoformat()[:7]
+    # The calendar is already populated for the next month before midnight.
+    # A rollover is a view change only. Do not redate the source, claim a
+    # new release, or promote an arbitrary old schedule to a current one.
+    issued = date.fromisoformat(raw["schedule_day"])
+    month = issued.isoformat()[:7]
+    if display_month and month!=display_month and issued<date.max and (
+            issued+timedelta(days=1)).isoformat()[:7]==display_month:
+        month = display_month
     events = []
     for row in raw["events"]:
         stamp = datetime.fromisoformat(row["at"].replace("Z","+00:00"))
@@ -1506,9 +1513,11 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
     catalog = state / "quote-output/valuation-history/catalog.json"
     funds = state / "request-usage/public-fund-screen.json"
     decoded = {}
+    calendar_month = shanghai_now().date().isoformat()[:7]
     for name, source, project in (
         ("index-market", state/"quote-output/daily-market.json", index_market),
-        ("economic-calendar-current", state/"quote-output/economic-calendar.json", current_calendar),
+        ("economic-calendar-current", state/"quote-output/economic-calendar.json",
+         lambda raw: current_calendar(raw,calendar_month)),
         ("workspace-view", state/"request-usage/public-overview-view.json", workspace_view),
         ("workspace-liquidity", state/"quote-output/valuation-history/liquidity.json", workspace_liquidity),
         ("index-recovery", state/"quote-output/minute-recovery.json", index_recovery),
@@ -1528,6 +1537,7 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
                 decoded.clear()
             versions[name] = project_file(source, state/"request-usage"/("public-"+name+".json"),
                                           project, versions.get(name), revision if name=="index-liquidity" else
+                                          calendar_month if name=="economic-calendar-current" else
                                           fund_filters.versions(state) if name=="fund-screen" else None,
                                           decoded=decoded if source in (catalog,funds) else None)
             if strict and source.exists() and versions[name] is None:
