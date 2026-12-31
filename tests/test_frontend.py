@@ -40,7 +40,8 @@ class FrontendContracts(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'Node required for day and timestamp checks')
     def test_market_glance_and_disclosure_routes(self):
         for script in ('frontend_market_pulse.js', 'frontend_cycles.js', 'frontend_market_glance.js', 'frontend_market_evidence.js',
-                       'frontend_order_flows.js','frontend_index_orders.js','frontend_valuation_history.js','frontend_assistant_views.js'):
+                       'frontend_order_flows.js','frontend_index_orders.js','frontend_valuation_history.js','frontend_assistant_views.js',
+                       'frontend_assistant_motion.js'):
             with self.subTest(script=script):
                 subprocess.run([shutil.which('node'), 'tests/'+script], cwd=ROOT, check=True, timeout=15)
 

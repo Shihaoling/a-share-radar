@@ -20,11 +20,8 @@
   box-shadow:0 0 0 1px rgba(255,255,255,.64),0 12px 38px rgba(17,44,66,.22),inset 0 0 1px 1px rgba(255,255,255,.7);
   color:var(--assistant-ink);
 }
-.assistant-glass::before, .assistant-glass::after {
+.assistant-glass::after {
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
-}
-.assistant-glass::before {
-  backdrop-filter:var(--assistant-lens,none);
 }
 .assistant-glass::after {
   background:
@@ -46,7 +43,6 @@
 }
 .assistant-toggle:hover {box-shadow:0 0 0 1px #fff,0 12px 34px rgba(17,83,102,.30),inset 0 0 0 1px rgba(255,255,255,.72)}
 .assistant-revealing {pointer-events:none}
-.assistant-lens {position:absolute;width:0;height:0;pointer-events:none}
 .assistant-orb {
   flex:0 0 31px;width:31px;height:31px;border-radius:48% 52% 54% 46% / 51% 47% 53% 49%;
   display:grid;place-items:center;background:
@@ -217,7 +213,7 @@
   --assistant-base:#14253b;--assistant-sheet:#1a304b;--assistant-edge:#354c66;
 }
 #research-assistant .assistant-dock {
-  box-shadow:0 14px 54px -10px #0a264748,0 3px 16px #132e4712;
+  box-shadow:0 9px 26px -10px #0a20385c;
   border:1px solid var(--assistant-edge);overflow:hidden;
 }
 #research-assistant .assistant-dock::after {
@@ -226,7 +222,7 @@
   box-shadow:inset 0 1px 2px var(--assistant-rim),inset 0 -2px 5px #4085b329;
 }
 #research-assistant .assistant-shade {display:none}
-/* Cover only the panel's final rectangle during clip-path reveal. */
+/* Shield the final panel area while the surface is moving. */
 @media(min-width:621px) {
   #research-assistant .assistant-revealing + .assistant-shade {
     display:block;position:fixed;z-index:104;right:max(17px,env(safe-area-inset-right));

@@ -304,7 +304,7 @@
       get('catalog-status').textContent='暂时无法读取指标口径';
     }
   }
-  let checkingIdentity=false;
+  let checkingIdentity=false,guestUntil=0;
   function sync() {
     const busy = Boolean(request || loading);
     const disconnected=!mode&&!busy&&Boolean(notice);
@@ -398,6 +398,32 @@
     return viewLoad??=loadViews().catch(loadViews).catch(()=>{});
   }
   let parkedSelection, composingDraft=false;
+    const stillMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  function finishDock(){
+    shade.hidden=dock.hidden=!expanded;
+    toggle.hidden=expanded;
+    toggle.classList.remove('assistant-revealing');
+    const parts=reveal;
+    reveal=null;
+    parts?.forEach(a=>a.cancel());
+  }
+  function stopReveal(){
+    if(reveal&&(document.hidden||stillMotion.matches))finishDock();
+  }
+  stillMotion.addEventListener?.('change',stopReveal);
+  document.addEventListener('visibilitychange',stopReveal);
+  let reading;
+  function keepReading(){
+    if(!dock.hidden&&!turns.hidden&&turns.lastElementChild)
+      reading={row:turns.lastElementChild,top:thread.scrollTop};
+  }
+  function restoreReading(){
+    if(!turns.lastElementChild)thread.scrollTop=0;
+    else if(reading?.row===turns.lastElementChild){
+      thread.scrollTop=reading.top;
+      updateJump();
+    }else scroll();
+  }
   function display(open,quiet=false) {
     if (expanded === open) return;
     expanded = open;
@@ -405,7 +431,8 @@
     toggle.setAttribute('aria-expanded', String(open));
     shade.hidden=false;
     document.documentElement.classList.toggle('has-research-dock',open);
-    const animate = !quiet && typeof dock.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate=!quiet&&!document.hidden&&!stillMotion.matches&&typeof dock.animate==='function';
+    toggle.inert=open;
     toggle.hidden = dock.hidden = false;
     if (open) {
       prepareViews();
@@ -419,8 +446,9 @@
           focus.focus({preventScroll:true});
         }
       });
-      scroll();
+      if(!loading)restoreReading();
     } else {
+      keepReading();
       cancelFollow();
       focusedFund = '';
       setHistoryMenu(false);
@@ -428,32 +456,26 @@
     }
     dock.inert = !open;
     if(!quiet&&open&&!request&&!document.hidden&&!matchMedia('(pointer:coarse)').matches)input.focus({preventScroll:true});
-    if(animate&&innerWidth<=620)shade.animate({opacity:open?[0,1]:[1,0]},{duration:open?210:185,easing:'ease-out'});
-    if (reveal && animate) {
-      reveal.reverse();
+    if (!animate) return finishDock();
+    if (reveal) {
+      for (const part of reveal) part.reverse();
       return;
     }
-    const finish = () => {
-      shade.hidden=dock.hidden=!expanded;
-      toggle.hidden = expanded;
-      toggle.classList.remove('assistant-revealing');
-      reveal = null;
-    };
-    if (!animate) {
-      reveal?.cancel();
-      return finish();
-    }
-    const panel = dock.getBoundingClientRect(), button = toggle.getBoundingClientRect();
-    const inset = [button.top-panel.top, panel.right-button.right, panel.bottom-button.bottom, button.left-panel.left]
-      .map(distance => Math.max(0, distance) + 'px').join(' ');
-    const closed = 'inset(' + inset + ' round ' + getComputedStyle(toggle).borderRadius + ')';
-    const opened = 'inset(0px 0px 0px 0px round ' + getComputedStyle(dock).borderRadius + ')';
+    // A dragged launcher can sit above the centre of the conversation.
+    // Read geometry once. Only opacity and transforms change while moving.
+    const panel=dock.getBoundingClientRect(), key=toggle.getBoundingClientRect();
+    const x=(key.x-panel.x+(key.width-panel.width)/2)*.095;
+    const y=(key.y-panel.y+(key.height-panel.height)/2)*.072;
+    const timing={duration:open?245:180,fill:'both',easing:open?'cubic-bezier(.17,.79,.24,1)':'cubic-bezier(.35,.02,.58,1)'};
+    const run=(el,a,b)=>el.animate(open?[a,b]:[b,a],timing);
+    const still={opacity:1,transform:'none'};
     toggle.classList.add('assistant-revealing');
-    const frames = [{clipPath:closed, opacity:.35, transform:'translateY(4px)'},
-      {clipPath:opened, opacity:1, transform:'translateY(0)'}];
-    // Reveal the real panel in place so neither text nor the glass surface is stretched.
-    reveal = dock.animate(frames, {duration:open?255:185, easing:open?'cubic-bezier(.2,.75,.24,1)':'cubic-bezier(.5,0,.75,.32)', direction:open?'normal':'reverse'});
-    reveal.onfinish = finish;
+    const panelMotion=run(dock,{opacity:0,transform:'translate('+x+'px,'+y+'px)'},still);
+    reveal=[panelMotion,run(toggle,still,{opacity:0,transform:'scale(.85)'})];
+    if(innerWidth<=620)reveal.push(run(shade,{opacity:0},{opacity:1}));
+    panelMotion.onfinish=panelMotion.oncancel=()=>{
+      if(reveal?.[0]===panelMotion)finishDock();
+    };
   }
   function addTurn(question, insert = article => turns.append(article)) {
     welcome.hidden = true;
@@ -931,6 +953,8 @@
     count = summarized = 0;
     before = current = null;
     turns.replaceChildren();
+    reading=null;
+    thread.scrollTop=0;
     welcome.hidden = false;
     historySelect.value = '';
   }
@@ -948,10 +972,13 @@
   }
   async function refreshAccount(onOpen=false) {
     if (loading || request) return;
+    // Skip only an immediate repeat of an empty guest panel in this tab.
+    if(onOpen&&mode==='guest'&&!incoming&&!turns.lastElementChild&&performance.now()<guestUntil)return;
     const oldMode = mode;
     const oldViewer = viewer;
     checkingIdentity = true;
     loading = true;
+    if(!onOpen)keepReading();
     turns.hidden = true;
     older.hidden = true;
     notice = '';
@@ -960,6 +987,7 @@
       const result=await sessionIndex(onOpen&&oldMode!=='account',!onOpen&&oldMode==='guest');
       if(!['guest','account'].includes(result?.mode)||!Array.isArray(result.items))throw Error('会话状态不可用');
       mode = result.mode;
+      guestUntil=mode==='guest'&&!document.hidden?performance.now()+8000:0;
       viewer = result.viewer;
       if (mode === 'guest') {
         if (oldMode !== 'guest'||incoming) {
@@ -991,6 +1019,7 @@
       turns.hidden = false;
       delete thread.dataset.resuming;
       if(incoming!==undefined)scroll();
+      else if(expanded)restoreReading();
       sync();
     }
     const resumed=incoming;
@@ -1216,6 +1245,7 @@
   input.addEventListener('compositionend',()=>{composingDraft=false;});
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      guestUntil=0;
       if (expanded && document.activeElement===input && !composingDraft && !matchMedia('(pointer:coarse)').matches) {
         parkedSelection=[input.selectionStart,input.selectionEnd,input.selectionDirection,input.scrollTop];
         input.blur();
@@ -1305,10 +1335,4 @@
   syncPage();
   widget.hidden = false;
   if (page === 'metrics') loadCatalog();
-
-  // Keep optical effects off the critical path and skip unsupported browsers.
-  if(window.ResizeObserver&&window.CSS?.supports('backdrop-filter','url(#lens)')){
-    requestAnimationFrame(()=>import('/assistant-lens.js?v=db419f5732d2ddd4')
-      .then(m=>m.installLens(widget,toggle,'guanlan-lens-toggle',17,15,45)).catch(()=>{}));
-  }
 })();

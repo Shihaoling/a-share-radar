@@ -7,6 +7,20 @@ from scripts.build_workbench import build, WEB, source_file, opening_script, rea
 
 
 class CompactTests(unittest.TestCase):
+    def test_external_introductions_leave_embedded_code_and_notices_alone(self):
+        from scripts.build_workbench import external_script
+        body = '"use strict";\nconst t=' + chr(96) + '/* literal */' + chr(96) + ';'
+        note = '/* Optional module.\n * Local hints only. */\n'
+        self.assertEqual(external_script(note + body), compact_script(body))
+        self.assertEqual(compact_script(note + body), note.replace(" * Local","* Local") + body)
+        for keep in ('/*! keep */', '/* Copyright holder */', '/* @license MIT */',
+                     '/* SPDX-License-Identifier: MIT */', '/* (c) 2026 */',
+                     '/*# sourceURL=module.js */', '/* © 2026 */'):
+            self.assertEqual(external_script(keep + '\n' + body), keep + '\n' + body)
+        for script in ('/* first */ x();', '/* unfinished', body + '\n/* tail */',
+                       '/* a */ /* protected */\n' + body):
+            self.assertEqual(external_script(script), compact_script(script))
+
     def test_style_only_discards_standalone_notes(self):
         css = '/* build note */\n/*! keep */\n/* Copyright 2026 */\n  p {width:calc(100% - 2px)}\n'
         css += 'q:before {content:"a  /* string */  b"}'
@@ -48,13 +62,15 @@ class CompactTests(unittest.TestCase):
             self.assertIn('/cycle-entry.js?v='+value,(WEB/rel).read_text())
 
     def test_assistant_guides_are_lazy_and_versioned(self):
-        for script,names in (("research-assistant.js",("assistant-guide.js","assistant-views.js","assistant-progress.css","assistant-lens.js")),
+        for script,names in (("research-assistant.js",("assistant-guide.js","assistant-views.js","assistant-progress.css","assistant-views.css")),
                              ("assistant-guide.js",("cycle-entry.js","assistant-guide.css"))):
             body=(WEB/script).read_text()
             for name in names:
                 stamp=hashlib.sha256((WEB/name).read_bytes()).hexdigest()[:16]
                 self.assertIn('/'+name+'?v='+stamp,body)
         self.assertNotIn('assistant-guide.js',(WEB/'index.html').read_text())
+        self.assertNotIn('assistant-lens.js',(WEB/'research-assistant.js').read_text())
+        self.assertNotIn('backdrop-filter:',(WEB/'research-assistant.css').read_text())
         self.assertNotIn('window.open(',(WEB/'assistant-guide.js').read_text())
 
     def test_preserves_templates_continuations_and_licences(self):

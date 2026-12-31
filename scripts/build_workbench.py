@@ -66,6 +66,21 @@ def compact_script(text):
     return "\n".join(lines)
 
 
+def external_script(text):
+    """Remove ordinary file introductions only from external bundles.
+
+    Match at byte zero only. Preserve notices, directives and all embedded
+    content. Reader and opening script bytes are pinned by CSP separately.
+    """
+    if text.startswith("/* "):
+        end = text.find("*/")
+        if (end >= 0 and text[end+2:end+3] == "\n"
+                and not re.search(r"@|license|copyright|SPDX-|\(c\)|©|sourceURL|sourceMappingURL",
+                                  text[:end], re.I)):
+            text = text[end+3:]
+    return compact_script(text)
+
+
 def source_file(web, url):
     location = urlsplit(url)
     file = (web / location.path.lstrip("/")).resolve()
@@ -264,7 +279,12 @@ def build(out, web=WEB, check_js=True):
         for file in files:
             relative = file.relative_to(web).as_posix()
             text = file.read_text(encoding="utf-8").strip()
-            text = compact_style(text) if css else compact_script(text)
+            if css:
+                text = compact_style(text)
+            elif name == "early":
+                text = compact_script(text)
+            else:
+                text = external_script(text)
             if css and re.search(r'@(?:charset|import)\b|url\(\s*["\x27]?(?![/#]|data:)', text, re.I):
                 raise ValueError(f"CSS with relative paths needs explicit rewriting: {relative}")
             parts.append(f"/* {relative} */\n{text}")

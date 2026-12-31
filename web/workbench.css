@@ -1059,10 +1059,6 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
   #research-assistant .assistant-skills button:hover::after {transform:translate(2px,-2px)}
   #research-assistant .assistant-orb {transition:transform .24s}
   #research-assistant .assistant-toggle:active .assistant-orb {transform:scale(.9)}
-  #research-assistant .assistant-skills button {animation:page-arrive .28s both}
-  #research-assistant .assistant-skills button:nth-child(2) {animation-delay:32ms}
-  #research-assistant .assistant-skills button:nth-child(3) {animation-delay:56ms}
-  #research-assistant .assistant-skills button:nth-child(n+4) {animation-delay:80ms}
 }
 
 /* The market finder keeps its space before the results module loads. */
