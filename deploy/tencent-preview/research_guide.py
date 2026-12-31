@@ -48,7 +48,8 @@ OVERVIEW = {
 FIELDS={"行情":"quote","走势":"quote","走势图":"quote","分时走势":"quote","股价":"price","价格":"price",
         "涨跌幅":"change","大股东动向":"ownership","前三大股东":"ownership","股东动向":"ownership",
         "估值":"valuation","估值模块":"valuation","研究指标":"research","成分股":"members",
-        "资金流向":"capital","主力资金":"capital","资金动向":"capital"}
+        "资金流向":"capital","主力资金":"capital","资金动向":"capital",
+        "个股资金走势":"capital","资金走势":"capital","大单净额":"capital","主动净额":"capital"}
 INTRO=r"(?:(?:那就|那|请问|请你?|麻烦你?|能否|能不能|可以|帮忙|帮我|给我|替我|我想|我要|直接|再|也|把|在|现在|先|一下|下))*"
 VERB=r"(?:打开|点开|进入|前往|跳(?:转)?(?:到|至)|转(?:到|至)|带我(?:去)?(?:打开|点开|查看|看一看|看看?|到|去)|定位(?:到|至)?|标(?:注|记|出来?|一下|一下子)|高亮(?:显示)?|突出显示|圈(?:出|一下)|划出|放大)"
 COMMAND=re.compile("^"+INTRO+"(?:"+VERB+"|[^,。？！;]{1,32}(?:标出|标注|标记|高亮|打开|圈出来))")
@@ -303,7 +304,7 @@ def _chart_reply(reply,reason,day):
 
 
 def _subject_reply(store,text,context):
-    field=next((key for key in FIELDS if text.endswith(key)),"")
+    field=next((key for key in sorted(FIELDS,key=len,reverse=True) if text.endswith(key)),"")
     spot=FIELDS.get(field,"instrument")
     word=text.removesuffix(field).rstrip(",的")
     if spot in ("price","quote","change"):
@@ -313,6 +314,13 @@ def _subject_reply(store,text,context):
     if word in ("","当前","当前页","这只","该股","这只股票","这个","它","本页","这个股票","这只基金"):
         choices=context.get("subjects",[])
         word=context.get("fund_code") or (choices[0].get("code") if len(choices)==1 else "")
+    if spot=="capital" and word and metrics.NAME.fullmatch(word):
+        import research_stock_flows
+        stocks=research_stock_flows.exact(store,word)
+        if len(stocks)==1 and (not word.isdecimal() or field in ("个股资金走势","资金走势","大单净额","主动净额")):
+            code,name=stocks[0]
+            target=metrics.series.Target("stock",code,name)
+            return static_reply(dict(spot=spot,href=target.link(),label=name+" "+field))
     if not word or not metrics.NAME.fullmatch(word) or re.search("公告|研报|快讯|资讯|资金|新闻|[月年日]|昨天|今天|收益率|的页面",word):
         return
     try:
@@ -361,9 +369,9 @@ def _subject_reply(store,text,context):
         return "该指数没有可直接定位的这项栏目。请指定具体指标或个股。",[],{},None
     if href.startswith("/?") and spot not in ("instrument","quote","price","change","valuation","capital"):
         return
-    label=metrics.label(word,target)+(" · "+field if field else "")
+    label=metrics.label(word,target)+(" "+field if field else "")
     if target.via:
-        label+=" · 跟踪基金 "+target.via
+        label+=" 跟踪基金 "+target.via
     return static_reply(dict(spot=spot,href=href,label=label[:46]))
 
 

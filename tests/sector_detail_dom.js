@@ -111,7 +111,7 @@ async function checks() {
   api[file] = members(hotCode, 'partial', rows.slice(0,2));
   await tick(15000);
   assert.equal(n['member-rows'].children.length, 2);
-  const cells=n['member-rows'].children[0].children;
+  let cells=n['member-rows'].children[0].children;
   assert.equal(cells[3].textContent,'10.00');
   assert.equal(cells[4].textContent,'-0.23%');
   const chip = cells[4].children[0];
@@ -125,6 +125,18 @@ async function checks() {
   assert.equal(cells[4].textContent,'+2.00%');
   assert.match(cells[4].className,/\bup\b/);
   assert.equal(cells[5].textContent,'2026-11-19 收盘');
+  assert.equal(n['breadth-up'].textContent,'上涨 1');
+  assert.match(n['breadth-date'].textContent,/已统计 1 只/);
+  onData({constituent_live:{...waiting,members:[
+    {code:rows[0].code,price:10,change_pct:1,quote_at:hotDate+'T13:06:00+08:00'},
+    {code:rows[1].code,price:10,change_pct:-2,quote_at:hotDate+'T13:06:00+08:00'}
+  ]}},false);
+  assert.equal(n['breadth-down'].textContent,'下跌 1');
+  n['order-fall'].events.click();
+  assert.equal(n['member-rows'].children[0].children[1].textContent,rows[1].code);
+  n['order-default'].events.click();
+  assert.equal(n['member-rows'].children[0].children[1].textContent,rows[0].code);
+  cells=n['member-rows'].children[0].children;
   onData({constituent_live:waiting},false);
 
   assert.equal(n['member-rows'].children[1].children[4].textContent,'—');

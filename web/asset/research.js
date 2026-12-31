@@ -328,6 +328,45 @@ const RadarResearch = (() => {
   return {valid,stamp,payload,metricCard,mount,refreshInterval,begin,researchSummary};
 })();
 
+function stockOrderTape(code) {
+  const host=document.getElementById('stock-flow-tape'),link=document.getElementById('stock-flow-jump');
+  if(!host||!link?.addEventListener||!/^[0-9]{6}\.(SH|SZ|BJ)$/.test(code))return;
+  link.hidden=host.hidden=false;
+  let near=null, started=false;
+  function load(){
+    if(started||document.hidden)return;
+    started=true;
+    near?.disconnect();
+    document.removeEventListener('visibilitychange',resume);
+    import('/asset/stock-flows.js?v=c04b689e6ea07022').then(m=>m.mount(host,code)).catch(()=>{
+      const retry=document.createElement('button');
+      retry.type='button';retry.textContent='重新读取';
+      retry.onclick=()=>{started=false;load();};
+      host.replaceChildren('暂时无法读取个股资金走势 ',retry);
+    });
+  }
+  function resume(){
+    if(document.hidden||started)return;
+    if(!near||location.hash==='#stock-flow-tape')load();
+    else{near.unobserve(host);near.observe(host);}
+  }
+  link.addEventListener('click',event=>{
+    load();
+    if(!host.scrollIntoView)return;
+    event.preventDefault();
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    host.scrollIntoView({block:'start',behavior:reduced?'auto':'smooth'});
+    if(event.detail===0)host.focus({preventScroll:true});
+  });
+  document.addEventListener('visibilitychange',resume);
+  if('IntersectionObserver' in window && location.hash!=='#stock-flow-tape'){
+    near=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting))load();
+    },{rootMargin:'200px 0px'});
+    near.observe(host);
+  }else load();
+}
+
 if (typeof document!=='undefined' && (document.getElementById('asset-detail')||document.currentScript?.hasAttribute?.('data-asset-entry'))) {
   const query=new URLSearchParams(location.search);
   const type=query.get('type')||'',code=(query.get('code')||'').toUpperCase();
@@ -367,7 +406,10 @@ if (typeof document!=='undefined' && (document.getElementById('asset-detail')||d
   }
   const mount=opening=>{
     if(reference)return mountIssuer();
-    if (standalone) RadarResearch.mount(type,code,true,null,opening);
+    if (standalone) {
+      RadarResearch.mount(type,code,true,null,opening);
+      if(type==='stock')stockOrderTape(code);
+    }
     else document.getElementById('research-status').textContent='标的类型无效，请从行情目录选择股票或指数。';
   };
   // On direct entry the async script may beat the header and the deferred chart.

@@ -203,6 +203,8 @@ function focusNode(t,change=false){
   if(spot==='research')return byId('research-title');
   if(spot==='valuation')return byId('val-profile')?.querySelector('.val-valuation h3');
   if(spot==='capital'){
+    const tape=byId('stock-flow-tape');
+    if(tape&&!tape.hidden)return tape.querySelector('h2')||tape;
     const profile=byId('val-profile');
     const money=profile?.querySelector('.val-capital');
     if(!profile?.querySelector('.val-valuation h3')||money?.textContent.includes('正在读取'))return;
@@ -607,7 +609,8 @@ async function visit(t,session,trip){
   const main=location.pathname==='/'&&url.pathname==='/'&&!url.search&&!location.search;
   const onOverview=initial==='/'||initial.startsWith('/?index=')&&location.hash==='#overview';
   const same=initial===t.href||onOverview&&t.href==='/#overview'||
-    t.spot==='ownership'&&initial===t.href+'#ownership';
+    t.spot==='ownership'&&initial===t.href+'#ownership'||
+    t.spot==='capital'&&initial===t.href+'#stock-flow-tape';
   const entry=!same&&entrance(url);
   if(main||same||visible(entry)){
     dockAlongside(trip);

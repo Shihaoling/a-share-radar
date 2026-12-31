@@ -785,7 +785,66 @@ def background_delay(now):
     return 0 if 56 <= second < 57.5 else (56 - second) % 60
 
 
+class MemberLiquidity:
+    """Subset the daily public catalog to the current board at response time.
+
+    Keep one dated fact per code, matching the client preference order. The
+    original roster files also serve research workers and remain untouched.
+    """
+    def __init__(self, directory):
+        self.path = directory / "valuation-history/liquidity.json"
+        self.version = None
+        self.facts = {}
+
+    def current(self):
+        from public_snapshot_db import file_version, reusable_version
+        version = file_version(self.path)
+        if self.version == version:
+            return self.facts
+        if not 0 < version[2] < 12_000_000:
+            raise ValueError("liquidity size")
+        packet = json.loads(self.path.read_bytes())
+        if packet.get("schema_version") != 1 or not isinstance(packet.get("items"), dict):
+            raise ValueError("liquidity catalog")
+        facts = {}
+        for key, fields in packet["items"].items():
+            if not re.fullmatch(r"stock:[0-9]{6}\.(?:SH|SZ|BJ|NQ)",key) or not isinstance(fields,dict):
+                continue
+            for metric, units in (("volume",("股","份")),("amount",("元",)),("float_shares",("股","份"))):
+                fact = fields.get(metric)
+                if not isinstance(fact, dict):
+                    continue
+                n, unit, as_of = fact.get("value"), fact.get("unit"), fact.get("as_of")
+                if (type(n) not in (int,float) or not math.isfinite(n) or n < 0 or unit not in units
+                        or not isinstance(as_of,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",as_of)):
+                    continue
+                try:
+                    date.fromisoformat(as_of)
+                except ValueError:
+                    continue
+                facts[key[6:]] = {metric:{"value":n,"unit":unit,"as_of":as_of}}
+                break
+        if not facts or file_version(self.path) != version:
+            raise ValueError("inconsistent liquidity snapshot")
+        self.facts = facts
+        self.version = reusable_version(version)
+        return facts
+
+    def encode(self, packet, fallback):
+        try:
+            members = packet.get("members")
+            if not members:
+                return fallback
+            facts = self.current()
+            subset = {m["code"]:facts[m["code"]] for m in members if m.get("code") in facts}
+            return json.dumps(dict(packet, member_liquidity=subset), ensure_ascii=False,
+                              allow_nan=False, separators=(",", ":")).encode()
+        except (ValueError, AttributeError, TypeError, OSError, OverflowError, RecursionError):
+            return fallback
+
+
 def serve(directory, token):
+    liquidity = MemberLiquidity(directory.out)
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = urlsplit(self.path).path
@@ -797,7 +856,9 @@ def serve(directory, token):
             path = directory.members / (code + ".json")
             try:
                 body = path.read_bytes()
-                ready = json.loads(body).get("status") == "ready"
+                packet = json.loads(body)
+                ready = packet.get("status") == "ready"
+                body = liquidity.encode(packet,body)
                 status = 200
             except FileNotFoundError:
                 ready = False

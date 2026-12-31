@@ -16,20 +16,20 @@
   })();</script>
   <script src="../market-theme.js?v=fc2a05116f84fdb4"></script>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./sector.css?v=8f82c53ba8ce9853">
-  <link rel="stylesheet" href="../asset/research.css?v=20261119-3">
+  <link rel="stylesheet" href="./sector.css?v=0c98911680ef6d63">
+  <link rel="stylesheet" href="../asset/research.css?v=9cf52471074f6e1e">
   <link rel="stylesheet" href="../asset/chart.css?v=90bae5737c71beec">
   <link rel="stylesheet" href="/favorites.css?v=20261201"><script defer src="/cycle-entry.js?v=f5797ef4fbbae709"></script>
   <script defer src="/list-scroll.js?v=433c252152453456"></script>
   <script defer src="/favorites.js?v=2029133a0b0d02f0"></script>
   <link rel="stylesheet" href="/valuations/valuations.css?v=954545848983e8f3"><link rel="preload" as="script" href="/valuations/history.js?v=54c4485d78c03c9b"><script defer src="/valuations/details.js?v=cfc1a9bfb19ec97a"></script>
   <script defer src="../asset/chart.js?v=c1a3a646e1f00f2f"></script>
-  <script defer src="../asset/research.js?v=2358abcc932140a7"></script>
+  <script defer src="../asset/research.js?v=ab1dac7bbb1093c0"></script>
   <script defer src="/industry.js?v=18f2cd85561eee8d"></script>
-  <script defer src="./sector.js?v=6056d33974883557"></script>
+  <script defer src="./sector.js?v=5addb57a1677a38e"></script>
   <link rel="stylesheet" href="../market-theme.css?v=f1bb0df1b027023d">
   <link rel="stylesheet" href="../research-assistant.css?v=61a42bd3c126b26d">
-  <script defer src="../research-assistant.js?v=0245d3fc0b08bf1c" data-assistant-page="sector"></script>
+  <script defer src="../research-assistant.js?v=193986419ef53cc3" data-assistant-page="sector"></script>
 <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
@@ -57,6 +57,11 @@
         <div><dt>等权涨跌幅</dt><dd id="constituent-change">—</dd></div>
         <div><dt>报价覆盖</dt><dd id="constituent-coverage">—</dd></div>
       </dl>
+      <div class="sector-breadth" id="member-breadth" hidden>
+        <div class="sb-counts"><span class="sb-rise" id="breadth-up"></span><span id="breadth-flat"></span><span class="sb-fall" id="breadth-down"></span></div>
+        <div class="sb-strip" aria-hidden="true"><span id="breadth-rise"></span><span id="breadth-even"></span><span id="breadth-fall"></span></div>
+        <div class="sb-foot"><span id="breadth-date"></span><a href="#members" id="breadth-jump">查看个股排名 ↓</a></div>
+      </div>
       <div class="member-live-foot"><span id="constituent-time"></span><details>
         <summary>计算口径</summary>
         <p>每只成分股按本币计算相对昨收的涨跌幅，再取等权平均。实时采样取近三分钟内的有效报价，盘后补点取同一分钟的价格，覆盖率须达到 80%。跨市场分时以两地共同交易时段为准，表内股价保留各市场的报价时间。</p>
@@ -73,9 +78,16 @@
         <label class="search"><span>搜索成分股</span><input id="member-search" type="search" placeholder="股票代码或名称" autocomplete="off"></label>
       </header>
       <p id="member-source" class="source"></p>
+      <div class="member-order" id="member-order" role="group" aria-label="成分股排序" hidden>
+        <button type="button" id="order-default" aria-pressed="true">原顺序</button>
+        <button type="button" id="order-rise" aria-pressed="false">涨幅优先</button>
+        <button type="button" id="order-fall" aria-pressed="false">跌幅优先</button>
+        <button type="button" id="order-weight" aria-pressed="false" hidden>权重优先</button>
+        <span class="member-order-note" id="member-order-note"></span>
+      </div>
       <p class="notice" id="member-status" role="status">正在读取成分股…</p>
       <div class="table-wrap" id="table-wrap" data-list-scroll hidden>
-        <table><thead><tr><th scope="col">股票名称</th><th scope="col">股票代码</th><th scope="col" class="numeric">权重</th>
+        <table><thead><tr><th scope="col">股票名称</th><th scope="col">股票代码</th><th scope="col" class="numeric" id="member-weight-column">权重</th>
           <th scope="col" class="numeric" id="member-price-column" hidden>价格</th><th scope="col" class="numeric" id="member-change-column" hidden>涨跌幅</th>
           <th scope="col" id="member-time-column" hidden>报价时点</th></tr></thead><tbody id="member-rows"></tbody></table>
       </div>

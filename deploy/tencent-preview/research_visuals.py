@@ -55,7 +55,7 @@ def chart(s, ref, *, name=None, detailed=False, pin_day=None):
         view["estimated"] = len(s.estimates)
     if s.live:
         view["live"] = s.live
-    if s.target.kind == "flow" or s.metric == "change_pct":
+    if s.target.kind == "flow" or s.metric in ("change_pct","stock_large_net","stock_active_net","stock_large_buy","stock_large_sell"):
         view["bars"] = True
     if s.metric in RATIOS and len(s.data) > 1:
         view["percentile"] = round(stats["percentile_le"], 2)

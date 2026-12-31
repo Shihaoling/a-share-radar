@@ -60,6 +60,15 @@ function sourceRows(code, feeds) {
   return quotes.sort((a,b) => quoteOrder(a,b,true));
 }
 
+function rankMembers(rows, mode, moves) {
+  const metric = row => mode==='weight'?row.weight_pct:moves.get(row.code);
+  return [...rows].sort((a,b)=>{
+    const x=metric(a),y=metric(b);
+    if(!Number.isFinite(x)||!Number.isFinite(y))return Number.isFinite(y)-Number.isFinite(x);
+    return mode==='fall'?x-y:y-x;
+  });
+}
+
 function memberPage(rows, search, number) {
   const query = search.trim().toUpperCase();
   const filtered = rows.filter(row => !query || row.code.toUpperCase().includes(query) || String(row.name || '').toUpperCase().includes(query));
@@ -166,14 +175,81 @@ async function openDetail() {
   let closesByMember = new Map();
   let closeDate = '';
   const quoteCells = new Map(), hkTurnover = new Map();
+  let data = null, page = 1, notice = '', retry = 15000;
+  let order = 'default', ranked = null, rankDate = '', latestDay = '';
+  let moves = new Map(), haveWeights = false, breadthKey = '';
+  const criteria=['default','rise','fall','weight'];
+  const stampMemo = new Map();
+  function memberQuote(code) {
+    const current = quotesByMember.get(code), closing = closesByMember.get(code);
+    const stamp=current?.quote_at;
+    let liveAt='';
+    if(stamp){
+      if(!stampMemo.has(stamp))stampMemo.set(stamp,observationTime(stamp));
+      liveAt=stampMemo.get(stamp);
+    }
+    if (closing && closeDate >= liveAt.slice(0,10)) return [closing,closeDate+' 收盘'];
+    return [current,liveAt];
+  }
+  function breadth() {
+    if(!data?.members) return;
+    let day='', current=new Map(), up=0, flat=0, down=0;
+    // Never rank a previous close as today's move. Match the quote shown
+    // in the table and only count members observed on the most recent day.
+    for(const row of data.members){
+      const [quote,at]=memberQuote(row.code);
+      if(!at||!Number.isFinite(quote?.change_pct)) continue;
+      const stamp=at.slice(0,10);
+      if(stamp>day){day=stamp;current.clear();}
+      if(stamp===day)current.set(row.code,quote.change_pct);
+    }
+    for(const value of current.values()) {
+      if(value>0)up++;else if(value<0)down++;else flat++;
+    }
+    moves=current;latestDay=day;
+    const n=current.size, total=data.members.length;
+    haveWeights=data.members.some(row=>Number.isFinite(row.weight_pct));
+    const key=[day,up,flat,down,total,haveWeights].join('/');
+    if(key!==breadthKey){
+      breadthKey=key;
+      id('member-breadth').hidden=!n;
+      id('member-order').hidden=!total||(!n&&!haveWeights);
+      id('order-weight').hidden=!haveWeights;
+      id('member-weight-column').hidden=!haveWeights;
+      id('order-rise').disabled=id('order-fall').disabled=!n;
+      if(n){
+        for(const [bar,name,label,num] of [['rise','up','上涨',up],['even','flat','平盘',flat],['fall','down','下跌',down]]){
+          id('breadth-'+name).textContent=label+' '+num;
+          const mark=id('breadth-'+bar);mark.hidden=!num;
+          if(mark.style)mark.style.flexGrow=String(num);
+        }
+        id('breadth-date').textContent=day+' 已统计 '+n+' 只'+(total>n?'，'+(total-n)+' 只待核实':'');
+      }
+    }
+    if(order==='weight'&&!haveWeights){order='default';ranked=null;}
+    if(ranked && rankDate!==day && order!=='weight'){
+      ranked=null;order='default';page=1;
+      renderMembers();
+    }
+  }
+  function chooseOrder(value) {
+    if(!data?.members?.length)return;
+    order=value;page=1;rankDate=latestDay;
+    ranked=value==='default'?null:rankMembers(data.members,value,moves);
+    renderMembers();
+  }
+  function orderState(){
+    for (const c of criteria)id('order-'+c).setAttribute('aria-pressed',String(c===order));
+    const byMove=order==='rise'||order==='fall';
+    id('member-order-note').textContent=byMove?'按点击时的涨跌幅排序，再点一次更新':'';
+  }
   function updateQuoteCells() {
     for (const [code, [price, change, time, number]] of quoteCells) {
-      const live = quotesByMember.get(code);
-      const liveAt = observationTime(live?.quote_at);
-      const closing = closesByMember.get(code);
-      const useClose = Boolean(closing && closeDate >= liveAt.slice(0,10));
-      const quote = useClose ? closing : live;
-      const at = useClose ? closeDate + ' 收盘' : liveAt;
+      const [quote,at] = memberQuote(code);
+      const signature=[at,quote?.price,quote?.change_pct,quote?.volume,quote?.volume_unit].join('/');
+      const cell=quoteCells.get(code);
+      if(cell.last===signature)continue;
+      cell.last=signature;
       const pct = quote?.change_pct;
       const hk=code.endsWith('.HK'), currency=hk?' 港元':mixed?' 元':'';
       const turnover=hkTurnover.get(code);
@@ -203,6 +279,7 @@ async function openDetail() {
       showMemberCoverage();
       renderConstituentLive(live, failed, entry.member_count);
     }
+    stampMemo.clear();
     quotesByMember = new Map((Array.isArray(live?.members) ? live.members : []).filter(row => row?.code).map(row => [row.code,row]));
     for(const row of Array.isArray(data?.constituent_market)?data.constituent_market:[]){
       if(/^\d{5}\.HK$/.test(row?.code)&&row.currency==='HKD'&&observationTime(row.quote_at))
@@ -211,6 +288,7 @@ async function openDetail() {
     const close = data?.constituent_close;
     closeDate = datePattern.test(close?.trade_date) ? close.trade_date : '';
     closesByMember = new Map((closeDate && Array.isArray(close?.members) ? close.members : []).filter(row => row?.code).map(row => [row.code,row]));
+    breadth();
     updateQuoteCells();
   };
   if (typeof RadarResearch !== 'undefined') RadarResearch.mount('sector', code, false, onData);
@@ -292,18 +370,27 @@ async function openDetail() {
 
   const search = id('member-search');
   let memberQuery = search.value, composing = false;
-  let data = null, page = 1, notice = '', retry = 15000;
+
   function renderMembers() {
     const all = data?.members || [];
     mixed=all.some(row=>row.code?.endsWith('.HK'));
     const displayQuotes=ths||sw||data?.status==='ready'||!!latestSession?.constituent_live;
     for(const field of ['price','change','time']) id('member-'+field+'-column').hidden=!displayQuotes;
-    const result = memberPage(all, memberQuery, page);
+    orderState();
+    const result = memberPage(ranked||all, memberQuery, page);
     page = result.current;
     const expected = data?.expected_count ?? entry.member_count;
     id('coverage').textContent = data?.status === 'ready' ? '共 ' + all.length + ' 只成分股' :
       ['已收录 ' + all.length + ' 只', Number.isInteger(expected) && expected > 0 ? '目录记录 ' + expected + ' 只' : ''].filter(Boolean).join(' ');
-    id('member-source').textContent = data ? memberDates(data) : '';
+    const source=id('member-source'), caption=data?memberDates(data):'';
+    if(source.textContent!==caption){
+      source.textContent='';
+      for(const part of caption.split(/(\d\d\d\d-\d\d-\d\d(?: \d\d:\d\d:\d\d)?)/)) {
+        if(!part)continue;
+        const node=document.createElement(/^\d{4}-/.test(part)?'time':'span');
+        node.textContent=part;source.append(node);
+      }
+    }
     const message = all.length && !result.count ? '没有匹配的成分股。' : '';
     id('member-status').textContent = [notice, message].filter(Boolean).join(' ');
     const contents = document.createDocumentFragment();
@@ -312,7 +399,7 @@ async function openDetail() {
       const tr = document.createElement('tr');
       for (const [index, value] of [row.name || '—', row.code, Number.isFinite(row.weight_pct) ? String(row.weight_pct) + '%' : '—'].entries()) {
         const cell = document.createElement('td');
-        if (index === 2) cell.className = 'numeric';
+        if (index === 2) {cell.className = 'numeric';cell.hidden=!haveWeights;}
         if (index === 0 && /^(?:\d{6}\.(?:SH|SZ|BJ|NQ)|\d{5,6}\.HK)$/.test(row.code)) {
           const link = document.createElement('a');
           link.className = 'member-link';
@@ -324,7 +411,11 @@ async function openDetail() {
           if(row.code.endsWith('.HK')){
             const volume=document.createElement('small');
             volume.className='val-inline-flow';hkTurnover.set(row.code,volume);cell.append(volume);
-          }else if(typeof window!=='undefined' && window.GuanlanValuations)cell.append(window.GuanlanValuations.flowLine('stock',row.code));
+          }else if(typeof window!=='undefined' && window.GuanlanValuations){
+            const projected=data?.member_liquidity;
+            cell.append(window.GuanlanValuations.flowLine('stock',row.code,null,null,null,false,
+              projected?(projected[row.code]||{}):undefined));
+          }
         } else cell.textContent = value;
         tr.append(cell);
       }
@@ -363,6 +454,8 @@ async function openDetail() {
       notice = received.status === 'ready' ? (received.members.length ? '' : '来源返回的名单为空。') :
         received.reason === 'no_rows' ? '本次核验时来源未返回成分名单，系统会按计划再次查询。' :
         received.status === 'partial' ? '当前显示已取得的名单，余下成分正在补采。' : '成分名单正在补采，页面会自动更新。';
+      breadth();
+      if(order!=='default')ranked=rankMembers(data.members,order,moves);
       renderMembers();
       if (received.status === 'ready') {
         retry=15000;
@@ -387,6 +480,16 @@ async function openDetail() {
     renderMembers();
     if (!memberQuery) document.body.style.minHeight = '';
   }
+  for(const value of criteria)id('order-'+value).addEventListener('click',()=>chooseOrder(value));
+  id('breadth-jump').addEventListener('click',event=>{
+    chooseOrder('rise');
+    if(id('members').scrollIntoView){
+      event.preventDefault();
+      const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      id('members').scrollIntoView({block:'start',behavior:reduced?'auto':'smooth'});
+      id('order-rise').focus({preventScroll:true});
+    }
+  });
   search.addEventListener('compositionstart', () => { composing = true; });
   search.addEventListener('compositionend', () => { composing = false; filterMembers(); });
   search.addEventListener('input', e => { if (!composing && !e.isComposing) filterMembers(); });

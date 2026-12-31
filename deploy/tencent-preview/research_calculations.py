@@ -92,7 +92,7 @@ def correlation(pairs):
 
 # All operations take series handles for this turn. A model cannot submit its
 # own observations, expression string, program or database statement.
-ADDITIVE={"amount","volume","trading_amount","trading_volume","individual_volume","individual_amount"}
+ADDITIVE={"stock_large_net","stock_active_net","stock_large_buy","stock_large_sell","amount","volume","trading_amount","trading_volume","individual_volume","individual_amount"}
 PRICES={"close","unit_nav","accum_nav"}
 QUANTITIES=("describe","sum","mean","median","percentile","min","max","range","change","return",
             "streak","drawdown","top","bottom","exclude","group","rolling","list","count","std",
@@ -127,7 +127,7 @@ def summary(series,pairs=None):
     pairs=series.pairs if all_samples else pairs
     if not pairs:
         raise ValueError("条件内没有观测值")
-    if series.target.kind=="flow":
+    if series.target.kind=="flow" or series.metric in ("stock_large_net","stock_active_net"):
         expected=series.interval.dates if all_samples else [d for d in series.interval.dates if pairs[0][0]<=d<=pairs[-1][0]]
         stats=flows(pairs,expected)
         values=[v for d,v in pairs]

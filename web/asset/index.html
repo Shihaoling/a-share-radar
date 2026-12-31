@@ -26,12 +26,12 @@
     const first=fetch(url,{signal,priority:'high'}).catch(()=>null);
     window.GuanlanAssetRead={url,get promise(){return signal.aborted?null:first;}};
   })();</script>
-  <script async fetchpriority="high" data-asset-entry src="./research.js?v=2358abcc932140a7"></script>
+  <script async fetchpriority="high" data-asset-entry src="./research.js?v=628f75aa5995537d"></script>
   <script src="../market-theme.js?v=fc2a05116f84fdb4"></script>
   <script defer fetchpriority="high" src="/navigation.js?v=aad570091504aa05"></script>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="../sector/sector.css?v=20261119">
-  <link rel="stylesheet" href="./research.css?v=20261119-3">
+  <link rel="stylesheet" href="../sector/sector.css?v=0c98911680ef6d63">
+  <link rel="stylesheet" href="./research.css?v=9cf52471074f6e1e">
   <link rel="stylesheet" href="./chart.css?v=90bae5737c71beec">
   <link rel="stylesheet" href="/favorites.css?v=20261201"><script defer src="/cycle-entry.js?v=f5797ef4fbbae709"></script>
   <script defer src="/list-scroll.js?v=433c252152453456"></script>
@@ -40,7 +40,7 @@
   <script defer data-asset-plot fetchpriority="high" src="./chart.js?v=c1a3a646e1f00f2f"></script>
   <link rel="stylesheet" href="../market-theme.css?v=f1bb0df1b027023d">
   <link rel="stylesheet" href="../research-assistant.css?v=61a42bd3c126b26d">
-  <script defer fetchpriority="low" src="../research-assistant.js?v=0245d3fc0b08bf1c" data-assistant-page="asset"></script>
+  <script defer fetchpriority="low" src="../research-assistant.js?v=193986419ef53cc3" data-assistant-page="asset"></script>
 <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
   <link rel="stylesheet" href="/navigation.css?v=ea8e5360ec84748b">
   <script defer src="/chart-gestures.js?v=01f14bff4cfec8e8"></script>
@@ -53,7 +53,7 @@
   <header class="masthead"><div><a href="/#overview" data-go-back aria-label="返回上一页">返回</a><a href="../#overview">观澜</a><span>研究详情</span><nav class="study-nav" aria-label="行情目录"><a href="/#indices">指数</a><a href="/#stocks">股票</a><a href="/#funds">基金</a></nav></div></header>
   <main id="asset-detail">
     <section class="profile" aria-labelledby="asset-title">
-      <div class="identity"><p id="asset-meta" class="meta"></p><h1 id="asset-title">研究详情</h1><button hidden type="button" id="research-retry" aria-describedby="research-status">重新读取行情</button><a class="member-jump" id="asset-funds" href="#" hidden>查看相关基金 →</a><a class="member-jump" id="ownership-link" href="#ownership" hidden></a></div>
+      <div class="identity"><p id="asset-meta" class="meta"></p><h1 id="asset-title">研究详情</h1><button hidden type="button" id="research-retry" aria-describedby="research-status">重新读取行情</button><a class="member-jump" id="asset-funds" href="#" hidden>查看相关基金 →</a><a class="member-jump" id="stock-flow-jump" href="#stock-flow-tape" hidden>资金走势 ↓</a><a class="member-jump" id="ownership-link" href="#ownership" hidden></a></div>
       <div class="quote-strip" id="asset-quote" hidden>
         <div><span id="asset-price-label">价格</span><strong id="asset-price">—</strong><small id="asset-price-time"></small></div>
         <div><span>涨跌幅</span><strong id="asset-change">—</strong><small id="asset-change-time"></small></div>
@@ -62,6 +62,9 @@
     </section>
     <section id="asset-chart" aria-label="行情与指标走势" hidden></section>
     <section id="val-profile" aria-label="估值与成交"></section>
+    <section id="stock-flow-tape" aria-label="个股资金走势" tabindex="-1" hidden>
+      <h2>资金走势</h2><p class="st-initial">正在读取经核验的历史资金…</p>
+    </section>
     <section id="ownership" aria-label="持仓与资金动向" hidden></section>
     <section class="research" id="research" aria-labelledby="research-title">
       <header><div class="research-heading"><h2 id="research-title">研究指标</h2><p class="research-status" id="research-status" role="status">正在读取…</p></div><p id="research-date"></p></header>

@@ -21,6 +21,7 @@ from research_fund_lookup import CODE, INTERNET_50, canonical, directory, fund_h
 from research_calculations import finite
 import research_windows as windows
 import research_flows as flows
+import research_stock_flows as stock_orders
 
 
 ORDER={**flows.LABEL}
@@ -443,6 +444,8 @@ def _venue(target,packet,metric=None):
 
 
 def _raw(target,key,packet,official):
+    if key in stock_orders.FIELDS:
+        return stock_orders.raw(packet,key)
     market=target.kind=="market"
     if market:
         key={"pe":"pe_ttm","volume":"trading_volume","amount":"trading_amount","dv_ttm":"dividend_yield"}.get(key,key)
@@ -504,6 +507,11 @@ def metric_key(raw):
     if not isinstance(raw,str) or not raw.strip() or len(raw)>45:
         raise ValueError("指标名无效")
     word=normalized(raw)
+    if word in stock_orders.FIELDS:
+        return word
+    for key,(title,_) in stock_orders.FIELDS.items():
+        if word=="个股"+title:
+            return key
     if word in LABEL_TO_KEY:
         return LABEL_TO_KEY[word]
     if word in (*ASSET,*MARKET,*ORDER,"north","holding_pe","holding_yield"):
@@ -523,6 +531,16 @@ def _plan(store,args,context):
     official=args.get("official",False)
     if not isinstance(subject,str) or type(official) is not bool:
         raise ValueError("参数类型无效")
+    if key in stock_orders.FIELDS:
+        if kind not in ("stock","auto"):
+            raise ValueError("个股资金只可按股票代码核对")
+        if subject:
+            matches=stock_orders.exact(store,subject)
+            if len(matches)==1:
+                return Target("stock",*matches[0]),key
+        if not subject:
+            subject="当前标的"
+        kind="stock"
     if key in ORDER or key=="north":
         if normalized(subject) in ("当前标的","当前","current","本页","当前页面"):
             raise ValueError("分档资金只有两市合计及南向资金，不能套用到当前标的")
@@ -545,6 +563,13 @@ def _plan(store,args,context):
 
 
 def _inputs(store,target,key,args):
+    if key in stock_orders.FIELDS:
+        if target.kind!="stock" or target.via:
+            raise ValueError("请指定大陆上市的个股")
+        interval=_period(args,store,"CN",False)
+        if len(interval.dates)>60:
+            raise ValueError("个股资金仅保留最近60个交易日，请缩短查询范围")
+        return target,key,interval,stock_orders.read(store,target.code),"CN"
     if target.kind=="flow":
         return target,key,_period(args,store,"CN",True),None,"CN"
     packet=_history(store,target)
