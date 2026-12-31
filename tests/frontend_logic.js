@@ -1025,6 +1025,13 @@ function runFrontendChecks(source) {
     f.select('overview-indices',f.named('恒生指数'));
     ok(f.chartTitle('overview-trend').includes('恒生指数'));
     ok(text(f.byId('overview-trend')).includes('香港时间'));
+    f.select('overview-trend',n=>text(n)==='日线');
+    const toolbars=f.nodes(f.byId('overview-trend'),n=>n.className==='panel-tools');
+    eq(toolbars.length,1);
+    const [toolbar]=toolbars;
+    eq(toolbar.children.filter(n=>n.className==='segmented').length,2);
+    ok(!toolbar.children.some(n=>n.className==='panel-tools'));
+    f.select('overview-trend',n=>text(n)==='3M');
     f.select('overview-indices',n=>n.attrs.id==='index-region-foreign');
     ok(cards().includes('标普500指数')&&!cards().includes('恒生指数')&&!cards().includes(f.market[0].name));
     f.select('overview-indices',f.named('标普500指数'));
@@ -1291,7 +1298,7 @@ async function runRefreshChecks(source) {
      pollFeed=f=>calls.push(f.key);
      syncClocks=()=>{};
      saveOverviewSnapshot=()=>{};
-     return {observeIndustryPanel,visiblePublication,updatePublication,state,feeds,mainlandIndexOrder,publications};
+     return {observeIndustryPanel,visiblePublication,updatePublication,state,feeds,mainlandIndexOrder,publications,data,indexView};
     `;
     const view=new Function('document','location','history','localStorage','window','setInterval','fetch','setTimeout','performance','calls','painted',local)(
      testDoc,{hash:'#overview',origin:'https://example.org',pathname:'/',search:''},{},{getItem:()=>null},
@@ -1299,6 +1306,9 @@ async function runRefreshChecks(source) {
      ()=>1,performance,calls,painted);
     const wide=view.feeds.find(f=>f.key==='relayIntraday');
     const light=view.feeds.find(f=>f.key==='overviewIndexIntraday');
+    const archive=view.feeds.find(f=>f.key==='cloudDaily');
+    const closes=view.feeds.find(f=>f.key==='indexDaily');
+    assert.equal(view.visiblePublication(archive),true,'full history remains available without observation');
     assert.equal(view.visiblePublication(wide),true,'browsers without IntersectionObserver');
     browser.navigator={};browser.scrollY=3200;
     browser.IntersectionObserver=class{
@@ -1308,6 +1318,35 @@ async function runRefreshChecks(source) {
     };
     assert.equal(view.visiblePublication(wide),false);
     assert.equal(view.visiblePublication(light),true);
+    assert.equal(view.visiblePublication(archive),false,'intraday landing does not need sector bars');
+    assert.equal(view.visiblePublication(closes),true);
+    view.state.metric='cap';
+    assert.equal(view.visiblePublication(archive),true);
+    view.state.metric='index';
+    assert.equal(view.visiblePublication(archive),true);
+    view.state.metric='intraday';
+    view.indexView.modes.HSI='daily';
+    assert.equal(view.visiblePublication(archive),true);
+    delete view.indexView.modes.HSI;
+    await view.updatePublication(closes,()=>Promise.reject(Error('unavailable')));
+    assert.equal(view.visiblePublication(archive),true);
+    assert.equal(calls.pop(),archive.key,'a last response failure cannot strand an intraday page');
+    view.publications.delete('indexDaily');
+    await view.updatePublication(closes,()=>Promise.reject(Object.assign(Error('later'),{retryAt:Date.now()+60000})));
+    assert.ok(!calls.includes(archive.key),'no immediate fallback on a retry instruction');
+    view.publications.delete('indexDaily');
+    browser.navigator.connection={saveData:true};
+    assert.equal(view.visiblePublication(archive),true,'one request for a constrained connection');
+    assert.equal(view.visiblePublication(closes),false);
+    browser.navigator.connection=null;
+    assert.equal(view.visiblePublication(archive),false);
+    view.state.overviewData={market:[{id:'sh000001',history:[]}],
+      sectors:[{id:'801010.SI',taxonomy:'SW2021',level:'L1',get stocks(){throw Error('unneeded sector access');}}]};
+    const fast=view.data(true);
+    assert.equal(fast.sectors.length,0);
+    assert.equal(fast.market[0].id,'sh000001');
+    assert.throws(()=>view.data(),/unneeded sector access/);
+    view.state.overviewData=null;
     const series=Object.fromEntries(view.mainlandIndexOrder.map(k=>[k,[[1,2]]]));
     view.state.overviewIndexIntraday={trade_date:'2026-12-29',series};
     assert.equal(view.visiblePublication(wide),false);
@@ -1330,6 +1369,7 @@ async function runRefreshChecks(source) {
     view.observeIndustryPanel();
     assert.equal(seen.length,1);
     deliver([{target:a,isIntersecting:true}]);
+    assert.ok(calls.includes(archive.key),'sector proximity starts the daily archive');
     assert.ok(calls.includes(wide.key));
     assert.equal(view.visiblePublication(wide),true);
     testDoc.querySelector=()=>b;
@@ -1358,7 +1398,7 @@ async function runRefreshChecks(source) {
     const win={addEventListener(){}};
     const code=source.replace(/^refresh\(\);$/m,'')+`
       overviewIndexSessions=overviewSessionKey();
-      data=()=>({});
+      data=light=>{view.light=light;return {};};
       overview=()=>view;
       return keys=>window.GuanlanPanels.refresh(new Set(keys));
     `;
@@ -1379,6 +1419,9 @@ async function runRefreshChecks(source) {
     shell.getElementById=id=>({'overview-trend':{dataset:{asset:'sh000001'}},
       'overview-index-panel':{append:n=>{glance=n;}},'index-rail':{querySelector:()=>null}})[id];
     assert.equal(update(['metrics']),true);
+    assert.equal(view.light,true);
+    assert.equal(update(['panels']),true);
+    assert.equal(view.light,false);
     assert.equal(toggle,undefined);
     assert.ok(glance);
     assert.equal(update(['insights']),true);

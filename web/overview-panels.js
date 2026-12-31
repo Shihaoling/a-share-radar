@@ -241,7 +241,7 @@ const affected={
  relayStocks:['sectors','fundamentals','volume','glance'],
  liveQuotes:['rail','chart','clock','sources','study','fundamentals','sectors','volume','glance'],
  cloudDaily:['rail','chart','clock','study','fundamentals','sectors'],
- indexDaily:['rail','global','clock'],
+ indexDaily:['rail','global','domestic','clock'],
  minuteUpdate:['rail','global','clock'],
  overviewIndexIntraday:['rail','domestic'],
  minuteRecovery:['rail','domestic','sectors'],relayIntraday:['rail','domestic','sectors'],
@@ -344,7 +344,9 @@ function partial(changes){
   // Stale-to-live turnover changes the pulse, not the exchange session.
   for(const part of ['fundamentals','volume','glance','clock'])dirty.add(part);
  }
- const d=data(),view=overview(d,true);
+ // No sector block is built on this pass, so there is no need to re-read
+ // each constituent's history and quote for a calendar, news or index update.
+ const d=data(!dirty.has('sectors')),view=overview(d,true);
  if(Boolean(document.querySelector('#main>.banner.conflict'))!==(d.data_checks||[]).some(row=>row.status==='conflict'))return false;
  if(view.comparison?.active||!view.selected||view.selected.id!==selected)return false;
  const minutes=changes.size===1&&changes.has('minuteUpdate');
