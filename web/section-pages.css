@@ -1150,3 +1150,21 @@ html:has(.read-pair[open]) {overflow:hidden}
   #app .reports-page .pair-pick:not(:active){transition:none}
 }
 @keyframes report-slip-in{from{opacity:.54;translate:0 5px}to{opacity:1;translate:0 0}}
+
+/* Compare even the smallest research counts on a shared baseline. */
+#app .reports-page .library-buttons button[id^="topic-"]>i{
+  width:100%;
+  min-width:0;
+  min-inline-size:0;
+  height:4px;
+  border-radius:2px;
+  color:inherit;
+  background:linear-gradient(90deg,currentColor var(--ratio),transparent var(--ratio)) color-mix(in srgb,currentColor 17%,transparent);
+  opacity:.70
+}
+#app .reports-page .library-buttons button[id^="topic-"][aria-pressed="true"]>i,
+#app .reports-page .library-buttons button[id^="topic-"][aria-selected="true"]>i{opacity:1}
+@media (prefers-reduced-motion:no-preference) and (hover:hover){
+  #app .reports-page .library-buttons button[id^="topic-"]>i{transition:opacity .16s ease}
+  #app .reports-page .library-buttons button[id^="topic-"]:is(:hover,:focus-visible)>i{opacity:1}
+}

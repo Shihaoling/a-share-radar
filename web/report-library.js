@@ -212,7 +212,7 @@
       return h('li',{class:'report-entry'},h('a',{class:'report-link',href:'./reports/?id='+row.id},
         h('span',{class:'report-kicker'},featured?h('time',{datetime:row.date},row.date.slice(5)):null,
           description?h('span',{},description):null),
-        h('strong',{},row.title),
+        h('strong',{},reportListHeading(row.title)),
         h('div',{class:'report-tags'},row.sectors.map(tag=>h('span',{},tag))),
         h('span',{class:'report-arrow','aria-hidden':'true'},'↗')),
         h('button',{type:'button',id:'pair-'+(featured?'f-':'t-')+row.id,'data-overview-focus':true,class:'pair-pick','data-report':row.id,
@@ -265,8 +265,8 @@
     };
       return h('section',{class:'panel library-topics','aria-labelledby':'library-topic-title'},
         h('div',{class:'library-choices'},h('div',{class:'library-heading'},
-          h('h3',{id:'library-topic-title'},'热门板块'),h('small',{},index.window_start?dateText(index.window_start)+' – '+dateText(index.latest):'近期')),
-          h('div',{class:'library-buttons',role:'group','aria-label':'选择热门板块'},index.groups.map((g,i)=>{
+          h('h3',{id:'library-topic-title'},'热门主题'),h('small',{},index.window_start?dateText(index.window_start)+' – '+dateText(index.latest):'近期')),
+          h('div',{class:'library-buttons',role:'group','aria-label':'选择热门主题'},index.groups.map((g,i)=>{
             const count=g.count||g.reports.length;
             return h('button',{type:'button',id:'topic-'+i,'data-overview-focus':true,
               'aria-pressed':String(group.name===g.name),'aria-controls':'library-selected',
@@ -341,3 +341,9 @@
     };
   };
 })();
+
+function reportListHeading(text){
+  if(typeof text!=='string'||!/[·•∙⋅‧・]/u.test(text))return text;
+  // Leave the report, its search key and personal names intact in the source.
+  return text.replace(/([\u3400-\u9fffA-Za-z0-9])\s*[·•∙⋅‧・]\s*(?=[\u3400-\u9fffA-Za-z0-9])/gu,'$1\u2002');
+}
