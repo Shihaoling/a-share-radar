@@ -27,6 +27,7 @@ from research_factors import board_breadth, compute
 from research_valuation import asset_metrics, collect
 from factor_chart import build_daily_chart
 from intraday_chart import IntradayCharts
+from public_snapshot_db import file_version, reusable_version
 import constituent_live
 from cross_market_members import exchange_prices
 import cycle_history
@@ -196,9 +197,9 @@ class ResearchStore:
     def feed(self, name):
         path = self.out / (name + ".json")
         try:
-            version = path.stat().st_mtime_ns
+            version = reusable_version(file_version(path))
             old = self.cache.get(name)
-            if old and version == old[0]:
+            if old and version is not None and version == old[0]:
                 return old[1]
             data = json.loads(path.read_bytes())
             keys = {"live-quotes": ("market",), "stock-quotes": ("stocks", "board_estimates"),

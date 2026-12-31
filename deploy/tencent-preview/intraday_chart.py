@@ -7,6 +7,7 @@ import json
 import sqlite3
 
 from market_clock import LABELS as SESSION_MINUTES
+from public_snapshot_db import file_version, reusable_version
 
 from pipeline.calendar import SHANGHAI, previous_trading_day
 
@@ -206,10 +207,10 @@ class IntradayCharts:
         day = now.date().isoformat()
         path = self.store.out / "stock-quotes.json"
         try:
-            version = path.stat().st_mtime_ns
+            version = reusable_version(file_version(path))
         except OSError:
             return
-        if self.seen.get(path) == version and day == self.last_day:
+        if version is not None and self.seen.get(path) == version and day == self.last_day:
             return
         data = self.store.feed("stock-quotes")
         rows = []

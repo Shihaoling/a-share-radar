@@ -34,6 +34,19 @@ class FeedTests(unittest.TestCase):
         stamp = datetime.fromisoformat((day or self.now)+"T"+hhmm+"+08:00")
         return {item["name"]:item for item in self.check.scan(stamp)}
 
+    def test_same_tick_rewrite_and_subsequent_stable_cache(self):
+        path = self.put("observations", {"value":1})
+        # Model two same-length writes sharing the same kernel clock tick.
+        sample = (1,2,path.stat().st_size,900,1000)
+        extract = lambda p:p["value"]
+        with patch("feed_freshness.file_version", return_value=sample), \
+             patch("public_snapshot_db.time_ns", side_effect=[1200,1400,40_000_000,41_000_000]):
+            self.assertEqual(self.check.read("observations",extract),1)
+            self.put("observations", {"value":2})
+            self.assertEqual(self.check.read("observations",extract),2)
+            self.assertEqual(self.check.read("observations",extract),2)
+            self.assertEqual(self.check.read("observations",lambda p:self.fail("cache miss")),2)
+
     def test_inactive_sessions_and_a_stopped_source_with_a_new_file(self):
         for hour in ("08:00","11:30","12:59","15:00"):
             self.assertNotIn("A 股指数",self.rows(hour))

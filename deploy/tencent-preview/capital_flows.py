@@ -455,7 +455,11 @@ if __name__ == "__main__":
     if sys.argv[1:]==["--scheduled"] and now.minute!=18:
         import flow_history
         try:
-            flow_history.run(QUOTES,CACHE,APIS["moneyflow"])
+            aggregate_job=flow_history.run(QUOTES,CACHE,APIS["moneyflow"])
+            # Individual history uses an idle window only after the market
+            # books have had their turn. Its reader shares all rate limits.
+            import stock_flow_history
+            stock_flow_history.maintain(QUOTES,CACHE,APIS["moneyflow"],permit=aggregate_job is None)
         except (_Failure,OSError,ValueError,KeyError,TypeError) as exc:
             print("history deferred",exc.code if isinstance(exc,_Failure) else type(exc).__name__,flush=True)
     else:

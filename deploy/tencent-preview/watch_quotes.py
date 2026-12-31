@@ -12,6 +12,7 @@ import re
 from zoneinfo import ZoneInfo
 
 from hk_board_close import close_row, published_close
+from public_snapshot_db import file_version, reusable_version
 
 LOCAL=ZoneInfo("Asia/Shanghai")
 NEW_YORK=ZoneInfo("America/New_York")
@@ -143,12 +144,12 @@ def project(body,kind,field):
 
 def read_feed(path,kind,source,field):
     try:
-        info=path.stat()
-        if info.st_size>12_000_000:
+        info=file_version(path)
+        if info[2]>12_000_000:
             return {}
-        signature=(info.st_ino,info.st_size,info.st_mtime_ns)
+        signature=reusable_version(info)
         cached=_CACHE.get(path)
-        if cached and cached[0]==signature:
+        if cached and signature is not None and cached[0]==signature:
             return cached[1]
         body=json.loads(path.read_bytes())
         if body.get("schema_version",1 if source=="rt_etf_k" else None)!=1 or body.get("source")!=source:

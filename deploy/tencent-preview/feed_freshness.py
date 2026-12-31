@@ -12,7 +12,7 @@ from pathlib import Path
 from board_quote_watch import STOCK
 from global_indices import INDICES, SESSIONS, last_completed, session, valid_close
 from pipeline.calendar import SHANGHAI, market_session, previous_trading_day
-from public_snapshot_db import file_version
+from public_snapshot_db import file_version, reusable_version
 
 
 def instant(value):
@@ -133,7 +133,8 @@ class FeedFreshness:
             version = file_version(path)
             if not 0 < version[2] <= 16_000_000:
                 return None
-            if file not in self.cache or self.cache[file][0] != version:
+            version = reusable_version(version)
+            if version is None or file not in self.cache or self.cache[file][0] != version:
                 value = extract(json.loads(path.read_bytes()))
                 self.cache[file] = version, value
             return self.cache[file][1]

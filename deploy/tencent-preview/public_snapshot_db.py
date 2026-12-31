@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+from time import time_ns
 
 
 def readonly(path,immutable=False):
@@ -12,6 +13,16 @@ def readonly(path,immutable=False):
 def file_version(path):
     stat = path.stat()
     return stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns
+
+
+def reusable_version(version):
+    """Do not carry a file signature across rewrites in the same filesystem tick.
+
+    A freshly written file is still read immediately. Its extracted value may
+    be reused once the inode, size and both timestamps have settled. Never
+    retain a cache hit for an in-place rewrite sharing the old timestamp.
+    """
+    return version if time_ns() - version[-1] >= 25_000_000 else None
 
 
 def stable_main_file(path):
