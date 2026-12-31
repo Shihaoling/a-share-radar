@@ -41,7 +41,7 @@ class FrontendContracts(unittest.TestCase):
     def test_market_glance_and_disclosure_routes(self):
         for script in ('frontend_market_pulse.js', 'frontend_cycles.js', 'frontend_market_glance.js', 'frontend_market_evidence.js',
                        'frontend_order_flows.js','frontend_index_orders.js','frontend_valuation_history.js','frontend_assistant_views.js',
-                       'frontend_assistant_motion.js','frontend_button_motion.js','frontend_announcement_mount.js','frontend_parallel_dates.js'):
+                       'frontend_assistant_motion.js','frontend_button_motion.js','frontend_announcement_mount.js','frontend_parallel_dates.js','frontend_step_timing.js'):
             with self.subTest(script=script):
                 subprocess.run([shutil.which('node'), 'tests/'+script], cwd=ROOT, check=True, timeout=15)
 

@@ -375,7 +375,7 @@
     if(attempt===1) {
       const progress=node('link');
       progress.rel='stylesheet';
-      progress.href='/assistant-progress.css?v=2d4c07d2198f6140';
+      progress.href='/assistant-progress.css?v=b3a816583f72c455';
       document.head.append(progress);
     }
     const style=node('link');
@@ -399,7 +399,7 @@
     // A failed module URL can stay failed for the whole lifetime of a tab.
     return viewLoad??=loadViews().catch(loadViews).catch(()=>{});
   }
-  let parkedSelection, composingDraft=false;
+  let parkedSelection, composingDraft=false, pendingElapsed;
     const stillMotion=matchMedia('(prefers-reduced-motion: reduce)');
   function finishDock(){
     shade.hidden=dock.hidden=!expanded;
@@ -436,6 +436,7 @@
     const animate=!quiet&&!document.hidden&&!stillMotion.matches&&typeof dock.animate==='function';
     toggle.inert=open;
     toggle.hidden = dock.hidden = false;
+    pendingElapsed?.();
     if (open) {
       prepareViews();
       if(!page&&!window.GuanlanQuickReads) import('/quick-reads.js?v=85cbcdff15199c2a').catch(()=>{});
@@ -742,6 +743,11 @@
   function addStep(turn,event,working=true) {
     turn.steps.lastElementChild?.classList.remove('working');
     const row = node('li',working?'working':'',event.label);
+    if(working&&turn.firstEvent!=null){
+      const t=node('span','assistant-at',elapsedLabel(performance.now()-turn.started));
+      t.title='提问至收到这一步';
+      row.append(t);
+    }
     if (event.detail) row.append(node('small','',event.detail));
     turn.steps.append(row);
   }
@@ -844,7 +850,12 @@
       turn.readout=node('span','assistant-progress-note assistant-sr');
       turn.readout.setAttribute('aria-hidden','true');
       const recent=turn.recent??=[];
-      for(const text of recent)turn.readout.append(node('span','',text));
+      let i=turn.steps.children.length-recent.length;
+      for(const text of recent){
+        const step=node('span','',text);
+        step.dataset.seq=i++;
+        turn.readout.append(step);
+      }
       turn.summary.append(turn.readout);
       recent.push(detail?event.label+' '+detail:event.label);
       if(recent.length>2)recent.shift();
@@ -1092,15 +1103,16 @@
     let timer;
     function elapsed(){
       clearTimeout(timer);
-      if(document.hidden)return;
+      if(document.hidden||!expanded)return;
       const seconds=Math.floor((performance.now()-started)/1000);
-      if(!dock.hidden)turn.elapsed.textContent=seconds+' 秒';
+      turn.elapsed.textContent=seconds+' 秒';
       if(seconds>=3&&!turn.steps.children.length){
         const stage=turn.preview?'等待服务器核对并保存':'等待服务器响应';
         if(turn.stage.textContent!==stage)turn.stage.textContent=stage;
       }
-      timer=setTimeout(elapsed,seconds<10&&!dock.hidden?1000:5000);
+      timer=setTimeout(elapsed,seconds<10?1000:5000);
     }
+    pendingElapsed=elapsed;
     document.addEventListener('visibilitychange',elapsed);
     elapsed();
     scroll(true);
@@ -1154,6 +1166,7 @@
       update(turn, {type: 'error', message});
       if(!input.value.trim())input.value=question;
     } finally {
+      pendingElapsed=undefined;
       document.removeEventListener('visibilitychange',elapsed);
       clearTimeout(timer);
       request = undefined;

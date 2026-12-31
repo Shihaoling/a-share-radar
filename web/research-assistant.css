@@ -92,7 +92,12 @@
   margin:0 0 10px;color:var(--assistant-soft);border-left:2px solid rgba(67,139,154,.45);padding-left:10px;
 }
 .assistant-progress.is-working {border-left-color:var(--assistant-key)}
-.assistant-progress.is-working summary {display:flex;align-items:center;gap:7px;min-height:19px;list-style:none}
+.assistant-progress.is-working summary {display:flex;align-items:start;gap:8px;min-height:22px;list-style:none}
+.assistant-stage{min-width:0}
+.assistant-at{margin-inline-start:.5em;font-size:11px;font-weight:450;font-variant-numeric:tabular-nums;color:var(--assistant-soft)}
+.assistant-stage small{display:block;font-size:12px;color:var(--assistant-soft)}
+.assistant-progress.is-working summary::before{flex:none}
+#research-assistant .assistant-turn{background:none;border:0;padding:0;box-shadow:none}
 .assistant-progress.is-working summary::-webkit-details-marker {display:none}
 .assistant-progress.is-working summary::before {
   content:"";width:7px;height:7px;border-radius:50%;background:var(--assistant-key);
