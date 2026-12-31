@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>数据采集进度 观澜</title>
-<link rel="stylesheet" href="./style.css?v=5b9db35e80190e57">
-<script src="./market-coverage.js?v=fe24286c12b612e7" defer></script>
+<link rel="stylesheet" href="./style.css?v=5d13c67f9e361cd5">
+<script src="./market-coverage.js?v=9e68c8da334a406e" defer></script>
 <script src="./progress.js?v=491ef5b041a5534f" defer></script>
   <link rel="stylesheet" href="../market-theme.css?v=f1bb0df1b027023d">
   <script src="../market-theme.js?v=fc2a05116f84fdb4"></script>
@@ -33,6 +33,13 @@
       <div id="mk-archive" hidden>
         <div class="mk-row"><strong>历史分时</strong><span id="mk-archive-dates"></span></div>
         <p id="mk-archive-progress"></p>
+        <div id="mk-activity" hidden>
+          <div class="mk-row"><span id="mk-last-write"></span><b id="mk-added"></b></div>
+          <div id="mk-window" hidden>
+            <div id="mk-bins" role="img"></div>
+            <div class="mk-row mk-axis"><span id="mk-from"></span><span>每 5 分钟核验量</span><span id="mk-through"></span></div>
+          </div>
+        </div>
       </div>
       <div class="mk-bottom"><span id="mk-min-check"></span><a href="/#stocks">查看股票 →</a></div>
     </article>
@@ -41,9 +48,17 @@
       <div id="mk-stock-view" hidden>
         <div class="mk-measure"><b id="mk-fund-verified">—</b><span id="mk-fund-goal"></span></div>
         <p id="mk-fund-info"></p>
-        <div class="mk-dates" id="mk-dates" role="slider" tabindex="0" aria-label="逐日资金核验记录" aria-valuemin="1" aria-valuemax="60" aria-describedby="mk-sample" aria-orientation="horizontal"></div>
+        <div class="mk-dates" id="mk-dates" role="slider" tabindex="0" aria-label="逐日资金核验记录" aria-valuemin="1" aria-valuemax="60" aria-describedby="mk-sample mk-day-proof" aria-orientation="horizontal"></div>
         <div class="mk-row mk-axis"><span id="mk-start"></span><span id="mk-sample"></span><span id="mk-end"></span></div>
         <ul class="mk-legend" id="mk-legend" aria-label="逐股资金采集状态"></ul>
+        <div id="mk-day-proof" hidden>
+          <div class="mk-row"><strong id="mk-focus-day"></strong><span>滑动查看各日覆盖</span></div>
+          <dl class="mk-legs">
+            <div><dt>个股记录</dt><dd id="mk-day-rows"></dd></div>
+            <div><dt>沪深核对</dt><dd id="mk-day-verified"></dd></div>
+            <div><dt>南向资金</dt><dd id="mk-day-south"></dd></div>
+          </dl>
+        </div>
       </div>
       <div class="mk-bottom"><span id="mk-fund-check"></span><span>按交易日统计</span></div>
     </article>

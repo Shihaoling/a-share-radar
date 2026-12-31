@@ -58,6 +58,8 @@ class PublicReceipts(unittest.TestCase):
         self.assertEqual((h["south"],h["domestic"],h["closed"]),(60,60,1))
         s=h["stocks"]
         self.assertEqual((s["verified"],s["published"],s["records"]),(5,3,1350))
+        self.assertEqual(s["daily"][0],[None,250,True])
+        self.assertEqual(s["daily"][-1],[270,250,False])
         self.assertEqual(s["sessions"][0],[self.days[0],"retry"])
         self.assertEqual(s["sessions"][-4],[self.days[-4],"verified"])
         self.assertEqual(s["sessions"][-1],[DAY,"published"])
@@ -83,6 +85,45 @@ class PublicReceipts(unittest.TestCase):
             self.assertNotIn("progress",save())
             row.clear()
             row.update(old)
+
+    def test_real_transfer_activity_independent_of_poll_and_open_day(self):
+        from unittest.mock import patch
+        at=int(NOW.timestamp())
+        path=self.root/"asset-research/minute-books/catchup.json"
+        info=dict(version=1,checked_at=NOW.isoformat(),in_progress=[],private="secret",
+                  batches=[[at-3601,24],[at-3300,10],[at-3291,1],[at-103,24],[at-1,2]])
+        write_snapshot(path,info)
+        with patch("stock_minute_books.books",return_value={DAY:{}}):
+            result=self.show()["minutes"]["archive"]
+        self.assertNotIn("progress",result)
+        activity=result["activity"]
+        self.assertEqual(activity["minutes"],[2640]+[0]*9+[6240,0])
+        self.assertEqual(activity["last_at"],"2026-12-31T21:29:00+08:00")
+        for value in ("batches","secret",str(at-1)):
+            self.assertNotIn(value,self.dest.read_text())
+        answer=coverage.answer(Published(NOW,self.root,self.root/"site"),"收盘后还在持续补采吗")[0]
+        for phrase in ("59 天未完整开放","21:29","8,880 条分钟记录"):
+            self.assertIn(phrase,answer)
+        self.assertTrue(coverage.interested("收盘后还在持续补采吗"))
+        self.assertTrue(coverage.interested("盘后补采进度"))
+        self.assertFalse(coverage.interested("夜间怎么补采新闻公告"))
+        later=NOW+timedelta(hours=2)
+        self.assertEqual(coverage.archive_activity(info,later),dict(last_at=activity["last_at"]))
+        self.assertNotIn("8,880",coverage.activity_text(activity,later))
+        self.assertNotIn("8,880",coverage.activity_text(dict(activity,minutes=[8880]),NOW))
+
+    def test_activity_window_and_validation(self):
+        now=shanghai_now(datetime(2027,1,1,0,3,45))
+        t=int(now.timestamp())
+        data=dict(version=1,checked_at=now.isoformat())
+        for invalid in (None,[],[[t+1,4]],[[t-3,4],[t-4,3]],[[t-1,2],[t-1,2]],
+                        [[t,0]],[[t,True]],[[t,145]],[[t,1,"private"]],["x"]):
+            self.assertIsNone(coverage.archive_activity(dict(data,batches=invalid),now))
+        first=coverage.archive_activity(dict(data,batches=[[t-330,24],[t,1]]),now)
+        self.assertEqual(first["minutes"],[5760,240])
+        label=coverage.activity_text(first,now)
+        self.assertIn("12-31 23:58",label)
+        self.assertIn("6,000 条",label)
 
     def test_no_rewrite_when_stable(self):
         self.show()

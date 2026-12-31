@@ -11,7 +11,7 @@
   const when=s=>s.slice(5,10)+' '+s.slice(11,16);
   const labels={published:'已发布',verified:'待发布',retry:'待重试',pending:'待补采'};
   const track=get('dates');
-  let pointer=-1, days=[],timer=0,previous='',delay=90000,loading=false,failed=false,retryAt=0;
+  let pointer=-1, days=[],proof=[],timer=0,previous='',delay=90000,loading=false,failed=false,retryAt=0;
   function valid(r){
     if(r?.schema_version!==1||!r.minutes&&!r.history)return false;
     const m=r.minutes,h=r.history,s=h?.stocks;
@@ -28,6 +28,63 @@
       &&s.sessions.filter(z=>z[1]==='published').length===s.published
       &&s.sessions.filter(z=>['published','verified'].includes(z[1])).length===s.verified;
   }
+  function readDays(s){
+    const r=s.daily;
+    if(!Array.isArray(r)||r.length!==s.sessions.length)return [];
+    let total=0;
+    for(const [i,row] of r.entries()){
+      if(!Array.isArray(row)||row.length!==3)return [];
+      const [rows,matched,closed]=row,verified=['verified','published'].includes(s.sessions[i][1]);
+      if(verified?(!nat(rows)||!rows):rows!==null)return [];
+      if(matched!==null&&(!nat(matched)||!matched||rows!==null&&rows<matched))return [];
+      if(closed!==null&&typeof closed!=='boolean')return [];
+      total+=rows??0;
+    }
+    return total===s.records?r:[];
+  }
+  function dayProof(i){
+    const row=proof[i];
+    get('day-proof').hidden=!row;
+    if(!row)return;
+    const [rows,matched,closed]=row;
+    text('focus-day',days[i][0]);
+    text('day-rows',rows==null?'待核验':fmt(rows)+' 条');
+    text('day-verified',matched==null?'待核验':fmt(matched)+' 只');
+    text('day-south',closed==null?'待核验':closed?'休市':'已核验');
+  }
+  function activity(receipt){
+    const last=receipt?.last_at;
+    get('activity').hidden=!stamp(last);
+    if(!stamp(last))return;
+    text('last-write','最近写入 '+when(last));
+    const {from_at:start,through:end,minutes:bins}=receipt;
+    get('window').hidden=true;
+    text('added','');
+    if(!stamp(start)||!stamp(end)||start>last||last>end||
+       !Array.isArray(bins)||!bins.length||bins.length>12||
+       !bins.every(n=>nat(n,240000)&&n%240===0))return;
+    const first=Math.floor(Date.parse(start)/300000);
+    const final=Math.floor(Date.parse(end)/300000);
+    if(final-first+1!==bins.length||!bins.some(Boolean))return;
+    const total=bins.reduce((a,b)=>a+b,0),peak=Math.max(...bins);
+    const label=s=>s.slice(11,16),begin=start.slice(0,10)===end.slice(0,10)?label(start):when(start);
+    text('added','新增 '+fmt(total)+' 条');
+    text('from',begin);
+    text('through',label(end));
+    get('window').hidden=false;
+    const bar=get('bins');
+    bar.hidden=bins.length<2;
+    bar.setAttribute('aria-label',begin+' 至 '+label(end)+' 核验的历史分钟记录，按 5 分钟分组为 '+bins.map(fmt).join('、')+' 条');
+    bar.replaceChildren(...bins.map((n,i)=>{
+      const el=document.createElement('i');
+      el.style.height=(100*n/peak)+'%';
+      el.toggleAttribute('data-empty',!n);
+      const t=(first+i)*5+480;
+      const hm=[Math.floor(t/60)%24,t%60].map(x=>String(x).padStart(2,'0')).join(':');
+      el.title=(i===0?begin:hm)+' 起核验 '+fmt(n)+' 条';
+      return el;
+    }));
+  }
   function select(i){
     if(!days.length||!Number.isInteger(i))return;
     i=Math.max(0,Math.min(days.length-1,i));
@@ -39,6 +96,7 @@
     track.setAttribute('aria-valuenow',String(i+1));
     track.setAttribute('aria-valuetext',s);
     text('sample',s);
+    dayProof(i);
   }
   function showTimeline(history){
     const s=history.stocks;
@@ -48,7 +106,11 @@
     text('fund-check',when(s.checked_at)+' 核验');
     text('start',history.start.slice(5));
     text('end',history.target.slice(5));
-    if(days.length===s.sessions.length&&days.every(([d,k],i)=>d===s.sessions[i][0]&&k===s.sessions[i][1]))return;
+    proof=readDays(s);
+    if(days.length===s.sessions.length&&days.every(([d,k],i)=>d===s.sessions[i][0]&&k===s.sessions[i][1])){
+      dayProof(pointer);
+      return;
+    }
     const date=days[pointer]?.[0];
     days=s.sessions;
     track.replaceChildren(...days.map(([,status])=>{
@@ -92,9 +154,10 @@
       get('archive').hidden=!ok;
       if(ok){
         text('archive-dates','可回看 '+a.days+' / '+a.capacity+' 个交易日');
+        activity(a.activity);
         const z=a.progress;
         text('archive-progress',z&&day(z.day)&&stamp(z.checked_at)&&nat(z.eligible)&&nat(z.verified,z.eligible)&&z.verified<z.eligible
-          ?z.day.slice(5)+' 已核对 '+fmt(z.verified)+' / '+fmt(z.eligible)+' 只 '+when(z.checked_at)+' 更新'
+          ?z.day.slice(5)+' 已核对 '+fmt(z.verified)+' / '+fmt(z.eligible)+' 只，待核 '+fmt(z.eligible-z.verified)+' 只'
           :a.first+' 至 '+a.last+(a.days<60?' 盘后继续核对早期记录':''));
       }
       text('min-check',when(m.checked_at)+' 核验');
@@ -110,11 +173,12 @@
       text('south-text','截至 '+h.target+' 有交易 '+(h.south-h.closed)+' 天，休市 '+h.closed+' 天');
     }
     const done=h?.stocks?.published===60&&m?.complete===m?.eligible&&m?.eligible&&h.domestic===60&&h.south===60;
-    const checkedAt=m?.archive?.progress?.checked_at;
+    const checkedAt=m?.archive?.activity?.last_at??m?.archive?.progress?.checked_at;
     const advancing=stamp(checkedAt)&&Math.abs(Date.now()-Date.parse(checkedAt))<900000;
     delay=done&&!advancing?600000:90000;
-    text('note',done?'最近一期已核验。盘后继续复查，按北京时间显示。':
-      '盘后按缺口补采，分批发布。按北京时间显示。');
+    const remaining=m?.archive?.capacity===60&&nat(m.archive.days,60)?60-m.archive.days:null;
+    text('note',done&&remaining?'最新交易日与 60 日资金已核验，历史分时还有 '+remaining+' 天待完整归档。时间均为北京时间。':
+      done?'最近一期已核验。盘后继续复查，按北京时间显示。':'盘后按缺口补采，分批发布。按北京时间显示。');
   }
   function pick(event){
     if(!days.length)return;

@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS pauses(
     name TEXT PRIMARY KEY,until INTEGER,reason TEXT
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS starts(at REAL PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS verified_batches(
+    at INTEGER PRIMARY KEY,added INTEGER NOT NULL
+) WITHOUT ROWID;
 """
 
 
@@ -160,7 +163,7 @@ def plan(db,src,folder,days,stamp):
 
 
 
-def accept(db,day,batch,rows,stamp):
+def accept(db,day,batch,rows,stamp,*,completed=None):
     codes={r[0] for r in batch}
     if not isinstance(rows,list) or len(rows)>len(codes)*245:
         raise ValueError("invalid_packet_size")
@@ -179,15 +182,22 @@ def accept(db,day,batch,rows,stamp):
                     opening=None
                 blob=zlib.compress(json.dumps([prior,opening,settled,*prices],
                                              separators=(",",":"),allow_nan=False).encode(),2)
-                db.execute("""UPDATE jobs SET attempt=attempt+1,retry=0,body=?,checksum=?
-                              WHERE day=? AND code=? AND body IS NULL""",
-                           (blob,books.digest(code,day,blob),day,code))
-                totals["verified"]+=1
+                changed=db.execute("""UPDATE jobs SET attempt=attempt+1,retry=0,body=?,checksum=?
+                                      WHERE day=? AND code=? AND body IS NULL""",
+                                   (blob,books.digest(code,day,blob),day,code))
+                totals["verified"]+=changed.rowcount
                 continue
             totals[reason]+=1
             delay=(2100,21600,86400,259200)[min(attempt,3)]
             db.execute("UPDATE jobs SET attempt=attempt+1,retry=? WHERE day=? AND code=? AND body IS NULL",
                        (stamp+delay,day,code))
+        # Commit the receipt with the verified bodies. No starts, scans or failed retries.
+        if totals["verified"]:
+            at=int(completed().timestamp()) if completed else int(stamp)
+            db.execute("""INSERT INTO verified_batches VALUES(?,?)
+                         ON CONFLICT(at) DO UPDATE SET added=added+excluded.added""",
+                       (at,totals["verified"]))
+            db.execute("DELETE FROM verified_batches WHERE at<?",(at-7200,))
     return totals
 
 
@@ -250,7 +260,9 @@ def report(db,folder,now):
         n,done=counts(db,day)
         if n==eligible:
             items.append(dict(day=day,verified=done,eligible=n,reason=reason))
-    publish(folder/STATUS,dict(version=1,checked_at=now.isoformat(timespec="seconds"),in_progress=items))
+    changes=db.execute("SELECT at,added FROM verified_batches ORDER BY at DESC LIMIT 800").fetchall()
+    publish(folder/STATUS,dict(version=1,checked_at=now.isoformat(timespec="seconds"),
+                               in_progress=items,batches=changes[::-1]))
 
 
 def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep,budget=34,announce=None):
@@ -315,7 +327,7 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
                     defer(db,clock(),exc.code,max(base,int(exc.retry_seconds or 0)))
                 return
             try:
-                result=accept(db,day,batch,rows,int(stamp.timestamp()))
+                result=accept(db,day,batch,rows,int(stamp.timestamp()),completed=clock)
             except ValueError:
                 defer(db,clock(),"malformed_batch",3600)
                 return

@@ -148,7 +148,10 @@ def history(book,progress,public,header,now):
         return "pending"
     result["stocks"]=dict(checked_at=timestamp(progress["updated_at"],now),records=sum(codes.values()),
                           verified=len(codes),published=len(published),
-                          sessions=[[d,stage(d)] for d in days])
+                          sessions=[[d,stage(d)] for d in days],
+                          daily=[[codes.get(d),indexed[d]["a"]["matched"] if d in local else None,
+                                  indexed[d]["south"].get("closed") is True if d in south else None]
+                                 for d in days])
     return result
 
 
@@ -169,6 +172,59 @@ def catchup(info,idx,now):
             return dict(day=d,verified=n,eligible=total,checked_at=checked)
 
 
+def archive_activity(info,now):
+    """Public, minute-rounded event time and five-minute counts. Never infer a write from a heartbeat."""
+    if not isinstance(info,dict) or info.get("version")!=1:
+        return
+    checked=timestamp(info.get("checked_at"),now)
+    points=info.get("batches")
+    if not checked or not isinstance(points,list) or not 1<=len(points)<=800:
+        return
+    ceiling=int(datetime.fromisoformat(checked).timestamp())
+    last=0
+    for point in points:
+        if (not isinstance(point,list) or len(point)!=2 or not natural(point[0],ceiling)
+                or point[0]<=last or not natural(point[1],144) or not point[1]):
+            return
+        last=point[0]
+    if last<ceiling-90*86400:
+        return
+    def local(t):
+        return datetime.fromtimestamp(t-t%60,shanghai_now(now).tzinfo).isoformat(timespec="seconds")
+    report=dict(last_at=local(last))
+    end=int(now.timestamp())
+    # Up to twelve clock-aligned bins, including this partial five-minute interval.
+    start=max(end//300*300-3300,points[0][0])
+    if start<=last:
+        buckets=[0]*(end//300-start//300+1)
+        for t,n in points:
+            if t>=start:
+                buckets[t//300-start//300]+=n*240
+        report.update(from_at=local(start),through=local(end),minutes=buckets)
+    return report
+
+
+def activity_text(item,now):
+    if not isinstance(item,dict) or not (last:=timestamp(item.get("last_at"),now)):
+        return ""
+    line=f"最近一次核验入库在 {last[5:10]} {last[11:16]}。"
+    start=timestamp(item.get("from_at"),now)
+    end=timestamp(item.get("through"),now)
+    counts=item.get("minutes")
+    if not (start and end and start<=last<=end and isinstance(counts,list)
+            and 0<len(counts)<=12 and all(natural(n,240000) and n%240==0 for n in counts) and sum(counts)):
+        return line
+    begin=int(datetime.fromisoformat(start).timestamp())//300
+    stop=int(datetime.fromisoformat(end).timestamp())//300
+    if stop-begin+1!=len(counts):
+        return line
+    if (now-datetime.fromisoformat(end)).total_seconds()>900:
+        return line
+    prefix=start[11:16] if start[:10]==end[:10] else start[5:10]+" "+start[11:16]
+    period=f"{prefix} 至 {end[11:16]}" if start!=end else prefix
+    return line+f"{period} 已新增核验 {sum(counts):,} 条分钟记录。"
+
+
 def project(state,now):
     state=Path(state)
     private=state/"asset-research"
@@ -181,8 +237,11 @@ def project(state,now):
         idx=archive.books(state,now)
         if idx:
             m["archive"]=dict(days=len(idx),first=min(idx),last=max(idx),capacity=archive.N)
-            if item:=catchup(load(private/archive.FOLDER/"catchup.json"),idx,now):
+            pending=load(private/archive.FOLDER/"catchup.json")
+            if item:=catchup(pending,idx,now):
                 m["archive"]["progress"]=item
+            if activity:=archive_activity(pending,now):
+                m["archive"]["activity"]=activity
         data["minutes"]=m
     public=load(cache/"public.json")
     # Older publishers recorded only the count. All shards carry the same
@@ -209,7 +268,7 @@ def interested(text):
     if len(text)>128 or re.search(r"\d{6}|股票代码|这一只|这只股|该股|额度|限流|日志|令牌|后台|接口|服务器|密码|指数|板块|行业|模型|研报|公告|资讯|训练|日线|排名|相比|往日此刻|具体.*股票|哪些股",text):
         return False
     return (bool(re.search(r"补采|采集进度|数据采集|补齐|补全|缺多少|还缺|覆盖率|数据进度|漏采",text))
-            and bool(re.search(r"资金|股票|个股|分时|分钟|南向|两市|行情|数据采集进度|盘后补采进度|^采集进度",text)))
+            and bool(re.search(r"资金|股票|个股|分时|分钟|南向|两市|行情|数据采集进度|(?:收盘后|盘后|夜间|晚上).{0,10}补采|^采集进度",text)))
 
 
 def answer(store,text):
@@ -239,16 +298,20 @@ def answer(store,text):
                     line+=f"全天停牌的 {m['suspended']} 只单列。"
             else:
                 line=f"{day} 已检查 {attempted:,} 只股票，其中 {n:,} 只具备 240 个交易分钟。全部应采股票数还在核对。"
+            line+=f"当日核对时间为 {checked[5:10]} {checked[11:16]}。"
             a=m.get("archive")
             if (isinstance(a,dict) and type(a.get("days")) is int and 1<=a["days"]<=60
                     and session(a.get("first"),store.now) and session(a.get("last"),store.now)):
-                line+=f"个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
-            line+=f"当日核对时间为 {checked[5:10]} {checked[11:16]}。"
+                line+=f"\n\n个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
+                if a.get("capacity")==60 and a["days"]<60:
+                    line+=f"近 60 个交易日仍有 {60-a['days']} 天未完整开放。"
             if isinstance(a,dict) and isinstance(p:=a.get("progress"),dict):
                 last=timestamp(p.get("checked_at"),store.now)
                 if (session(p.get("day"),store.now) and natural(p.get("eligible"))
                         and natural(p.get("verified"),p["eligible"]) and p["verified"]<p["eligible"] and last):
                     line+=f"截至 {last[5:10]} {last[11:16]}，{p['day']} 的历史分时已核验 {p['verified']:,} / {p['eligible']:,} 只，整日核齐后开放回看。"
+            if isinstance(a,dict) and (recent:=activity_text(a.get("activity"),store.now)):
+                line+=recent
             lines.append(line)
             asof.append(day)
     if ((want_flows or not want_minutes) and session(h.get("target"),store.now)

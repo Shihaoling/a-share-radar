@@ -68,6 +68,36 @@ class Backfill(unittest.TestCase):
         self.assertEqual(books.read(self.root,self.codes[-1],DAY,index)["previous_close"],7)
         self.assertIsNone(books.read(self.root,self.codes[0],DAY,index)["opening"])
         self.assertIsNone(books.read(self.root,"000001.SZ",DAY,index))
+    def test_activity_counts_only_durable_new_stock_sessions(self):
+        d,batch=self.plan()
+        rows=self.rows([r[0] for r in batch])
+        rows[239]["close"]=8.5
+        future=NOW+timedelta(seconds=9)
+        self.db.execute("INSERT INTO verified_batches VALUES(?,?)",(self.stamp-7400,11))
+        def accept(records):
+            return f.accept(self.db,d,batch,records,self.stamp,completed=lambda:future)
+        self.assertEqual(accept(rows)["verified"],23)
+        self.assertEqual(accept(rows)["verified"],0)
+        self.assertEqual(accept([])["verified"],0)
+        f.report(self.db,self.out,NOW+timedelta(minutes=3))
+        data=json.loads((self.out/f.STATUS).read_bytes())
+        self.assertEqual(data["batches"],[[self.stamp+9,23]])
+        self.assertEqual(data["in_progress"][0]["verified"],23)
+
+    def test_activity_survives_seal_and_failed_transaction_does_not_increment(self):
+        d,batch=self.plan()
+        self.db.execute("""CREATE TRIGGER reject_receipt BEFORE INSERT ON verified_batches
+                        BEGIN SELECT RAISE(ABORT,'stop'); END;""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            f.accept(self.db,d,batch,self.rows([r[0] for r in batch]),self.stamp)
+        self.assertEqual(f.counts(self.db,d),(26,0))
+        self.db.execute("DROP TRIGGER reject_receipt")
+        self.sweep()
+        f.report(self.db,self.out,NOW)
+        data=json.loads((self.out/f.STATUS).read_bytes())
+        self.assertEqual(data["in_progress"],[])
+        self.assertEqual(data["batches"],[[self.stamp,26]])
+
     def test_resumes_without_duplicate_or_partial_publication(self):
         def read(now,args):
             if self.calls:
