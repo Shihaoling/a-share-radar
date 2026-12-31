@@ -747,7 +747,7 @@ def store(db,job,rows,now):
                     pending(db,source,original.key(),stamp,parts)
                     db.execute("DELETE FROM pages WHERE tag=?",(original.key(),))
                     enqueue_receipt(db,original,now,"ok",sum(map(len,parts.values())),original.retry)
-                return count
+                return sum(map(len,pair[feed][1].values()))
             save_market(db,feed,{job.first:market})
         if job.symbol or feed=="index_dailybasic":
             save_parts(db,"index_csi_alias" if alias else feed,stamp,values)
@@ -900,6 +900,26 @@ def setup(db):
             db.executemany("UPDATE receipts SET retry=0 WHERE tag=? AND status='ok'",
                 [("index_dailybasic/"+c+"/"+START,) for c in ("000987.SH","000006.SH","399998.SZ")])
             db.execute("PRAGMA user_version=2")
+    if db.execute("PRAGMA user_version").fetchone()[0]==2:
+        # A previous parser rejected retrospective BJ labels outright.
+        # Recheck only an unmatched local count failure while its independent
+        # valuation page is still fresh. Never touch transport/provider waits.
+        with db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sparse_checks'").fetchone():
+                from cycle_sparse import TTL
+                db.execute("""UPDATE receipts SET retry=updated WHERE tag IN (
+                    SELECT q.tag FROM sparse_checks s
+                    JOIN receipts q ON q.tag='daily//'||s.day||'/'||s.day
+                    JOIN receipts v ON v.tag='daily_basic//'||s.day||'/'||s.day
+                    WHERE s.feed='daily_basic' AND s.day<'2021-11-15' AND s.body IS NOT NULL
+                      AND v.status='incomplete_cross_section' AND v.updated=s.checked
+                      AND q.status='incomplete_cross_section' AND q.retry=q.updated+21600
+                      AND abs(q.updated-s.checked)<=?
+                      AND strftime('%s','now')-s.checked BETWEEN 0 AND ?
+                      AND NOT EXISTS (SELECT 1 FROM sparse_checks x WHERE x.day=s.day AND x.feed='daily')
+                      AND NOT EXISTS (SELECT 1 FROM market m WHERE m.day=s.day AND m.feed IN ('daily','daily_basic'))
+                )""",(TTL,TTL))
+            db.execute("PRAGMA user_version=3")
 
 
 def identify(db,now):
@@ -1038,7 +1058,10 @@ def spare_stock_minutes(state,now):
     def request(instant,args):
         class MinuteClient(ArchiveClient):
             request_fields={backfill.API:backfill.FIELDS}
-        client=MinuteClient("",{"max_requests":1,"timeout_seconds":9,"budget_seconds":12,
+        # Match a normal archive read when there is room. Preserve the
+        # :55 reference slot even if the last permitted batch starts at :39.
+        timeout=min(16,48-instant.second)
+        client=MinuteClient("",{"max_requests":1,"timeout_seconds":timeout,"budget_seconds":timeout+3,
                              "min_interval_seconds":archive_interval(instant)},instant)
         return client.request_primary(backfill.API,args,bulk=True)
     backfill.run(state,now,request,gate)

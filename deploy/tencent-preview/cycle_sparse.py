@@ -10,6 +10,7 @@ from datetime import date
 import hashlib
 import json
 import math
+import re
 import zlib
 
 from cycle_history import compact, pack, unpack, valid_date
@@ -29,10 +30,15 @@ def inspect_rows(feed,day,rows):
     counts=Counter()
     for row in rows:
         code=row.get("ts_code") if isinstance(row,dict) else None
-        if (not isinstance(code,str) or code in seen or row.get("trade_date")!=day.replace("-","")
-                or not code.endswith((".SH",".SZ")) or stock_class(code) not in ("A股","B股")):
+        if not isinstance(code,str) or code in seen or row.get("trade_date")!=day.replace("-",""):
             raise ValueError("invalid_code_or_date")
         seen.add(code)
+        # The provider also maps some earlier OTC trades to current BJ codes.
+        # These are not observations of either exchange in the historic pair.
+        if feed=="daily" and day<"2021-11-15" and re.fullmatch(r"92[0-9]{4}\.BJ",code):
+            continue
+        if not code.endswith((".SH",".SZ")) or stock_class(code) not in ("A股","B股"):
+            raise ValueError("invalid_code_or_date")
         if stock_class(code)!="A股":
             continue
         if not num(row.get("close"),positive=True):
@@ -94,6 +100,10 @@ def confirm(db,day,pair,report):
         raise ValueError("exchange_turnover_disagrees")
     result={}
     for feed,rows in pair.items():
+        if feed=="daily":
+            included=[r for r in rows if r["ts_code"].endswith((".SH",".SZ"))]
+            report["excluded_bj"]=len(rows)-len(included)
+            rows=included
         values=normalize(feed,rows,day,day)
         if not quotes.keys()<=values.keys():
             raise ValueError("unreadable_observation")

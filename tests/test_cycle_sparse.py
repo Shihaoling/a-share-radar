@@ -66,6 +66,48 @@ class JointSession(unittest.TestCase):
         for feed in ("daily","daily_basic"):
             self.assertEqual(inputs.flush(self.db,feed,all_rows=True),1)
             self.assertEqual(self.db.execute("SELECT count(*) FROM parts WHERE feed=?",(feed,)).fetchone()[0],1337)
+    def test_pre_listing_bj_codes_neither_count_nor_enter_parts(self):
+        self.bars.extend(dict(self.bars[0],ts_code=f"92{i:04}.BJ",amount=1700000) for i in range(22))
+        self.add("daily_basic")
+        self.assertEqual(self.add("daily"),1337)
+        self.assertEqual(self.report()["excluded_bj"],22)
+        self.assertEqual(self.report()["per_exchange"],{"SH":654,"SZ":683})
+        self.assertEqual(self.report()["ratios"],dict.fromkeys(("sh_amount","sz_amount","sh_volume","sz_volume"),1))
+        inputs.flush(self.db,"daily",all_rows=True)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM parts WHERE symbol LIKE '%.BJ'").fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT count FROM receipts WHERE tag LIKE 'daily//%'").fetchone()[0],1337)
+    def test_out_of_scope_codes_and_dates_still_rejected(self):
+        bj=dict(self.bars[0],ts_code="920035.BJ")
+        for extra in ([bj,bj],[dict(bj,ts_code="930014.BJ")],[dict(bj,ts_code="920035.NQ")],
+                      [dict(bj,trade_date="20160218")],[dict(bj,ts_code="92001.BJ")]):
+            with self.assertRaises(ValueError):
+                sparse.inspect_rows("daily",self.day,self.bars+extra)
+        with self.assertRaises(ValueError):
+            sparse.inspect_rows("daily_basic",self.day,self.metrics+[bj])
+        with self.assertRaises(ValueError):
+            sparse.inspect_rows("daily","2021-11-15",[dict(bj,trade_date="20211115")])
+        self.unconfirmed()
+    def test_recheck_only_local_mismatch_once_with_fresh_companion(self):
+        now=shanghai_now()-timedelta(seconds=5)
+        self.add("daily_basic",now)
+        job=collect.Job("daily",self.day,self.day)
+        for status,delay in (("rate_limited",1200),("transport_error",180),("incomplete_cross_section",24000),
+                             ("incomplete_cross_section",21600)):
+            self.db.execute("PRAGMA user_version=2")
+            collect.enqueue_receipt(self.db,job,now,status,0,delay)
+            collect.setup(self.db)
+            get=lambda tag:self.db.execute("SELECT retry-updated FROM receipts WHERE tag=?",(tag,)).fetchone()[0]
+            self.assertEqual(get(job.key()),0 if delay==21600 else delay)
+            self.assertEqual(get(collect.Job("daily_basic",self.day,self.day).key()),21600)
+        collect.enqueue_receipt(self.db,job,now,status,0,21600)
+        collect.setup(self.db)
+        self.assertEqual(get(job.key()),21600)
+        self.db.execute("PRAGMA user_version=2")
+        self.db.execute("UPDATE receipts SET updated=updated-7200,retry=retry-7200")
+        self.db.execute("UPDATE sparse_checks SET checked=checked-7200")
+        collect.setup(self.db)
+        self.assertEqual(get(job.key()),21600)
+        self.unconfirmed()
     def test_mismatched_price(self):
         self.metrics[-1]["close"]+=.01
         self.add("daily")

@@ -101,6 +101,21 @@ class Backfill(unittest.TestCase):
             self.assertEqual(len(f.candidates(self.root,NOW)),54)
             index["2026-12-31"]["stocks"]=4
             self.assertFalse(f.candidates(self.root,NOW))
+    def test_bounded_night_response_time_does_not_consume_reserved_slot(self):
+        def exercise(state,now,request,gate):
+            request(now,{})
+        with patch.dict("os.environ",RADAR_SERVICE_GATE_FILE=str(self.root/"rate-gate.json")),\
+             patch.object(f,"run",side_effect=exercise),\
+             patch.object(worker.ArchiveClient,"__init__",return_value=None) as init,\
+             patch.object(worker.ArchiveClient,"request_primary",return_value=[]) as get:
+            for second,expected in ((2,16),(20,16),(33,15),(39,9)):
+                worker.spare_stock_minutes(self.root,NOW.replace(second=second))
+                policy=init.call_args.args[1]
+                self.assertEqual(policy["timeout_seconds"],expected)
+                self.assertEqual(policy["max_requests"],1)
+                self.assertLessEqual(second+policy["budget_seconds"],51)
+                self.assertEqual(get.call_args.args[0],f.API)
+            self.assertEqual(get.call_count,4)
     def test_exact_gate_integration(self):
         with patch.dict("os.environ",RADAR_SERVICE_GATE_FILE=str(self.root/"rate-gate.json")),\
              patch.object(worker,"archive_blocked",return_value=True),\
