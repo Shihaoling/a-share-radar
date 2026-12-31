@@ -33,7 +33,24 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
   return svg;
  }
  const namesOf=row=>row.agencies.map(a=>offices.get(a)).join('、');
- let label,box,library,folding,expanded=false,sequence=0;
+ let label,box,library,folding,expanded=false,sequence=0,waiting=0;
+ // A pointer click on a button can leave focus on the main pane in WebKit.
+ // Leave other controls (search, assistant, dialogs) in charge of their own Esc.
+ function escapePane(e){
+  if(e.key==='Escape'&&expanded&&!e.defaultPrevented&&!e.isComposing&&e.target?.contains?.(root)){
+   e.preventDefault();expand(false,true);
+  }
+ }
+ function ready(){
+  clearTimeout(waiting);waiting=0;
+  if(label?.hasAttribute('aria-busy')){
+   label.removeAttribute('aria-busy');label.lastChild.textContent='四部门动态';
+  }
+ }
+ function rest(){
+  animation?.cancel();library?.rest?.();
+  if(folding){const old=folding;folding=null;old.cancel();box.hidden=!expanded;}
+ }
  function week(){
   const today=chinaDay(new Date()),since=chinaDay(new Date(Date.now()-6*86400000)),data=state.agencyNews;
   const extra=Array.isArray(data?.more)?data.more.slice(0,20).filter(x=>x?.kind==='original'):[];
@@ -45,13 +62,14 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
  }
  function unfold(open){
   const node=box,from=node.hidden?0:node.getBoundingClientRect().height;
+  const opacity=node.hidden?0:parseFloat(getComputedStyle(node).opacity);
   folding?.cancel();folding=null;
   node.hidden=false;
   node.inert=!open;
   const end=open?node.offsetHeight:0;
-  if(economical()||!node.animate||Math.abs(from-end)<2){node.hidden=!open;return;}
-  const playing=folding=node.animate([{height:from+'px',opacity:from?1:0},{height:end+'px',opacity:open?1:0}],
-   {duration:open?235:175,easing:'cubic-bezier(.19,.8,.24,1)'});
+  if(document.hidden||economical()||!node.animate||Math.abs(from-end)<2){node.hidden=!open;return;}
+  const playing=folding=node.animate([{height:from+'px',opacity},{height:end+'px',opacity:open?1:0}],
+   {duration:open?250:195,easing:'cubic-bezier(.27,.59,.28,1)'});
   playing.onfinish=()=>{if(playing===folding){node.hidden=!open;folding=null;}};
  }
  async function expand(open,keyboard=false){
@@ -59,26 +77,29 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
   expanded=open;label.setAttribute('aria-expanded',String(open));
   label.title=(open?'收起':'展开')+'四部门动态';
   if(!open){
-   label.removeAttribute('aria-busy');
+   document.removeEventListener('keydown',escapePane);
+   ready();library?.rest?.();
    if(box.contains(document.activeElement)||keyboard)label.focus({preventScroll:true});
    if(!box.hidden)unfold(false);
    arm();return;
   }
-  stop();
+  stop();document.addEventListener('keydown',escapePane);
   if(!library){
    label.setAttribute('aria-busy','true');
+   waiting=setTimeout(()=>{if(seq===sequence)label.lastChild.textContent='正在展开…';},135);
    try{
-    const [{createLibrary}]=await Promise.all([import('/agency-library.js?v=1adcd699f54cd87b'),
-     fundAsset('/agency-library.css?v=685f2fb08c5b3ec9',true)]);
+    const [{createLibrary}]=await Promise.all([import('/agency-library.js?v=3c1d6fde70cdb7bb'),
+     fundAsset('/agency-library.css?v=373d454c61eae424',true)]);
     if(seq!==sequence)return;
-    library=createLibrary({h,glyph,box,offices,href,names:namesOf,close:()=>expand(false,true)});
+    library=createLibrary({h,glyph,box,offices,href,names:namesOf,economical,close:()=>expand(false,true)});
    }catch{
     if(seq!==sequence)return;
     box.replaceChildren(h('a',{href:'#news-policy'},'暂时无法展开，查看政策观察 ↗'));
-   }finally{if(seq===sequence)label.removeAttribute('aria-busy');}
+   }finally{if(seq===sequence)ready();}
   }
   if(seq!==sequence)return;
   library?.update(week());unfold(true);
+  library?.mark?.(line.getAttribute('href'),true);
   if(keyboard)library?.focus();
  }
  function setPause(value){
@@ -96,13 +117,18 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
   const row=rows[pos],names=namesOf(row);
   const role=row.kind==='original'?'原文':row.source+'转述';
   const target=href(row);
+  const title=displayLabel([row.date,row.source,role,row.title].join('　'));
+  const position=(pos+1)+' / '+rows.length;
+  if(!direction&&line.getAttribute('href')===target&&line.title===title&&
+     count.textContent===position&&line.firstChild?.textContent===names){arm();return;}
   line.href=target;
   line.target=row.kind==='original'?'_blank':'_self';
-  line.title=displayLabel([row.date,row.source,role,row.title].join('　'));
+  line.title=title;
   line.setAttribute('aria-label',line.title);
   line.replaceChildren(h('span',{class:'agency-office'},names),h('span',{class:'agency-headline'},row.title),
     h('span',{class:'agency-date'},h('time',{datetime:row.date},row.date.slice(5)),role));
-  count.textContent=(pos+1)+' / '+rows.length;
+  count.textContent=position;
+  if(expanded)library?.mark?.(target,!!direction,!!direction);
   animation?.cancel();
   if(direction&&!economical()&&line.animate){
    animation=line.animate([{transform:'translateY('+(direction*6)+'px)',opacity:.28},{transform:'translateY(0)',opacity:1}],
@@ -126,7 +152,8 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
   show(previous>=0?previous:0);
  }
  function reset(){
-  sequence++;folding?.cancel();folding=library=box=label=null;expanded=false;
+  document.removeEventListener('keydown',escapePane);clearTimeout(waiting);
+  sequence++;rest();folding=library=box=label=null;expanded=false;
   stop();watch?.disconnect();animation?.cancel();onScreen=hover=focus=false;
   root=line=count=controls=toggle=watch=animation=null;
  }
@@ -143,7 +170,7 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
    title:'展开四部门动态',onClick:e=>expand(!expanded,e.detail===0)},glyph('radio'),'四部门动态');
   box=h('div',{class:'agency-fold',id:'agency-library',hidden:true,role:'region','aria-label':'近期部门动态'});
   root=h('section',{class:'agency-ribbon',id:'agency-news','aria-label':'四部门动态','aria-roledescription':'轮播',
-   onKeyDown:e=>{if(e.key==='Escape'&&expanded){e.preventDefault();e.stopPropagation();expand(false,true);}},
+   onKeyDown:e=>{if(e.key==='Escape'&&expanded&&!e.isComposing&&!e.defaultPrevented){e.preventDefault();e.stopPropagation();expand(false,true);}},
    onPointerEnter:e=>{if(e.pointerType==='mouse'){hover=true;stop();}},
    onPointerLeave:()=>{hover=false;arm();},onMouseLeave:()=>{if(hover){hover=false;arm();}},onFocusIn:()=>{focus=true;stop();},
    onFocusOut:e=>{if(!root?.contains(e.relatedTarget)){focus=false;arm();}}},
@@ -160,9 +187,9 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
   }
   return root;
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else update();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();rest();}else update();});
  window.addEventListener('pagehide',stop);
  window.addEventListener('pageshow',arm);
- reduced?.addEventListener?.('change',()=>{if(economical())setPause(true);});
+ reduced?.addEventListener?.('change',()=>{if(economical()){rest();setPause(true);}});
  return {valid,update,mount,reset};
 }

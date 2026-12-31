@@ -2380,7 +2380,7 @@ const agencyRibbon=(()=>{
    if(!waiting())clear();
    return;
   }
-  busy=import('/agency-news.js?v=5c2ab62d5ed0ca6c').then(({createRibbon})=>{
+  busy=import('/agency-news.js?v=a8d2954a42fd1088').then(({createRibbon})=>{
    widget=createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,fundAsset});
    const anchor=document.getElementById('agency-anchor');
    if(anchor&&state.page==='overview'&&!state.demo)anchor.replaceWith(widget.mount());

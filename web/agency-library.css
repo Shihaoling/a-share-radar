@@ -62,3 +62,44 @@
  .agency-fold .ag-keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
  .agency-fold .ag-keys button:first-child{grid-row:span 2;height:100%}
 }
+
+/* The current story remains distinct from the user's office selection. */
+#app .agency-fold .ag-link[aria-current] {
+ border-color:color-mix(in srgb,var(--workspace-accent) 42%,var(--workspace-edge));
+ box-shadow:inset 3px 0 var(--workspace-accent);
+ background:linear-gradient(110deg,color-mix(in srgb,var(--workspace-accent) 9%,transparent),transparent 80%)
+}
+#app .agency-fold .ag-credit {gap:8px}
+#app .agency-fold .ag-credit b {min-width:0;overflow-wrap:anywhere}
+#app .agency-fold .ag-credit span {flex:none}
+#app .agency-fold .ag-title{display:block;margin-top:3px;line-height:1.62}
+#app .agency-fold .ag-scroll{scroll-padding-block:6px}
+#app .agency-fold .ag-link {position:relative}
+#app .agency-fold .ag-keys button[aria-pressed=true]{box-shadow:inset 0 1px #fff1}
+#app .agency-fold .ag-ask{border:1px solid var(--workspace-edge);padding-inline:9px}
+#app .agency-fold .ag-actions [role=status]{font-variant-numeric:tabular-nums}
+@media(max-width:810px){
+ #app .agency-fold button{min-height:37px}
+ #app .agency-fold .ag-scroll{max-height:min(46dvh,403px)}
+ #app .agency-fold .ag-ask{min-height:37px}
+ #app .agency-fold .ag-link{padding:11px 12px}
+}
+@media(max-width:370px){
+ #app .agency-fold .ag-ask{padding-inline:5px}
+ #app .agency-fold .ag-keys{grid-template-columns:1fr 1.05fr 1.25fr;gap:3px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #app .agency-fold .ag-link,#app .agency-fold button{
+  transition:border-color .16s,background-color .16s,color .16s,scale .14s
+ }
+ #app .agency-fold button:active{scale:.956;transition-duration:.07s}
+ #app .agency-fold .ag-link:active{scale:.987;transition-duration:.07s}
+}
+@media(forced-colors:active){
+ #app .agency-fold .ag-link[aria-current]{outline:2px solid Highlight;outline-offset:-3px}
+}
+
+@media(min-width:811px){
+ #app .agency-fold{border:0}
+ #app .agency-fold .ag-head{margin-top:5px;border-top:1px solid var(--workspace-edge)}
+}
