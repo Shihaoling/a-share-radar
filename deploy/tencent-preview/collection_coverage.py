@@ -247,9 +247,13 @@ def project(state,now):
     m=minutes(load(private/"stock-minute-recovery-report.json"),load(private/"evening-gap-report.json"),now)
     if m:
         import stock_minute_books as archive
-        idx=archive.books(state,now)
+        all_dates=archive.books(state,now)
+        paired=[d for d,v in all_dates.items() if v.get("venues")==["SH","SZ"]]
+        idx={d:v for d,v in all_dates.items() if "venues" not in v and v.get("stocks")==v.get("eligible")}
         if idx:
             m["archive"]=dict(days=len(idx),first=min(idx),last=max(idx),capacity=archive.N)
+            if paired and len(idx)+len(paired)<=archive.N:
+                m["archive"]["sh_sz_only"]=len(paired)
             pending=load(private/archive.FOLDER/"catchup.json")
             if item:=catchup(pending,idx,now):
                 m["archive"]["progress"]=item
@@ -319,6 +323,9 @@ def answer(store,text):
                 line+=f"\n\n**回看范围** 个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
                 if a.get("capacity")==60 and a["days"]<60:
                     line+=f"近 60 个交易日仍有 {60-a['days']} 天未完整开放。"
+                extra=a.get("sh_sz_only")
+                if extra and natural(extra,60-a["days"]):
+                    line+=f"其中 {extra} 天沪深已可回看，北交所的收盘价仍在复核。"
             if isinstance(a,dict) and isinstance(p:=a.get("progress"),dict):
                 last=timestamp(p.get("checked_at"),store.now)
                 if (session(p.get("day"),store.now) and natural(p.get("eligible"))

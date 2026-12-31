@@ -401,6 +401,73 @@ class Backfill(unittest.TestCase):
         self.assertIsNone(self.plan(int(start.timestamp())+100))
         self.assertFalse(books.books(self.root,NOW))
 
+
+    def test_only_whole_verified_exchanges_are_served_while_closes_are_rechecked(self):
+        with self.source:
+            self.source.execute("UPDATE coverage SET rows=60")
+            self.source.executemany("INSERT INTO bars VALUES('stock',?,?,'equity_cache',8,7)",
+                 [(f"000{i:03}.SZ",DAY) for i in range(28)]+[(f"920{i:03}.BJ",DAY) for i in range(6)])
+        def disagree(t,params):
+            return [{**r,"close":8.1} if r["ts_code"].endswith(".BJ") else r for r in self.request(t,params)]
+        self.sweep(request=disagree)
+        self.assertFalse(books.books(self.root,NOW))
+        self.assertFalse(f.ready_venues(self.db,DAY))
+        later=NOW+timedelta(hours=1)
+        self.sweep(request=disagree,now=later)
+        idx=books.books(self.root,later)
+        self.assertEqual(idx[DAY]["venues"],["SH","SZ"])
+        self.assertEqual((idx[DAY]["stocks"],idx[DAY]["eligible"]),(54,60))
+        for code in ("600000.SH","000000.SZ"):
+            self.assertEqual(books.response(self.root,code,"view=minutes",later)["sessions"],[DAY])
+            self.assertEqual(books.response(self.root,code,"view=minutes&day="+DAY,later)["prices"],[8]*240)
+        self.assertEqual(books.response(self.root,"920000.BJ","view=minutes",later)["sessions"],[])
+        self.assertIsNone(books.read(self.root,"920000.BJ",DAY,idx))
+        self.assertEqual(self.db.execute("SELECT reason FROM sessions").fetchone(),("paired",))
+        self.assertEqual(f.counts(self.db,DAY),(60,54))
+        f.report(self.db,self.out,later)
+        self.assertEqual(json.loads((self.out/f.STATUS).read_text())["in_progress"],[])
+        self.assertEqual(self.db.execute("SELECT sum(added) FROM verified_batches").fetchone(),(54,))
+        self.sweep(now=later+timedelta(hours=6))
+        final=books.books(self.root,later)
+        self.assertNotIn("venues",final[DAY])
+        self.assertEqual(final[DAY]["stocks"],60)
+        self.assertEqual(books.response(self.root,"920000.BJ","view=minutes",later)["sessions"],[DAY])
+        self.assertEqual(f.counts(self.db,DAY),(0,0))
+        self.assertFalse(self.db.execute("SELECT 1 FROM close_rechecks").fetchone())
+        self.assertEqual(self.db.execute("SELECT sum(added) FROM verified_batches").fetchone(),(6,))
+
+    def test_identical_second_read_required_before_venue_review(self):
+        code=self.prepare_bj()
+        f.seed(self.db,self.src,self.out,DAY,self.stamp)
+        def attempt(at,v,n):
+            data=self.rows([code])
+            data[-1]["close"]=v
+            f.accept(self.db,DAY,[(code,8,7,n)],data,at)
+        attempt(self.stamp,8.11,0)
+        attempt(self.stamp+2100,8.12,1)
+        self.assertFalse(self.db.execute("SELECT 1 FROM close_rechecks").fetchone())
+        attempt(self.stamp+2102,8.12,2)
+        self.assertFalse(self.db.execute("SELECT 1 FROM close_rechecks").fetchone())
+        attempt(self.stamp+4800,8.12,3)
+        self.assertFalse(f.ready_venues(self.db,DAY)) # unverified Shanghai rows
+        with self.assertRaisesRegex(ValueError,"missing_jobs"):
+            f.seal(self.db,self.out,self.src,DAY,NOW,venues=True)
+        self.assertFalse(books.books(self.root,NOW))
+
+    def test_separate_close_reviews_cannot_consume_every_extraction_slot(self):
+        self.db.executemany("INSERT INTO sessions VALUES(?, 'hash', 60, 0, 'paired')",
+                            [(f"2026-12-{day:02}",) for day in range(10,16)])
+        self.db.commit()
+        self.assertEqual(self.plan()[0],DAY)
+        f.drop(self.db,DAY)
+        self.db.execute("UPDATE sessions SET reason='reading'")
+        self.db.commit()
+        self.assertIsNone(self.plan())
+        # An unstarted newer date cannot prevent a pending older one from resuming.
+        self.db.execute("INSERT INTO jobs VALUES(?,?,?,?,0,0,NULL,NULL)",("2026-12-10","920123.BJ",8,7))
+        self.db.commit()
+        self.assertEqual(f.plan(self.db,self.src,self.out,[DAY,"2026-12-10"],self.stamp)[0],"2026-12-10")
+
     def test_corruption_never_escapes(self):
         for _ in range(2):
             d,batch=self.plan()

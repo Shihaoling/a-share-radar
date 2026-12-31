@@ -65,6 +65,18 @@ class PublicReceipts(unittest.TestCase):
         self.assertEqual(s["sessions"][-1],[DAY,"published"])
         for secret in ("do_not_show","private_error","000001.SZ",str(int(NOW.timestamp()+86400)),"sha256"):
             self.assertNotIn(secret,self.dest.read_text())
+    def test_complete_venue_is_not_a_complete_day(self):
+        from unittest.mock import patch
+        idx={"2026-12-29":dict(stocks=8,eligible=11),
+             "2026-12-30":dict(stocks=10,eligible=11,venues=["SH","SZ"]),
+             DAY:dict(stocks=11,eligible=11)}
+        with patch("stock_minute_books.books",return_value=idx):
+            rec=self.show()["minutes"]["archive"]
+        self.assertEqual((rec["days"],rec["first"],rec["sh_sz_only"]),(1,DAY,1))
+        answer=coverage.answer(Published(NOW,self.root,self.root/"site"),"股票历史分钟补采情况")[0]
+        self.assertIn("1 天沪深已可回看",answer)
+        self.assertIn("59 天未完整开放",answer)
+
     def test_minutes_pending_projection_omits_private_job_values(self):
         from unittest.mock import patch
         path=self.root/"asset-research/minute-books/catchup.json"

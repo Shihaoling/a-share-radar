@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS close_issues(
     day TEXT,code TEXT,at INTEGER,previous REAL,reported REAL,
     PRIMARY KEY(day,code)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS close_rechecks(
+    day TEXT,code TEXT,at INTEGER,PRIMARY KEY(day,code)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS verified_batches(
     at INTEGER PRIMARY KEY,added INTEGER NOT NULL
 ) WITHOUT ROWID;
@@ -120,6 +123,7 @@ def reference(src,day):
 
 
 def drop(db,day):
+    db.execute("DELETE FROM close_rechecks WHERE day=?",(day,))
     db.execute("DELETE FROM close_issues WHERE day=?",(day,))
     db.execute("DELETE FROM jobs WHERE day=?",(day,))
     db.execute("DELETE FROM sessions WHERE day=?",(day,))
@@ -166,14 +170,17 @@ def seed(db,src,folder,day,stamp):
 
 
 def plan(db,src,folder,days,stamp):
+    # Once two exchanges are fully reconciled, a separately retained closing
+    # review need not occupy one of the three fresh extraction slots.
+    active=db.execute("SELECT count(*) FROM sessions WHERE eligible>0 AND reason!='paired'").fetchone()[0]
     existing=dict((d,(until,n)) for d,until,n in db.execute("SELECT day,after,eligible FROM sessions"))
     for day in days:
         until,n=existing.get(day,(0,0))
         if stamp<until:
             continue
         if not n:
-            if day not in existing and sum(n>0 for _,n in existing.values())>=3:
-                return
+            if active>=3:
+                continue
             if not seed(db,src,folder,day,stamp):
                 return
         codes=db.execute("""SELECT code,settled,prior,attempt FROM jobs
@@ -218,6 +225,10 @@ def accept(db,day,batch,rows,stamp,*,completed=None,observations=None):
                 reason="incomplete"
             elif abs(reported-settled)>=.0001 and not books.close_witness(code,day,prices,settled,ticks,reported):
                 reason="close_mismatch"
+                db.execute("""INSERT OR REPLACE INTO close_rechecks
+                    SELECT day,code,? FROM close_issues WHERE day=? AND code=?
+                    AND previous=? AND reported=? AND at<=?""",
+                    (stamp,day,code,prices[-2],reported,stamp-2100))
                 db.execute("""INSERT OR REPLACE INTO close_issues SELECT day,code,?,?,? FROM jobs
                     WHERE day=? AND code=? AND body IS NULL""",(stamp,prices[-2],reported,day,code))
             else:
@@ -239,7 +250,10 @@ def accept(db,day,batch,rows,stamp,*,completed=None,observations=None):
                         totals["observed_close"]+=1
                     if attempt:
                         db.execute("DELETE FROM close_issues WHERE day=? AND code=?",(day,code))
+                        db.execute("DELETE FROM close_rechecks WHERE day=? AND code=?",(day,code))
                 continue
+            if reason=="incomplete" and attempt:
+                db.execute("DELETE FROM close_rechecks WHERE day=? AND code=?",(day,code))
             totals[reason]+=1
             delay=(2100,21600,86400,259200)[min(attempt,3)]
             db.execute("UPDATE jobs SET attempt=attempt+1,retry=? WHERE day=? AND code=? AND body IS NULL",
@@ -259,26 +273,51 @@ def counts(db,day):
     return n,done
 
 
-def seal(db,folder,src,day,now):
+def ready_venues(db,day):
+    """Allow only two ENTIRE venues, never a subset of a venue or a pending quote.
+
+    At least two complete reads must disagree with the close for every
+    remaining BJ code. Leave all BJ results private, including good ones,
+    until the final, three-exchange pass succeeds.
+    """
+    missing=db.execute("""SELECT j.code,j.attempt,r.at FROM jobs j
+        LEFT JOIN close_issues p ON p.day=j.day AND p.code=j.code
+        LEFT JOIN close_rechecks r ON r.day=j.day AND r.code=j.code AND r.at=p.at
+        WHERE j.day=? AND j.body IS NULL""",(day,)).fetchall()
+    return bool(missing) and all(c.endswith(".BJ") and n>=2 and at for c,n,at in missing)
+
+
+def seal(db,folder,src,day,now,*,venues=False):
     """Final pass compares every code, source digest and 15:00 close before public admission."""
     receipt=db.execute("SELECT signature,eligible FROM sessions WHERE day=?",(day,)).fetchone()
-    if not receipt or counts(db,day)!=(receipt[1],receipt[1]) or not receipt[1] or day not in books.horizon(now):
+    n,done=counts(db,day)
+    if (not receipt or not n or n!=receipt[1] or day not in books.horizon(now)
+            or (not venues and n!=done)
+            or (venues and (done*10<n*9 or not ready_venues(db,day)))):
         raise ValueError("missing_jobs")
     signature,roster=reference(src,day)
     if (signature,len(roster))!=receipt:
         raise ValueError("changed_roster")
     path=folder/(day+".sqlite3")
     old=books.receipt(path,day)
-    if old and old["stocks"]>=len(roster):
+    if old and (old["stocks"]>=len(roster) or venues):
         raise ValueError("existing_full_book")
+    if venues:
+        roster={code:value for code,value in roster.items() if code.endswith((".SH",".SZ"))}
+        if {code[-2:] for code in roster}!={"SH","SZ"} or len(roster)*10<n*9:
+            raise ValueError("missing_jobs")
     meta=dict(schema=books.SCHEMA,day=day,source=books.MARKER,stocks=len(roster),minutes=240*len(roster),
-              eligible=len(roster),signature=signature,checked_at=now.isoformat(timespec="seconds"))
+              eligible=n,signature=signature,checked_at=now.isoformat(timespec="seconds"))
+    if venues:
+        meta["venues"]=["SH","SZ"]
     with TemporaryDirectory(prefix=".verify-",dir=folder) as td:
         out=Path(td)/path.name
         with closing(sqlite3.connect(out)) as writer:
             writer.executescript(books.FORMAT)
             with writer:
                 for code,blob,checksum in db.execute("SELECT code,body,checksum FROM jobs WHERE day=? ORDER BY code",(day,)):
+                    if venues and code.endswith(".BJ"):
+                        continue
                     row=books.decode(code,day,blob,checksum)
                     if roster.pop(code,None)!=(row["close"],row["previous_close"]):
                         raise ValueError("settlement_disagrees")
@@ -294,8 +333,11 @@ def seal(db,folder,src,day,now):
         os.replace(out,path)
     books.reconcile(folder,now)
     with db:
-        drop(db,day)
-    print("completed minute archive",day,meta["stocks"],flush=True)
+        if venues:
+            db.execute("UPDATE sessions SET reason='paired' WHERE day=?",(day,))
+        else:
+            drop(db,day)
+    print("verified SH SZ only" if venues else "completed minute archive",day,meta["stocks"],flush=True)
     return meta
 
 def defer(db,now,reason,delay):
@@ -308,7 +350,7 @@ def defer(db,now,reason,delay):
 def report(db,folder,now):
     items=[]
     for day,eligible,reason in db.execute("SELECT day,eligible,reason FROM sessions ORDER BY day DESC"):
-        if not eligible:
+        if not eligible or reason=="paired":
             continue
         n,done=counts(db,day)
         if n==eligible:
@@ -388,13 +430,24 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
             del rows
             n,done=counts(db,day)
             print("minute archive",day,done,n,dict(result),flush=True)
+            if (done<n and done*10>=n*9
+                    and any(c.endswith(".BJ") and tried>0 for c,_,_,tried in batch)
+                    and ready_venues(db,day)
+                    and db.execute("SELECT reason FROM sessions WHERE day=?",(day,)).fetchone()!=("paired",)):
+                if not books.receipt(folder/(day+".sqlite3"),day):
+                    try:
+                        seal(db,folder,src,day,clock(),venues=True)
+                    except (ValueError,TypeError,KeyError,zlib.error):
+                        # The all-venue verifier remains authoritative.
+                        print("venue verification deferred",day,flush=True)
             if not result["verified"] and len(batch)>=5:
                 if (done*10>=n*9 and result["close_mismatch"]==len(batch)
                         and all(code.endswith(".BJ") for code,*_ in batch)):
                     # An intact packet with an isolated exchange discrepancy
                     # should not suspend checks for every other trading date.
                     with db:
-                        db.execute("UPDATE sessions SET after=?,reason='close_review' WHERE day=?",
+                        db.execute("""UPDATE sessions SET after=?,
+                            reason=CASE WHEN reason='paired' THEN reason ELSE 'close_review' END WHERE day=?""",
                                    (int(clock().timestamp())+2100,day))
                     print("minute archive closing review",day,len(batch),flush=True)
                     return

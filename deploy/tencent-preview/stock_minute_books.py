@@ -133,6 +133,13 @@ def decode(code,day,blob,stamp):
     return result
 
 
+def sound_scope(item):
+    if "venues" not in item:
+        return True
+    return (item.get("venues")==["SH","SZ"] and type(item.get("eligible")) is int
+            and 0<item["stocks"]<item["eligible"]<=100000)
+
+
 def receipt(path,day):
     if path.is_symlink() or not path.is_file() or not valid_day(day):
         return
@@ -142,7 +149,7 @@ def receipt(path,day):
             meta=json.loads(raw)
         if (meta["schema"]==SCHEMA and meta["day"]==day and meta["source"]==MARKER
                 and type(meta["stocks"]) is int and 0<meta["stocks"]<=meta["eligible"]<=100000
-                and meta["minutes"]==meta["stocks"]*240 and len(meta["signature"])==64):
+                and meta["minutes"]==meta["stocks"]*240 and len(meta["signature"])==64 and sound_scope(meta)):
             return meta
     except (ValueError,KeyError,TypeError,sqlite3.Error,OSError):
         return
@@ -250,6 +257,8 @@ def reconcile(folder,now):
         p=folder/(day+".sqlite3")
         if info:=receipt(p,day):
             dates[day]={k:info[k] for k in ("stocks","minutes","eligible","signature","checked_at")}
+            if "venues" in info:
+                dates[day]["venues"]=info["venues"]
     if not dates:
         return
     index=folder/INDEX
@@ -323,13 +332,15 @@ def books(state,now):
         return {day:records[day] for day in horizon(now) if day in records
                 and isinstance(records[day],dict) and type(records[day].get("stocks")) is int
                 and 0<records[day]["stocks"]<=100000 and records[day].get("minutes")==records[day]["stocks"]*240
-                and isinstance(records[day].get("signature"),str)}
+                and isinstance(records[day].get("signature"),str) and sound_scope(records[day])}
     except (AttributeError,ValueError,KeyError,TypeError,OSError):
         return {}
 
 
 def read(state,code,day,index):
     if not isinstance(code,str) or not CODE.fullmatch(code) or not valid_day(day) or day not in index:
+        return
+    if "venues" in index[day] and code[-2:] not in index[day]["venues"]:
         return
     path=Path(state)/"asset-research"/FOLDER/(day+".sqlite3")
     if not path.is_file() or path.is_symlink():
@@ -338,6 +349,7 @@ def read(state,code,day,index):
         with closing(read_only(path,sealed=True)) as db:
             meta=json.loads(db.execute("SELECT body FROM receipt").fetchone()[0])
             if (meta.get("source")!=MARKER or meta.get("schema")!=SCHEMA or meta.get("day")!=day
+                    or meta.get("venues")!=index[day].get("venues")
                     or meta.get("signature")!=index[day].get("signature") or meta.get("stocks")!=index[day].get("stocks")):
                 return
             row=db.execute("SELECT body,checksum FROM instrument WHERE code=?",(code,)).fetchone()
@@ -358,7 +370,7 @@ def response(state,code,query,now):
     index=books(state,now)
     day=match[1]
     if day is None:
-        return dict(data,sessions=list(index))
+        return dict(data,sessions=[d for d,v in index.items() if "venues" not in v or code[-2:] in v["venues"]])
     if day not in index:
         return
     row=read(state,code,day,index)

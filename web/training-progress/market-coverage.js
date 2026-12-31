@@ -153,12 +153,14 @@
       const ok=!!(a&&nat(a.days,60)&&a.days&&a.capacity===60&&day(a.first)&&day(a.last)&&a.first<=a.last);
       get('archive').hidden=!ok;
       if(ok){
-        text('archive-dates','可回看 '+a.days+' / '+a.capacity+' 个交易日');
+        const extra=nat(a.sh_sz_only,60-a.days)?a.sh_sz_only:0;
+        text('archive-dates','全市场可回看 '+a.days+' / '+a.capacity+' 个交易日');
         activity(a.activity);
         const z=a.progress;
         text('archive-progress',z&&day(z.day)&&stamp(z.checked_at)&&nat(z.eligible)&&nat(z.verified,z.eligible)&&z.verified<z.eligible
           ?z.day.slice(5)+' 已核对 '+fmt(z.verified)+' / '+fmt(z.eligible)+' 只，待核 '+fmt(z.eligible-z.verified)+' 只'
           :a.first+' 至 '+a.last+(a.days<60?' 盘后继续核对早期记录':''));
+        if(extra)text('archive-progress',get('archive-progress').textContent+'。另有 '+extra+' 天沪深已可回看，北交所收盘价待核。');
       }
       text('min-check',when(m.checked_at)+' 核验');
     }
