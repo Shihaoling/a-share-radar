@@ -21,6 +21,30 @@ with patch.object(sys,"path",[str(DEPLOY),*sys.path]):
 
 
 class PublicationTimingTests(unittest.TestCase):
+    def test_public_progress_reacts_to_new_receipts_but_skips_stable_ticks(self):
+        import collection_coverage
+        at=datetime(2027,1,1,1,25,tzinfo=usage.SHANGHAI).timestamp()
+        with TemporaryDirectory() as tmp, patch.object(collection_coverage,"publish") as emit:
+            root=Path(tmp)
+            mark=usage.update_coverage(root,at)
+            self.assertEqual(emit.call_count,1)
+            for dt in (1,12,40,59):
+                self.assertEqual(usage.update_coverage(root,at+dt,mark),mark)
+            self.assertEqual(emit.call_count,1)
+            folder=root/"asset-research"/"minute-books"
+            folder.mkdir(parents=True)
+            path=folder/"catchup.json"
+            usage.write_snapshot(path,dict(version=1))
+            mark=usage.update_coverage(root,at+59,mark)
+            self.assertEqual(emit.call_count,2)
+            usage.write_snapshot(path,dict(version=1,batches=[[1,5]]))
+            mark=usage.update_coverage(root,at+60,mark)
+            self.assertEqual(emit.call_count,3)
+            self.assertEqual(usage.update_coverage(root,at+80,mark),mark)
+            mark=usage.update_coverage(root,at+120,mark)
+            usage.update_coverage(root,at-2,mark)
+            self.assertEqual(emit.call_count,5)
+
     def test_restart_in_any_phase_lands_between_collector_and_first_reader(self):
         # 100 possible restart phases; exercise real epoch precision and
         # different amounts of work without changing the number of passes.

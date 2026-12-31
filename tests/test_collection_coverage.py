@@ -101,7 +101,17 @@ class PublicReceipts(unittest.TestCase):
         self.assertEqual(activity["last_at"],"2026-12-31T21:29:00+08:00")
         for value in ("batches","secret",str(at-1)):
             self.assertNotIn(value,self.dest.read_text())
-        answer=coverage.answer(Published(NOW,self.root,self.root/"site"),"收盘后还在持续补采吗")[0]
+        answer,refs,visual=coverage.answer(Published(NOW,self.root,self.root/"site"),"收盘后还在持续补采吗")
+        chart=visual["charts"][0]
+        self.assertEqual((len(chart["amounts"]),chart["unit"],chart["ref"]),(6,"条",refs[0]["ref"]))
+        self.assertEqual([v for t,v in chart["amounts"]],[2640,0,0,0,0,6240])
+        for q,show in [("盘后补采进度",True),("盘后补采进度，只要文字",False)]:
+            packet=parse_request(json.dumps(dict(question=q,page_context={"page":"overview"})))
+            calls=[]
+            chat(packet,None,lambda k,**kw:calls.append((k,kw)),now=NOW,model=None,
+                 snapshots=lambda now:Published(now,self.root,self.root/"site"))
+            self.assertEqual(calls[-1][0],"answer")
+            self.assertEqual(calls[-1][1]["progress"].get("visuals"),visual if show else None)
         for phrase in ("59 天未完整开放","21:29","8,880 条分钟记录"):
             self.assertIn(phrase,answer)
         self.assertTrue(coverage.interested("收盘后还在持续补采吗"))
@@ -109,7 +119,12 @@ class PublicReceipts(unittest.TestCase):
         self.assertFalse(coverage.interested("夜间怎么补采新闻公告"))
         later=NOW+timedelta(hours=2)
         self.assertEqual(coverage.archive_activity(info,later),dict(last_at=activity["last_at"]))
-        self.assertNotIn("8,880",coverage.activity_text(activity,later))
+        charts=[]
+        stale=coverage.activity_text(activity,later,charts=charts)
+        self.assertIn("近 15 分钟",stale)
+        self.assertNotIn("8,880",stale)
+        self.assertNotIn("新增",coverage.activity_text(dict(activity,minutes=[2640]+[0]*10+[6240]),NOW,charts=charts))
+        self.assertEqual(charts,[])
         self.assertNotIn("8,880",coverage.activity_text(dict(activity,minutes=[8880]),NOW))
 
     def test_activity_window_and_validation(self):

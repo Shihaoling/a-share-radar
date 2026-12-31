@@ -152,16 +152,18 @@ function chart(node,c,readout,axis){
 
 function barList(node,c){
   const distribution=c.metric==='单次分红率'&&c.unit==='%'&&c.amounts.every(([d,v])=>stamp(d)&&v>=0);
-  const group=node('div',distribution?'av-bars av-distributions':'av-bars');
+  const counts=['条','家','次','篇','只','份'].includes(c.unit)&&c.amounts.every(([,v])=>Number.isSafeInteger(v)&&v>=0);
+  const positiveScale=distribution||counts;
+  const group=node('div',positiveScale?'av-bars av-distributions':'av-bars');
   const max=Math.max(1e-10,...c.amounts.map(([,v])=>Math.abs(v)));
   for(const [label,v] of c.amounts){
     const row=node('div','av-bar-row');
     const track=node('span','av-track');
-    const fill=node('span',distribution?'av-rate':v>0?'av-plus':v<0?'av-minus':'av-flat');
-    fill.style.width=((distribution?100:50)*Math.abs(v)/max)+'%';
-    fill.style[v<0?'right':'left']=distribution?'0%':'50%';
+    const fill=node('span',positiveScale?'av-rate':v>0?'av-plus':v<0?'av-minus':'av-flat');
+    fill.style.width=((positiveScale?100:50)*Math.abs(v)/max)+'%';
+    fill.style[v<0?'right':'left']=positiveScale?'0%':'50%';
     track.append(fill);
-    const value=distribution?(v>0&&v<.005?'<0.01%':format(c,v)+'%'):format(c,v,true);
+    const value=counts?v.toLocaleString('zh-CN'):distribution?(v>0&&v<.005?'<0.01%':format(c,v)+'%'):format(c,v,true);
     row.append(node('span','',label),track,node('b','',value));
     group.append(row);
   }
@@ -336,7 +338,8 @@ function prose(ctx,text){
     const list=/^(?:[•·●▪*-] |\d{1,2}[.)、]\s*|#{1,4} )/.exec(line);
     const clean=list?line.slice(list[0].length):line;
     const label=/^\*\*([^*\n]{1,32})\*\*\s*[:：]?\s*/.exec(clean);
-    const date=/^((?:20\d\d-)?\d\d-\d\d(?: 至 20\d\d-\d\d)?(?: \d\d:\d\d(?::\d\d)?)?)(?:\s+·\s*|\s+)/.exec(clean);
+    // Only lift actual datelines. Keep date ranges and sentence fragments together.
+    const date=/^((?:20\d\d-)?\d\d-\d\d(?: 至 (?:20\d\d-)?\d\d-\d\d)?(?: \d\d:\d\d(?::\d\d)?)?)(?:\s+·\s*|\s+)(?![\s的到至与和及是为比]|较|以来|期间|之前|之后)/.exec(clean);
     const isEntry=!!(label||list||date);
     const entry=node('div',isEntry?'av-point':'av-paragraph');
     if(isEntry){

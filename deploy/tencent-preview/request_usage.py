@@ -1579,8 +1579,22 @@ def projection_delay(started_at, elapsed):
     return max(2., 10. + max(-1., min(1., correction)) - elapsed)
 
 
+def update_coverage(state,now,prior=None):
+    """Use the existing publisher tick. A changed receipt need not wait a full minute."""
+    import collection_coverage
+    paths=(state/"asset-research/minute-books/catchup.json",
+           state/"asset-research/stock-minute-recovery-report.json",
+           state/"relay/capital-flows/stock-history/public.json")
+    fingerprint=tuple(file_version(p) if p.is_file() else None for p in paths)
+    if prior and prior[0]==fingerprint and 0<=now-prior[1]<60:
+        return prior
+    collection_coverage.publish(state,write_snapshot,datetime.fromtimestamp(now,SHANGHAI))
+    return fingerprint,now
+
+
 def main():
     state = STATE
+    coverage_version = None
     os.environ.setdefault("RADAR_SERVICE_GATE_FILE",str(state/"relay/rate-gate.json"))
     path = path_for(state)
     next_publish = 0
@@ -1613,11 +1627,10 @@ def main():
                 if not publish_interest(state,now,write_snapshot):
                     print("private document priorities unavailable",file=sys.stderr,flush=True)
                 next_publish = now+60
-                try:
-                    import collection_coverage
-                    collection_coverage.publish(state,write_snapshot,datetime.fromtimestamp(now,SHANGHAI))
-                except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
-                    print("aggregate coverage deferred",file=sys.stderr,flush=True)
+            try:
+                coverage_version = update_coverage(state,now,coverage_version)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                print("aggregate coverage deferred",file=sys.stderr,flush=True)
         except (OSError,ValueError,sqlite3.Error,TypeError,KeyError):
             print("request usage snapshot unavailable",file=sys.stderr,flush=True)
         watchdog.tick()

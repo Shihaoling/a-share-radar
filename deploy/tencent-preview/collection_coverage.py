@@ -204,25 +204,38 @@ def archive_activity(info,now):
     return report
 
 
-def activity_text(item,now):
+def activity_text(item,now,*,charts=None):
+    """Use successful transactions only. A fresh publication by itself proves nothing."""
     if not isinstance(item,dict) or not (last:=timestamp(item.get("last_at"),now)):
         return ""
-    line=f"最近一次核验入库在 {last[5:10]} {last[11:16]}。"
+    line=f"分时最近一次核验入库在 {last[5:10]} {last[11:16]}。"
+    if (now-datetime.fromisoformat(last)).total_seconds()>900:
+        return line+"近 15 分钟还没有读到新的入库记录。"
     start=timestamp(item.get("from_at"),now)
     end=timestamp(item.get("through"),now)
     counts=item.get("minutes")
     if not (start and end and start<=last<=end and isinstance(counts,list)
             and 0<len(counts)<=12 and all(natural(n,240000) and n%240==0 for n in counts) and sum(counts)):
         return line
-    begin=int(datetime.fromisoformat(start).timestamp())//300
+    first=datetime.fromisoformat(start)
+    begin=int(first.timestamp())//300
     stop=int(datetime.fromisoformat(end).timestamp())//300
-    if stop-begin+1!=len(counts):
-        return line
-    if (now-datetime.fromisoformat(end)).total_seconds()>900:
+    stamp=int(datetime.fromisoformat(last).timestamp())//300
+    if (stop-begin+1!=len(counts) or not counts[stamp-begin] or any(counts[stamp-begin+1:])):
         return line
     prefix=start[11:16] if start[:10]==end[:10] else start[5:10]+" "+start[11:16]
     period=f"{prefix} 至 {end[11:16]}" if start!=end else prefix
-    return line+f"{period} 已新增核验 {sum(counts):,} 条分钟记录。"
+    # A series is informative once several periods exist. Keep both edges
+    # and merge adjacent bins in long windows so every bar stays readable.
+    if charts is not None and len(counts)>=3 and sum(bool(v) for v in counts)>=2:
+        step=1 if len(counts)<=6 else 2
+        groups=[]
+        for i in range(0,len(counts),step):
+            left=datetime.fromtimestamp((begin+i)*300,first.tzinfo) if i else first
+            groups.append([left.strftime("%H:%M"),sum(counts[i:i+step])])
+        charts.append(dict(ref=1,name="分时补采",metric=f"每 {step*5} 分钟",unit="条",
+                           amounts=groups,day=period,live="",basis="按起始时刻分组，首尾时段可能不满。仅计核验通过的新记录。"))
+    return f"盘后补采有新增。{period} 核验了 {sum(counts):,} 条分钟记录。"+line
 
 
 def project(state,now):
@@ -280,6 +293,7 @@ def answer(store,text):
     m=info.get("minutes") or {}
     h=info.get("history") or {}
     lines=[]
+    charts=[]
     asof=[]
     want_minutes=bool(re.search("分时|分钟",text))
     want_flows=bool(re.search("资金|南向",text))
@@ -291,27 +305,27 @@ def answer(store,text):
         if (natural(attempted) and attempted>0 and natural(n,attempted) and m.get("per_day")==240
                 and (checked:=timestamp(m.get("checked_at"),store.now))):
             if natural(goal) and goal>=attempted and natural(m.get("suspended")):
-                line=f"{day} 的股票分钟行情已补齐 {n:,} / {goal:,} 只，每只 240 个交易分钟。"
+                line=f"**股票分钟** {day} 已补齐 {n:,} / {goal:,} 只，每只 240 个交易分钟。"
                 if n<goal:
                     line+=f"还有 {goal-n:,} 只待核对。"
                 if m["suspended"]:
                     line+=f"全天停牌的 {m['suspended']} 只单列。"
             else:
-                line=f"{day} 已检查 {attempted:,} 只股票，其中 {n:,} 只具备 240 个交易分钟。全部应采股票数还在核对。"
-            line+=f"当日核对时间为 {checked[5:10]} {checked[11:16]}。"
+                line=f"**股票分钟** {day} 已检查 {attempted:,} 只股票，其中 {n:,} 只具备 240 个交易分钟。全部应采股票数还在核对。"
+            line+=f"核对时间为 {checked[5:10]} {checked[11:16]}。"
             a=m.get("archive")
             if (isinstance(a,dict) and type(a.get("days")) is int and 1<=a["days"]<=60
                     and session(a.get("first"),store.now) and session(a.get("last"),store.now)):
-                line+=f"\n\n个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
+                line+=f"\n\n**回看范围** 个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
                 if a.get("capacity")==60 and a["days"]<60:
                     line+=f"近 60 个交易日仍有 {60-a['days']} 天未完整开放。"
             if isinstance(a,dict) and isinstance(p:=a.get("progress"),dict):
                 last=timestamp(p.get("checked_at"),store.now)
                 if (session(p.get("day"),store.now) and natural(p.get("eligible"))
                         and natural(p.get("verified"),p["eligible"]) and p["verified"]<p["eligible"] and last):
-                    line+=f"截至 {last[5:10]} {last[11:16]}，{p['day']} 的历史分时已核验 {p['verified']:,} / {p['eligible']:,} 只，整日核齐后开放回看。"
-            if isinstance(a,dict) and (recent:=activity_text(a.get("activity"),store.now)):
-                line+=recent
+                    line+=f"截至 {last[5:10]} {last[11:16]}，{p['day']} 已核验 {p['verified']:,} / {p['eligible']:,} 只，还差 {p['eligible']-p['verified']:,} 只，核齐后开放回看。"
+            if isinstance(a,dict) and (recent:=activity_text(a.get("activity"),store.now,charts=charts)):
+                lines.append(recent)
             lines.append(line)
             asof.append(day)
     if ((want_flows or not want_minutes) and session(h.get("target"),store.now)
@@ -323,7 +337,7 @@ def answer(store,text):
                 and natural(s.get("records"),SPAN*100000) and timestamp(s.get("checked_at"),store.now)):
             verified=s["verified"]
             published=s["published"]
-            line=(f"{start} 至 {latest} 的逐股资金历史已核验 {verified}/{SPAN} 个交易日，共 {s['records']:,} 条记录。"
+            line=(f"**个股资金** 从 {start} 至 {latest}，已核验 {verified}/{SPAN} 个交易日，共 {s['records']:,} 条记录。"
                   f"网页已发布 {published} 天。")
             if verified<SPAN:
                 line+=f"还需核验 {SPAN-verified} 天，盘后空闲时按缺口续采。"
@@ -333,9 +347,10 @@ def answer(store,text):
             asof.append(latest)
         if (natural(h.get("domestic"),SPAN) and natural(h.get("south"),SPAN)
                 and natural(h.get("closed"),h["south"])):
-            lines.append(f"截至 {latest}，沪深资金汇总已核对 {h['domestic']}/{SPAN} 天，南向资金已核对 {h['south']}/{SPAN} 天，其中 {h['closed']} 天为休市。")
+            lines.append(f"**资金汇总** 截至 {latest}，沪深已核对 {h['domestic']}/{SPAN} 天，南向资金已核对 {h['south']}/{SPAN} 天，其中 {h['closed']} 天为休市。")
             asof.append(latest)
     if not lines:
         return
-    lines.append("时间均为北京时间。盘后会复核数据，优先补齐新增和缺失的日期。[1]")
-    return "\n\n".join(lines),[dict(ref=1,label="数据采集进度",href="/training-progress/",date=max(asof),count=1)]
+    lines.append("时间均为北京时间。查看逐日核验记录 [1]")
+    sources=[dict(ref=1,label="数据采集进度",href="/training-progress/",date=max(asof),count=1)]
+    return "\n\n".join(lines),sources,dict(charts=charts) if charts else None

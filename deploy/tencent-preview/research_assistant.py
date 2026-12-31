@@ -1352,7 +1352,7 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
                 store=snapshots(now)
             if public_read:=collection_coverage.answer(store,packet["question"]):
                 emit("step",label="读取按交易日核验的公开采集进度")
-                return finish(public_read[0],public_read[1],view=None,tour=None)
+                return finish(public_read[0],public_read[1],view=public_read[2],tour=None)
     operational=console_topics(packet["question"]) if page=="admin" and not summary else ()
     cost=usage_request(packet["question"]) if page=="admin" and not summary else None
     if page=="admin" and (summary or operational or cost or quota_question(packet["question"])):

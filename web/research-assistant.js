@@ -387,7 +387,7 @@
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,8000);});
     try {
-      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=f865b5b242c6d103'+suffix),css])]);
+      [views]=await Promise.race([timeout,Promise.all([import('/assistant-views.js?v=0dfed10351580322'+suffix),css])]);
     } catch(error){
       style.remove();
       throw error;

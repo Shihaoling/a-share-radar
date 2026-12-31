@@ -85,6 +85,17 @@ assert.equal(flow.descendants('av-bar-row').length,2);
 assert.equal(flow.descendants('av-detail').length,1);
 assert.equal(flow.descendants('av-plus')[0].style.left,'50%');
 assert.equal(flow.descendants('av-minus')[0].style.right,'50%');
+const records=show([{name:'分时补采',metric:'每 5 分钟',ref:1,unit:'条',amounts:[['12:00',0],['12:05',20000],['12:10',40000]]}]);
+const qty=records.descendants('av-rate');
+assert.equal(qty[0].style.width,'0%');
+assert.equal(qty[1].style.width,'50%');
+assert.equal(qty[2].style.left,'0%');
+assert.equal(records.descendants('av-bar-row')[2].children[2].textContent,'40,000');
+for(const phrase of ['2026-12-30 的收盘价为 12 元','2026-10-09 至 2026-12-31 的区间内','12-31 和 12-30 相比']){
+  assert.equal(render(undefined,phrase).message.descendants('av-date').length,0);
+}
+assert.equal(render(undefined,'2026-12-30 至 2026-12-31 发布情况').message.descendants('av-marker')[0].textContent,'2026-12-30 至 2026-12-31');
+assert.equal(render(undefined,'12-31 **央行 原文**').message.descendants('av-date').length,1);
 const distributions=show([{name:'红利ETF',metric:'单次分红率',ref:1,unit:'%',day:'2026-12-25',
   amounts:[['2026-03-27',4.5],['2025-03-27',2.25],['2024-03-27',.001]]}]);
 const bars=distributions.descendants('av-rate');
