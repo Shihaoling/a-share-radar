@@ -190,7 +190,7 @@ main #metrics {margin-top:13px}
 .mk-legs dd {margin:3px 0 0;font-size:clamp(.86rem,2vw,1.06rem);font-weight:630;color:var(--ink)}
 .mk-rail {height:8px;background:var(--mk-wait);overflow:hidden;border-radius:6px;margin:18px 0 9px}
 .mk-rail i {display:block;height:100%;background:var(--mk-ok);border-radius:inherit}
-.mk-dates {display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:2px;cursor:crosshair;touch-action:pan-y;outline-offset:2px;padding:12px 0 6px}
+.mk-dates {display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:2px;cursor:crosshair;touch-action:pan-y;outline-offset:3px;border-radius:3px;padding:8px 0 5px;margin:10px 0 9px}
 .mk-dates:focus-visible,.mk-heading button:focus-visible {outline:2px solid var(--market-link)}
 .mk-dates i {display:block;height:22px;background:var(--mk-color);border-radius:2px;position:relative}
 .mk-dates i[data-current]::after {content:"";position:absolute;left:50%;transform:translateX(-50%);top:-5px;height:3px;width:max(5px,100%);background:var(--ink);border-radius:2px}
@@ -199,7 +199,7 @@ main #metrics {margin-top:13px}
 [data-mk-state=retry] {--mk-color:var(--mk-retry)}
 [data-mk-state=pending] {--mk-color:var(--mk-wait)}
 .mk-card .mk-axis {font-size:.73rem}
-.mk-dates[data-books] {padding-bottom:18px}
+.mk-dates[data-books] {padding-bottom:16px}
 .mk-dates[data-books] i::before {content:"";position:absolute;top:26px;left:0;width:100%;height:8px;background:var(--mk-wait);border-radius:2px}
 .mk-dates i[data-minute=complete]::before {background:var(--market-link)}
 .mk-dates i[data-minute=venues]::before {background:linear-gradient(135deg,var(--mk-check) 62%,var(--mk-wait) 62%)}
@@ -210,6 +210,16 @@ main #metrics {margin-top:13px}
 #mk-day-detail {flex:1 1 145px;color:var(--ink);font-size:.8rem;line-height:1.65}
 #mk-day-ask {font:inherit;font-weight:630;cursor:pointer;border:0;background:none;color:var(--market-link);padding:8px 1px 8px 5px}
 #mk-day-ask:hover {text-decoration:underline}
+#mk-day-ask:focus-visible {outline:2px solid var(--market-link);outline-offset:1px;border-radius:6px}
+@media(min-width:801px){
+ #mk-bins {height:53px;margin-top:12px}
+}
+@media(max-width:560px){
+ #mk-day-detail {flex-basis:100%}
+ #mk-minute-day {gap:0}
+ #mk-day-ask {min-height:40px;padding:5px 10px 5px 0}
+ .mk-books p {text-wrap:pretty}
+}
 #mk-sample {color:var(--ink);font-weight:600}
 .mk-legend {list-style:none;flex-wrap:wrap;gap:5px 14px;margin:11px 0 15px;padding:0;font-size:.76rem}
 .mk-legend li {gap:6px}

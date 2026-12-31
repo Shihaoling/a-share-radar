@@ -75,12 +75,10 @@
     box-shadow:0 2px 6px -4px var(--glass-shadow)
   }
 }
-/* On narrow, stacked charts WebKit repeatedly paints adjoining cards as
-   the header passes over them. Isolate these surfaces without transforming
-   their fixed controls. No animation or scroll listener is needed. */
-@media(max-width:760px) {
-  #app .market-overview .panel {will-change:opacity}
-}
+/* Keep chart cards separate while the header crosses them. WebKit can
+   reuse painted content at both narrow and wide sizes. Avoid transforms
+   that would change how fixed controls are positioned. */
+#app .market-overview .panel {will-change:opacity}
 /* Only the non-inherited tone changes at the light/dark boundary. */
 @media(prefers-reduced-motion:no-preference) {
   :root[data-market-theme] body::before,#app .sidebar,#app .topbar {transition:--sky-tone .85s ease}
