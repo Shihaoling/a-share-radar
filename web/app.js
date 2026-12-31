@@ -1237,7 +1237,7 @@ function extraReadings(){
 }
 let marketSearch,stockPanel;
 function directoryAssets(){
- return Promise.all([fundAsset('/market-directory.js?v=77bd2fe8417ee99c'),fundAsset('/market-directory.css?v=0c72be77015f2477',true)]);
+ return Promise.all([fundAsset('/market-directory.js?v=bfbe037b3ce10096'),fundAsset('/market-directory.css?v=42a651b5bebdbb54',true)]);
 }
 function overviewSearch(){
  if(!marketSearch){
@@ -1278,7 +1278,7 @@ function mountDirectory(){
 // the directory sort even while the reader is on the other end of the page.
 let indexPanel;
 function indexAssets(){
- return Promise.all([fundAsset('/index-room.js?v=c935109e0f1176b8'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=77bd2fe8417ee99c')]);
+ return Promise.all([fundAsset('/index-room.js?v=c935109e0f1176b8'),fundAsset('/index-room.css?v=b212a22271012723',true),fundAsset('/market-directory.js?v=bfbe037b3ce10096')]);
 }
 function indicesPage(d){
  if(!indexPanel)indexPanel=h('div',{class:'index-room'});

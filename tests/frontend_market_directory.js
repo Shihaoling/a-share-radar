@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const js=fs.readFileSync('web/market-directory.js','utf8');
 const ctx={window:{}};
 vm.runInNewContext(fs.readFileSync('web/funds/names.js','utf8'),ctx);
-vm.runInNewContext(js.replace('window.GuanlanDirectory={bind,','window.GuanlanDirectory={item,results,href,previewFor,knownIndex,bind,'),ctx);
+vm.runInNewContext(js.replace('window.GuanlanDirectory={bind,','window.GuanlanDirectory={labelParts,prepare,item,results,href,previewFor,knownIndex,bind,'),ctx);
 const {item,results,href,previewFor,knownIndex}=ctx.window.GuanlanDirectory;
 const published=item('reference',['930050.CSI','中证A50']);
 assert.equal(knownIndex(published,'930050.CSI','全部'),true);
@@ -83,6 +83,40 @@ assert.equal(find('中概互联网联接C')[0].code,'006328.OF');
 const temporary=item('HK',['01150.HK','米兰站','HKD','2011-05-23','',2000,'MLZ','02988.HK']);
 for(const q of ['米兰站','2988','HK2988','02988.HK','1150','01150.HK']){
   assert.equal(href(results([temporary],q,'全部').rows[0]),'/asset/?type=stock&code=01150.HK',q);
+}
+
+// The short global palette may mix partial matches. Keep all other consumers,
+// exact-name ordering, counts, stock filters and enter-key ambiguity stable.
+{
+ const {labelParts,prepare}=ctx.window.GuanlanDirectory;
+ const partial=[
+   ...Array.from({length:13},(_,i)=>item('HK',[String(700+i).padStart(5,'0')+'.HK','华商'+i,'HKD'])),
+   item('CN',['600036.SH','华商银行','CNY']),
+   item('listed',['510500.SH','华商ETF','自定义']),
+   item('otc',['520001.OF','华商精选'])
+ ];
+ const raw=results(partial,'华','全部'), mixed=results(partial,'华','全部',10,true);
+ assert.equal(raw.total,mixed.total);
+ assert.equal(mixed.rows.length,10);
+ assert.equal(mixed.unique,false);
+ assert.equal(new Set(raw.rows.map(x=>x.kind)).size,1);
+ assert.equal(new Set(mixed.rows.slice(0,4).map(x=>x.kind)).size,4);
+ assert.equal(results(partial,'华','股票',10,true).rows[1],raw.rows[1]);
+ const exact=[item('CN',['000001.SZ','平安银行','CNY']),item('index',['000001.SH','上证指数']),item('otc',['000001.OF','华夏成长'])];
+ for(const q of ['000001','平安银行','000001.SH','上证指数','华商银行','600036']){
+   const all=[...partial,...exact], a=results(all,q,'全部'), b=results(all,q,'全部',10,true);
+   assert.equal(b.unique,a.unique,q);assert.equal(b.total,a.total,q);assert.equal(b.rows[0],a.rows[0],q);
+ }
+ assert.equal(results(exact,'000001','全部',10,true).unique,false);
+ const match=(text,q,code=false)=>labelParts(text,prepare(q),code);
+ assert.equal(match('中证A500','A50').length,1);
+ assert.equal(match('中证Ａ５０指数','中证 50')[1],'中证Ａ５０');
+ assert.equal(match('A500及A50','A50')[1],'A50');
+ assert.equal(match('华泰沪深300ETF','沪深三百')[1],'沪深300');
+ assert.equal(match('00700.HK','HK700',true)[1],'00700.HK');
+ assert.equal(match('000001.SH','0000',true)[1],'0000');
+ assert.equal(match('中国平安','zgpa').length,1);
+ assert.equal(match('华泰<银行>','银行').join(''),'华泰<银行>');
 }
 
 // Reading the index route must not expand thousands of fund aliases, nor

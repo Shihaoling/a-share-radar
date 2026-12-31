@@ -68,7 +68,7 @@ function chartOf(target,event,sourceHref){
 // Reuse the site's history reader with the actual validated answer series.
 // A second fetch could silently change the dates, basis or peak of a chart.
 async function viewChart(charts,trip,valid,compare=false){
-  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=f5797ef4fbbae709');
+  if(!window.GuanlanCycles)await import('/cycle-entry.js?v=b8142943fb3c48ce');
   if(!valid()||document.querySelector('.cycle-dialog[open]'))return;
   const start=charts.map(c=>c.values[0][0]).sort()[0];
   const end=charts.map(c=>c.values.at(-1)[0]).sort().at(-1);

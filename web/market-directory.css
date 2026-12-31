@@ -147,3 +147,66 @@
  .stock-options .stock-query input {min-width:0}
  .stock-name .stock-sw {display:block;margin:2px 0 0}
 }
+
+/* Keep the visible part of the list above the software keyboard. */
+#app .omni-pop{
+  max-height:var(--omni-room,calc(100dvh - 100px));
+  background:linear-gradient(145deg,color-mix(in srgb,var(--workspace-accent) 5%,transparent),transparent 46%),var(--dir-fill);
+  box-shadow:0 15px 34px -10px #04172f3b,0 3px 7px #101f400f,inset 0 1px #fff2;
+  overflow:hidden
+}
+#app .omni-pop:not([hidden]){display:flex;flex-direction:column}
+#app .omni-tabs{flex:none;position:relative;isolation:isolate}
+#app .omni-tabs::before{
+  content:"";position:absolute;top:0;bottom:8px;left:0;width:calc((100% - 8px)/5);
+  transform:translateX(calc(var(--tab-index,0) * (100% + 2px)));
+  border-radius:9px;background:var(--workspace-tint);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--workspace-accent) 17%,transparent);
+  z-index:-1;pointer-events:none
+}
+#app .omni-tabs button{flex:1 1 0;min-width:0;padding-inline:0;min-height:34px}
+#app .omni-tabs button[aria-pressed=true]{background:transparent}
+#app .omni-items{min-height:0;max-height:min(49dvh,440px)}
+#app .omni-result{grid-template-columns:88px minmax(0,1fr) auto}
+#app .omni-kind{
+  justify-self:start;min-width:50px;max-width:100%;text-align:center;color:var(--muted);
+  background:color-mix(in srgb,var(--ink) 6%,transparent)
+}
+#app .omni-kind span{display:inline-block}
+#app .omni-result[aria-selected=true] .omni-kind{color:var(--workspace-accent)}
+@media(max-width:760px){
+  #app .omni-result{grid-template-columns:64px minmax(0,1fr) auto}
+  #app .omni-kind{min-width:44px;padding:2px 4px;text-wrap:balance}
+  #app .omni-items{max-height:min(47dvh,352px)}
+}
+#app .omni-result mark{background:transparent;color:var(--workspace-accent);font-weight:690}
+#app .omni-result[aria-selected=true]{box-shadow:inset 3px 0 var(--workspace-accent)}
+#app .omni-result:focus-visible,#app .omni-tabs button:focus-visible{outline:2px solid var(--workspace-accent);outline-offset:-2px}
+#app .omni-result small{white-space:nowrap}
+#app .omni-message{flex:none;line-height:1.45;margin-top:2px;padding:7px 7px 0;border-top:1px solid var(--workspace-edge)}
+#app .omni-pop.compact{padding-block:4px}
+#app .omni-pop.compact .omni-tabs{padding-bottom:3px}
+#app .omni-pop.compact .omni-tabs::before{bottom:3px}
+#app .omni-pop.compact .omni-message{padding-top:2px;font-size:11px}
+#app .omni-pop.tight .omni-message:not(.retry){position:absolute;clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden}
+#app .omni-pop.tight .omni-tabs button{min-height:30px;padding-block:3px}
+@media(hover:hover){
+  #app .omni-tabs button:hover{color:var(--workspace-accent)}
+  #app .omni-result:hover small{color:var(--workspace-accent)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #app .omni-pop{
+    transition:opacity .145s ease-out,translate .2s cubic-bezier(.2,.72,.24,1),display .2s allow-discrete
+  }
+  #app .omni-pop[hidden]{opacity:0;translate:0 -5px;pointer-events:none;transition-duration:.12s}
+  @starting-style{#app .omni-pop:not([hidden]){opacity:0;translate:0 -7px}}
+  #app .omni-items{scroll-behavior:smooth}
+  #app .omni-tabs::before{transition:transform .21s cubic-bezier(.22,.72,.24,1)}
+  #app .omni-tabs button,#app .omni-result{transition:color .13s,background-color .14s,scale .16s}
+  #app .omni-tabs button:active{scale:.945;transition-duration:.07s}
+  #app .omni-result:active{scale:.987;transition-duration:.07s;background:var(--workspace-tint)}
+}
+@media(forced-colors:active){
+  #app .omni-tabs button[aria-pressed=true],#app .omni-result[aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}
+  #app .omni-result mark{text-decoration:underline}
+}

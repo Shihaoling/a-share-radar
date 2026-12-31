@@ -46,7 +46,7 @@
   async function find(query){
     directory ||= Promise.all([
       asset('/funds/names.js?v=0ceff2ae11765592',false,()=>window.GuanlanFundNames).catch(()=>{}),
-      asset('/market-directory.js?v=77bd2fe8417ee99c',false,()=>window.GuanlanDirectory?.lookup)
+      asset('/market-directory.js?v=bfbe037b3ce10096',false,()=>window.GuanlanDirectory?.lookup)
     ]).catch(e=>{directory=null;throw e;});
     await directory;
     return window.GuanlanDirectory.lookup(query);

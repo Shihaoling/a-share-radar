@@ -131,16 +131,38 @@
     }
     return best;
   }
-  function results(groups,query,filter,limit=10){
+  function results(groups,query,filter,limit=10,mix=false){
     const buckets=Array.from({length:10},()=>[]);
     const p=prepare(query);
+    // Share a short suggestion list across symbol types on equally ranked
+    // partial matches. Keep full names, codes and exact aliases in source order.
+    const pools=new Map();
+    function offer(row,rank){
+      if(!mix||filter!=='全部'||rank<3){if(buckets[rank].length<limit)buckets[rank].push(row);return;}
+      let types=pools.get(rank);
+      if(!types){types=new Map();pools.set(rank,types);}
+      let queue=types.get(row.kind);
+      if(!queue){queue=[];types.set(row.kind,queue);}
+      if(queue.length<limit)queue.push(row);
+    }
     let total=0;
     for(const row of groups){
       if(filter!=='全部'&&filter!==row.group)continue;
       const value=score(row,p);
       if(!Number.isFinite(value))continue;
       total++;
-      if(buckets[value].length<limit)buckets[value].push(row);
+      offer(row,value);
+    }
+    for(const [rank,groups] of pools){
+      const picks=buckets[rank];
+      for(let i=0;i<limit&&picks.length<limit;i++){
+        const n=picks.length;
+        for(const queue of groups.values()){
+          if(queue[i])picks.push(queue[i]);
+          if(picks.length===limit)break;
+        }
+        if(picks.length===n)break;
+      }
     }
     const lead=buckets.find(b=>b.length);
     return {total,rows:buckets.flat().slice(0,limit),unique:lead?.length===1&&buckets.indexOf(lead)<6};
@@ -158,6 +180,33 @@
     if(kind==='index'&&!code.includes('.'))return '/?index='+c+'#overview';
     return '/asset/?type='+(kind==='index'||kind==='reference'?'index':'stock')+'&code='+c;
   }
+  // Highlight only visible text. Aliases and ticker prefixes must not
+  // create spurious numeric name matches, e.g. A50 inside A500.
+  function labelParts(text,probe,code=false){
+    const value=String(text);
+    if(!probe)return [value];
+    const plain=norm(value);
+    for(const term of probe.terms){
+      const at=code?(term&&plain.startsWith(term)?0:-1):position(plain,term);
+      if(at<0)continue;
+      let units=0,from=-1,end=0;
+      for(const ch of value){
+        const len=norm(ch).length;
+        if(units===at&&len)from=end;
+        units+=len;end+=ch.length;
+        if(units>=at+term.length)break;
+      }
+      if(from>=0&&units===at+term.length&&norm(value.slice(from,end))===term)
+        return [value.slice(0,from),value.slice(from,end),value.slice(end)];
+    }
+    return [value];
+  }
+  function highlighted(tag,text,probe){
+    const node=el(tag,''),[before,match,after]=labelParts(text,probe,tag==='small');
+    if(match)node.append(before,el('mark','',match),after);
+    else node.textContent=before;
+    return node;
+  }
   function bind(root){
     if(root.bound)return root.openList();
     const input=root.querySelector('input');
@@ -172,15 +221,42 @@
     msg.setAttribute('role','status');
     input.setAttribute('aria-controls',list.id);
     frame.append(tabs,list,msg);root.append(frame);
-    function choose(i){
+    let queued=0;
+    function fit(){
+      queued=0;
+      if(!opened||!root.isConnected)return;
+      const viewport=window.visualViewport;
+      const end=viewport?viewport.offsetTop+viewport.height:window.innerHeight;
+      const room=Math.max(80,Math.floor(end-root.getBoundingClientRect().bottom-18));
+      if(frame.style.getPropertyValue('--omni-room')===room+'px')return;
+      frame.style.setProperty('--omni-room',room+'px');
+      frame.classList.toggle('compact',room<222);
+      frame.classList.toggle('tight',room<139);
+      if(cursor>=0)reveal(cursor,false);
+    }
+    function resize(){if(!queued)queued=requestAnimationFrame(fit);}
+    function track(active){
+      const op=active?'addEventListener':'removeEventListener';
+      window[op]('resize',resize);
+      window.visualViewport?.[op]('resize',resize);
+      window.visualViewport?.[op]('scroll',resize);
+      if(active)fit();
+      else if(queued){cancelAnimationFrame(queued);queued=0;}
+    }
+    function reveal(i,slide){
+      const item=options[i];
+      if(!item)return;
+      const y=item.offsetTop,end=y+item.offsetHeight,h=list.clientHeight;
+      const top=y<list.scrollTop?y:end>list.scrollTop+h?Math.min(y,end-h):list.scrollTop;
+      list.scrollTo({top,behavior:slide?'auto':'instant'});
+    }
+    function choose(i,slide=false){
       cursor=i;
       for(const [index,a] of options.entries())a.setAttribute('aria-selected',String(index===i));
       input.removeAttribute('aria-activedescendant');
       if(i>=0){
         input.setAttribute('aria-activedescendant',options[i].id);
-        const y=options[i].offsetTop,bottom=y+options[i].offsetHeight;
-        if(y<list.scrollTop)list.scrollTop=y;
-        else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=bottom-list.clientHeight;
+        reveal(i,slide);
       }
     }
     for(const text of ['全部','指数','股票','基金','板块']){
@@ -192,9 +268,14 @@
       clearTimeout(timer);timer=0;
       if(!opened||composing)return;
       const q=input.value.trim(),has=!!norm(q);
-      for(const b of tabs.children)b.setAttribute('aria-pressed',String(filter===b.textContent));
+      const probe=has?prepare(q):null;
+      for(const [i,b] of Array.from(tabs.children).entries()){
+        const current=filter===b.textContent;
+        if(current)tabs.style.setProperty('--tab-index',i);
+        b.setAttribute('aria-pressed',String(current));
+      }
       const starter=['000001.SH','HKTECH','00700.HK','09988.HK','513050.SH','006327.OF','HSI','000300.SH'];
-      const {rows,total,unique}=has?results(records,q,filter):{rows:filter==='全部'?
+      const {rows,total,unique}=has?results(records,q,filter,10,true):{rows:filter==='全部'?
         starter.map(c=>records.find(x=>x.code===c)).filter(Boolean):
         records.filter(x=>x.group===filter).slice(0,8),total:0};
       const selected=lastTerm===q&&cursor>=0?options[cursor]?.href:null;
@@ -205,7 +286,10 @@
       options=rows.map((r,i)=>{
         const a=el('a','omni-result');
         a.id='market-match-'+i;a.setAttribute('role','option');a.href=href(r);
-        a.append(el('span','omni-kind',r.type),el('strong','',r.name),el('small','',r.counter?'临时 '+r.counter:r.code));
+        const kind=el('span','omni-kind',r.type);
+        if(r.type.startsWith('同花顺')&&r.type.length>5)
+          kind.replaceChildren('同花顺',el('wbr'),el('span','',r.type.slice(3)));
+        a.append(kind,highlighted('strong',r.name,probe),highlighted('small',r.counter?'临时 '+r.counter:r.code,probe));
         a.title=r.name+' '+r.code;
         a.addEventListener('click',e=>{
           if(e.metaKey||e.ctrlKey||e.shiftKey)return;
@@ -215,7 +299,7 @@
         list.append(a);
         return a;
       });
-      list.scrollTop=0;choose(selected?options.findIndex(a=>a.href===selected):-1);
+      list.scrollTo({top:0,behavior:'instant'});choose(selected?options.findIndex(a=>a.href===selected):-1);
       msg.textContent=pending?'正在读取目录…':unavailable===3?'暂时无法读取目录，点此重试':unavailable?'部分目录未载入，点此重试':
         !has?'常用标的':!total?'没有匹配的标的，试试简称或代码':total>rows.length?'匹配 '+total.toLocaleString('zh-CN')+' 项，输入更多关键词可缩小范围':'共 '+total+' 项';
       msg.classList.toggle('retry',Boolean(unavailable));
@@ -251,7 +335,7 @@
     }
     const outside=e=>{if(!root.contains(e.target))close();};
     function close(){
-      resume?.();opened=false;frame.hidden=true;clearTimeout(timer);
+      resume?.();opened=false;frame.inert=true;frame.hidden=true;clearTimeout(timer);track(false);
       input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
       document.removeEventListener('pointerdown',outside,true);
       document.removeEventListener('focusin',outside);
@@ -259,7 +343,7 @@
     }
     function open(){
       if(!root.isConnected||opened||!root.contains(document.activeElement))return;
-      opened=true;frame.hidden=false;root.classList.add('active');
+      opened=true;frame.inert=false;frame.hidden=false;root.classList.add('active');track(true);
       document.addEventListener('pointerdown',outside,true);
       document.addEventListener('focusin',outside);
       input.setAttribute('aria-expanded','true');
@@ -290,7 +374,7 @@
         }
         options[Math.max(cursor,0)]?.click();return;
       }
-      choose((cursor+(e.key==='ArrowDown'?1:cursor<0?0:-1)+options.length)%options.length);
+      choose((cursor+(e.key==='ArrowDown'?1:cursor<0?0:-1)+options.length)%options.length,true);
     });
     open();
   }
