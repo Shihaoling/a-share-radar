@@ -23,7 +23,7 @@
     /^\/pdf\/[A-Za-z0-9_.-]+\.pdf$/i.test(url.pathname)?url:null;
   }catch{return null;}
  }
- const viewerURL='./pdf-reader.js?v=4200bd8b33c274ce';
+ const viewerURL='./pdf-reader.js?v=59c7c2329d9d28bd';
  let attempt=0,stopLoading,restart=false;
  function requestReader(){
   return modulePromise??=import(viewerURL+(attempt?'&retry='+attempt:'')).catch(()=>null);

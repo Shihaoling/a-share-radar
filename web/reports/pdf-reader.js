@@ -101,6 +101,7 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
  const pages=Array.from({length:pdf.numPages},(_,index)=>{
   const element=document.createElement('div');
   element.className='reader-pdf-page';
+  element.style.position='relative';
   element.style.aspectRatio=`${preview.width} / ${preview.height}`;
   element.dataset.page=String(index+1);
   return {element,number:index+1,revision:0,width:0,pending:0,near:false};
@@ -130,8 +131,13 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
  // viewport may contain three slides, or clamp several pages to the same
  // bottom offset. Those still need distinct numbers for the assistant.
  function chosenPage(){
-  if(!selection||Math.abs(selection.top-container.scrollTop)>1)return 0;
+  if(!selection)return 0;
   const page=pages[selection.number-1].element;
+  if(Math.abs(selection.top-container.scrollTop)>1){
+   const at=Math.min(page.offsetTop,container.scrollHeight-container.clientHeight);
+   if(Math.abs(at-container.scrollTop)>1)return 0;
+   selection.top=container.scrollTop;
+  }
   return page.offsetTop+page.offsetHeight>container.scrollTop&&
    page.offsetTop<container.scrollTop+container.clientHeight?selection.number:0;
  }
@@ -145,7 +151,8 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
   const atBottom=container.scrollTop>0&&container.scrollTop+container.clientHeight>=container.scrollHeight-1;
   const picked=chosenPage();
   if(!picked)selection=null;
-  activePage=picked||(container.scrollTop<=0?1:atBottom?pages.length:pageAt(anchor)+1);
+  const line=Math.min(anchor,container.scrollTop+pages[0].element.offsetHeight*.45);
+  activePage=picked||(container.scrollTop<=0?1:atBottom?pages.length:pageAt(line)+1);
   const element=pages[activePage-1].element;
   if(element.offsetHeight&&element.offsetWidth){
    reading={width,height,element,picked,atBottom,atTop:container.scrollTop===0,
@@ -232,6 +239,9 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
    const viewport=page.getViewport({scale:width/base.width});
    const density=Math.min(window.devicePixelRatio||1,2,Math.sqrt(6_000_000/(viewport.width*viewport.height)));
    const canvas=document.createElement('canvas');
+   // Keep the canvas out of the page's intrinsic sizing. Rounding a raster
+   // up by half a pixel across several slides can displace a later jump.
+   canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%';
    canvas.width=Math.ceil(viewport.width*density);
    canvas.height=Math.ceil(viewport.height*density);
    canvas.setAttribute('aria-label',`研报原文第 ${view.number} 页`);
