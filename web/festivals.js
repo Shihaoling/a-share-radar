@@ -30,7 +30,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=be57d0e5e2ac125b';
+    css.href='/festivals.css?v=3b35a2bf80cd0f29';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });
@@ -200,7 +200,13 @@ function syncFrame(fest){
   if(value&&value!==browserTint.content)browserTint.content=value;
   paintedTint=value;
 }
+let framePainted=false;
 function show(fest){
+  if(!framePainted){
+    framePainted=true;
+    root.setAttribute('data-frame-start','');
+    setTimeout(()=>root.removeAttribute('data-frame-start'),540);
+  }
   const was=active;
   active=fest;day=daylight();showingSample=!!sample;
   syncFrame(fest);

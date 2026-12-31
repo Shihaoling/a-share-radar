@@ -347,6 +347,20 @@ def build(out, web=WEB, check_js=True):
     # lets the small, self-contained opening view paint before the large CSS
     # arrives, but still blocks deferred scripts from painting an unstyled app.
     html = html.replace("</body>", f'  <link rel="stylesheet" data-bundle="style" href="{urls["style"]}">\n</body>')
+    # The calendar already loads from tide.js. Fetch it at low priority in
+    # parallel with the quote shell. Both entry points share the module map.
+    # Delay execution until the parser has created #app. Holiday artwork is
+    # selected only by the calendar and is never preloaded on ordinary days.
+    def themed_url(file):
+        return f"/{file}?v={digest((web / file).read_bytes())[:16]}"
+
+    paint = [f'<link rel="modulepreload" fetchpriority="low" href="{themed_url(file)}">'
+             for file in ("festivals.js", "festival-calendar.js", "festival-days.js")]
+    paint.extend(f'<link rel="preload" as="style" fetchpriority="low" href="{themed_url(file)}">'
+                 for file in ("festivals.css", "glass-controls.css"))
+    html = html.replace("</head>", "  " + "\n  ".join(paint) + "\n</head>")
+    frame = f'<script async type="module" fetchpriority="low" src="{themed_url("festivals.js")}"></script>'
+    html = html.replace("</body>", f"  {frame}\n</body>")
     body = html.encode("utf-8")
     manifest = {"index_sha256":digest(body), "assets":bundles}
     if (web / "reports/index.html").is_file():

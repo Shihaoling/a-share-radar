@@ -827,3 +827,14 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
 @media(forced-colors:active),(prefers-contrast:more),print,(max-height:520px){
   :root[data-snow-cap] #research-assistant .assistant-snow {display:none}
 }
+
+/* Installing the first palette is one paint. User actions keep their own motion. */
+:root[data-frame-start] :is(button,a,input,textarea,select,summary,.glass-nav-lens,.sidebar,.topbar,.stat-card,.panel,.market-search),
+:root[data-frame-start] body::before,:root[data-frame-start] :is(.sidebar,.topbar,button)::before,
+:root[data-frame-start] :is(button,a,.glass-nav-lens)::after {transition-property:transform,opacity,translate,scale!important}
+@media(prefers-reduced-motion:reduce){
+  :root :is(button,a,input,textarea,select,summary,.glass-nav-lens,.sidebar,.topbar,.stat-card,.panel,.market-search),
+  :root body::before,:root :is(.sidebar,.topbar,button)::before,:root :is(button,a,.glass-nav-lens)::after {
+    animation:none!important;transition:none!important
+  }
+}

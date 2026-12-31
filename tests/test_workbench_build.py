@@ -115,8 +115,26 @@ class WorkbenchBuild(unittest.TestCase):
             second = build(root, check_js=False)
             self.assertEqual(first, second)
             html = (root/"index.html").read_text()
-            self.assertEqual(html.count("<script "),1)
-            self.assertIn("<script data-stream ",html)
+            self.assertEqual(html.count("<script "),2)
+            self.assertEqual(html.count("<script data-stream "),1)
+            # Only a second, external module after the workbench mount is
+            # allowed. The self-contained red opening keeps its CSP digest.
+            for file in ("festivals.js","festival-days.js","festival-calendar.js",
+                         "festivals.css","glass-controls.css"):
+                version = hashlib.sha256((WEB/file).read_bytes()).hexdigest()[:16]
+                address = f"/{file}?v={version}"
+                kind = 'modulepreload"' if file.endswith(".js") else 'preload" as="style"'
+                hint = f'<link rel="{kind} fetchpriority="low" href="{address}">'
+                self.assertEqual(html.count(hint),1)
+                self.assertLess(html.index(hint),html.index('</head>'))
+                self.assertGreater(html.index(hint),html.index('data-bundle="tools"'))
+                if file=="festivals.js":
+                    self.assertIn(address,(WEB/"tide.js").read_text())
+                    frame = f'<script async type="module" fetchpriority="low" src="{address}"></script>'
+                    self.assertEqual(html.count(frame),1)
+                    self.assertLess(html.index('id="app"'),html.index(frame))
+                    self.assertLess(html.index(frame),html.index('</body>'))
+            self.assertNotIn("festival-scenes.js",html)
             self.assertIn('data-fund-files="/funds/fund-cache.js?v=', html)
             opening=html.index('<template id="primary-preloads">')
             end=html.index('</template>',opening)
