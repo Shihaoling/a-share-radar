@@ -66,3 +66,71 @@
   @keyframes assistant-stage-in {from {opacity:.6;transform:translateY(2px)}}
   @keyframes assistant-step-in {from {opacity:0;transform:translateY(4px)}}
 }
+
+/* Details and evidence only render inside an open panel. */
+.assistant-source-note {font-size:11px;color:var(--assistant-soft);margin:8px 0 6px;line-height:1.5}
+.assistant-source-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.assistant-source-item {min-width:0;border:1px solid rgba(115,158,179,.22);border-radius:9px;background:rgba(255,255,255,.72);padding:5px}
+.assistant-source-card {display:block;width:100%;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.assistant-shot {display:block;overflow:hidden;border:1px solid rgba(72,120,137,.2);border-radius:6px;background:#fff}
+.assistant-shot-bar {display:block;height:11px;background:linear-gradient(90deg,#d9e8ea 0 24%,#eaf2f2 24%);border-bottom:1px solid rgba(72,120,137,.16)}
+.assistant-shot-bar::before {content:"";display:inline-block;width:4px;height:4px;margin:3px 0 0 5px;border-radius:50%;background:#9bb9bc;box-shadow:7px 0 0 #b8cccd,14px 0 0 #c8d8d9}
+.assistant-shot-body {display:block;padding:6px 7px 8px}
+.assistant-shot-kind {display:block;font-size:10px;color:#6a8b93;margin-bottom:3px}
+.assistant-shot-title {display:block;font-size:11px;line-height:1.35;color:#173f4e;font-weight:500;max-height:44px;overflow:hidden}
+.assistant-shot-excerpt {display:block;font-size:10px;line-height:1.35;color:#6a838a;margin-top:4px;max-height:27px;overflow:hidden}
+.assistant-card-foot {display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:5px;font-size:10px;color:var(--assistant-soft)}
+.assistant-card-link {color:#17657a;text-decoration:none;white-space:nowrap}
+.assistant-card-link:hover {text-decoration:underline}
+.assistant-card-meta {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:74px}
+.assistant-preview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid rgba(72,120,137,.18);font-size:12px;position:sticky;top:0;background:#f7fbfb}
+.assistant-preview-body {padding:14px 16px 4px;font-size:13px;line-height:1.65}
+.assistant-preview-body h3 {font-size:15px;font-weight:500;line-height:1.5;margin:0 0 8px}
+.assistant-preview-meta {font-size:11px;color:#6a8b93;margin:0 0 8px}
+.assistant-preview-actions {display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px 16px}
+.assistant-preview-link {font-size:12px;color:#17657a;border:1px solid rgba(23,101,122,.35);border-radius:8px;padding:5px 9px;text-decoration:none;background:rgba(255,255,255,.75)}
+.assistant-preview-link:hover {background:#e8f4f4}
+#research-assistant .assistant-duration {font-size:12px;color:var(--assistant-soft);margin:6px 0 0;line-height:1.6}
+#research-assistant .assistant-local-preview {padding:11px 13px;border:1px solid color-mix(in srgb,var(--assistant-key) 19%,transparent);border-radius:12px;background:color-mix(in srgb,var(--assistant-key) 6%,transparent);line-height:1.7}
+#research-assistant .assistant-local-preview span {font-size:12px;color:var(--assistant-soft)}
+#research-assistant .assistant-local-preview p {margin:4px 0 0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+#research-assistant .assistant-evidence {display:grid;gap:6px;line-height:1.55;padding:8px 11px}
+#research-assistant .assistant-evidence div+div {border-top:1px solid var(--assistant-edge);padding-top:5px}
+#research-assistant .assistant-evidence p {margin-top:2px;font-size:13px;color:var(--assistant-ink)}
+#research-assistant .assistant-evidence a {
+  display:inline-block;font-size:12px;font-weight:550;color:var(--assistant-key);
+  font-variant-numeric:tabular-nums;text-decoration:none;
+}
+#research-assistant .assistant-evidence a:is(:hover,:focus-visible) {text-decoration:underline;text-underline-offset:3px}
+@media(max-height:665px){
+  #research-assistant .assistant-evidence {gap:4px;padding:6px 8px;line-height:1.42}
+  #research-assistant .assistant-evidence div+div {padding-top:3px}
+  #research-assistant .assistant-evidence p {margin:0}
+}
+
+#research-assistant .assistant-report-page {font:inherit;line-height:inherit;padding:0 2px;display:inline;
+  color:var(--assistant-accent,var(--market-link,#2776b7));text-underline-offset:3px;text-decoration:underline;
+  border:0;background:none;cursor:pointer;white-space:nowrap}
+#research-assistant .assistant-report-page:hover {text-decoration-thickness:2px}
+/* Monochrome motifs inherit the page's daylight, marine or festival ink. */
+#research-assistant .assistant-welcome::before{
+  content:'';position:absolute;z-index:-1;top:-4px;right:1px;width:min(43%,140px);height:59px;pointer-events:none;
+  background:linear-gradient(110deg,var(--assistant-key),color-mix(in srgb,var(--assistant-key) 56%,var(--assistant-soft)));
+  opacity:.72;mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http%3A//www.w3.org/2000/svg%27%20viewBox=%270%200%20138%2060%27%20fill=%27none%27%20stroke=%27white%27%20stroke-width=%271.65%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%3Cg%20stroke-width=%271.25%27%3E%3Ccircle%20cx=%2799%27%20cy=%2723%27%20r=%2711%27%20fill=%27white%27%20opacity=%27.77%27/%3E%3Cpath%20opacity=%27.38%27%20d=%27M6%2040c20-4%2032-23%2049-19s22%2014%2035%2013%2019-12%2032-10l14%202M21%2041c15-4%2025-13%2032-12s20%2013%2032%2012%27/%3E%3Cpath%20d=%27M5%2046c13%201%2020-4%2025-3s25%206%2036%201%2020-10%2030-7%2024-8%2039-7M95%2042c12-1%2024-10%2036-7M105%2046h22m-41%205h22m-36%204h20M2%2050h19m5%203h10m7%204h9%27/%3E%3Cpath%20d=%27M54%2040h-14l14-21zm3-19v19h9Z%27%20fill=%27white%27%20stroke-width=%27.75%27/%3E%3Cpath%20d=%27M36%2043h34l-5%204H42Z%27%20fill=%27white%27%20stroke=%27none%27/%3E%3Cpath%20d=%27M59%2011q3-1%206%203%201-6%205-6m3%209q1-2%204%200%201-3%203-3M114%2011h14m-10%204h14%27/%3E%3C/g%3E%3C/svg%3E) right center/contain no-repeat
+}
+#research-assistant .assistant-welcome .assistant-suggestion::before{
+  content:'';position:absolute;top:calc(50% - 9px);left:17px;width:18px;height:18px;z-index:1;
+  background-color:var(--assistant-key);mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http%3A//www.w3.org/2000/svg%27%20viewBox=%270%200%2024%20144%27%20fill=%27none%27%20stroke=%27white%27%20stroke-width=%271.65%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%3Cpath%20transform=%27translate%280%200%29%27%20d=%27M12%202.7c.8%205.5%202.1%207.2%207.4%208.5-5.2%201.3-6.6%203.1-7.4%208.6-.8-5.5-2.1-7.3-7.4-8.6C9.9%209.9%2011.2%208.2%2012%202.7ZM19.5%2016.5v5m-2.5-2.5h5%27/%3E%3Cpath%20transform=%27translate%280%2024%29%27%20d=%27M3.5%204v15.5h17m-14-5%204-5%203.5%203%206-7m-4.5.1h4.5V10%27/%3E%3Cpath%20transform=%27translate%280%2048%29%27%20d=%27M3.1%2012a8.9%208.9%200%201%200%2017.8%200%208.9%208.9%200%200%200-17.8%200ZM16.4%207.6l-2.7%206.1-6.1%202.7%202.7-6.1Z%27/%3E%3Cpath%20transform=%27translate%280%2072%29%27%20d=%27M2.8%207.8%2012%203l9.2%204.8-9.2%204.7ZM3.1%2012.3l8.9%204.5%208.9-4.5M3.1%2016.5%2012%2021l8.9-4.5%27/%3E%3Cpath%20transform=%27translate%280%2096%29%27%20d=%27M4.7%2012a7.3%207.3%200%201%200%2014.6%200%207.3%207.3%200%201%200-14.6%200ZM12%202v4m10%206h-4m-6%2010v-4M2%2012h4m3.7%200a2.3%202.3%200%201%200%204.6%200%202.3%202.3%200%201%200-4.6%200Z%27/%3E%3Cpath%20transform=%27translate%280%20120%29%27%20d=%27M5%205a2%202%200%200%201%202-2h10a2%202%200%200%201%202%202v15H7a2%202%200%200%201-2-2Zm0%2013c0-1%20.8-2%202-2h12M9%208h6m-6%204h4%27/%3E%3C/svg%3E) center var(--mark,0%)/100% 600% no-repeat;
+}
+#research-assistant .assistant-suggestion:nth-child(2){--mark:20%}
+#research-assistant .assistant-suggestion:nth-child(3){--mark:40%}
+#research-assistant .assistant-suggestion:nth-child(4){--mark:60%}
+#research-assistant .assistant-suggestion:nth-child(5){--mark:80%}
+#research-assistant .assistant-suggestion[data-topic*="定位"]{--mark:80%}
+#research-assistant .assistant-suggestion:is([data-topic*="研报"],[data-topic*="原文"],[data-topic*="正文"],[data-topic*="政策"]){--mark:100%}
+@media(max-width:359px){#research-assistant .assistant-welcome .assistant-suggestion::before {left:12px}}
+@media(forced-colors:active){#research-assistant .assistant-welcome::before{display:none}}
+#research-assistant .assistant-welcome.is-long-name::before{display:none}
+@media(max-height:744px){#research-assistant .assistant-welcome::before{height:35px;top:-6px}}
+
+#research-assistant .assistant-suggestion .assistant-skill-label::before{background-image:none}

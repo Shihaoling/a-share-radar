@@ -50,7 +50,10 @@
   radial-gradient(ellipse at 69% 78%,#7cf3df,transparent 49%),linear-gradient(140deg,#3daebd,#12778e 65%,#2ca69e);
   box-shadow:inset 0 -1px 4px #13667c,0 2px 5px #0b607449;
 }
-.assistant-orb::after {content:"";width:11px;height:11px;border:1px solid #f8fffd;border-radius:50%;box-shadow:0 0 5px #e5fff8}
+#research-assistant .assistant-orb::after {content:"";
+  width:76%;height:76%;border:0;border-radius:0;background:#fff;box-shadow:none;
+  mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2026%2026%27%3E%3Cpath%20d=%27M3%2011c6-1%206-7%2011-5s5%205%209%205M3%2016c6-1%206-7%2011-5s5%205%209%205M5%2020c5-1%205-6%209-4s4%204%207%204%27%20stroke=%27white%27%20fill=%27none%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E) center/contain no-repeat
+}
 .assistant-dock {
   top:max(14px,env(safe-area-inset-top));bottom:max(14px,env(safe-area-inset-bottom));
   width:clamp(360px,25vw,560px);border-radius:24px;display:grid;
@@ -78,13 +81,7 @@
 .assistant-history-menu select {width:100%;font:inherit;color:var(--assistant-key);padding:5px;border-radius:6px}
 .assistant-older {display:block;margin:0 auto 14px;padding:5px 8px;border:0;background:transparent;color:var(--assistant-key);cursor:pointer}
 .assistant-thread {padding:22px 17px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.assistant-welcome h3 {font-size:23px;color:inherit;margin:8px 0 15px;letter-spacing:-.035em}
-.assistant-skills {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.assistant-skills button {
-  font:inherit;text-align:left;padding:12px 9px;background:rgba(252,255,255,.68);
-  border:1px solid rgba(92,148,165,.30);border-radius:12px;color:var(--assistant-key);cursor:pointer;
-}
-.assistant-skills button:hover, .assistant-control:hover {background:rgba(250,255,255,.95)}
+.assistant-control:hover {background:rgba(250,255,255,.95)}
 .assistant-turn+.assistant-turn {margin-top:23px}
 .assistant-message {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.72;margin:0}
 .assistant-question {
@@ -117,30 +114,10 @@
 .assistant-sources ul {padding:0;list-style:none;margin:5px 0 0}
 .assistant-sources li {font-size:12px;padding:3px 0;line-height:1.4}
 .assistant-sources a {color:inherit;text-decoration:underline;text-underline-offset:2px}
-.assistant-source-note {font-size:11px;color:var(--assistant-soft);margin:8px 0 6px;line-height:1.5}
-.assistant-source-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
-.assistant-source-item {min-width:0;border:1px solid rgba(115,158,179,.22);border-radius:9px;background:rgba(255,255,255,.72);padding:5px}
-.assistant-source-card {display:block;width:100%;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;font:inherit;color:inherit}
-.assistant-shot {display:block;overflow:hidden;border:1px solid rgba(72,120,137,.2);border-radius:6px;background:#fff}
-.assistant-shot-bar {display:block;height:11px;background:linear-gradient(90deg,#d9e8ea 0 24%,#eaf2f2 24%);border-bottom:1px solid rgba(72,120,137,.16)}
-.assistant-shot-bar::before {content:"";display:inline-block;width:4px;height:4px;margin:3px 0 0 5px;border-radius:50%;background:#9bb9bc;box-shadow:7px 0 0 #b8cccd,14px 0 0 #c8d8d9}
-.assistant-shot-body {display:block;padding:6px 7px 8px}
-.assistant-shot-kind {display:block;font-size:10px;color:#6a8b93;margin-bottom:3px}
-.assistant-shot-title {display:block;font-size:11px;line-height:1.35;color:#173f4e;font-weight:500;max-height:44px;overflow:hidden}
-.assistant-shot-excerpt {display:block;font-size:10px;line-height:1.35;color:#6a838a;margin-top:4px;max-height:27px;overflow:hidden}
-.assistant-card-foot {display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:5px;font-size:10px;color:var(--assistant-soft)}
-.assistant-card-link {color:#17657a;text-decoration:none;white-space:nowrap}
-.assistant-card-link:hover {text-decoration:underline}
-.assistant-card-meta {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:74px}
+/* Keep the source title and summary readable even if the optional sheet is unavailable. */
+.assistant-source-card,.assistant-shot-title,.assistant-shot-excerpt {display:block;max-width:100%;overflow-wrap:anywhere}
 .assistant-preview {width:min(440px,92vw);max-height:82vh;overflow:auto;border:1px solid rgba(72,120,137,.3);border-radius:15px;background:#f7fbfb;color:#183c48;padding:0;box-shadow:none}
 .assistant-preview::backdrop {background:rgba(16,43,53,.34)}
-.assistant-preview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid rgba(72,120,137,.18);font-size:12px;position:sticky;top:0;background:#f7fbfb}
-.assistant-preview-body {padding:14px 16px 4px;font-size:13px;line-height:1.65}
-.assistant-preview-body h3 {font-size:15px;font-weight:500;line-height:1.5;margin:0 0 8px}
-.assistant-preview-meta {font-size:11px;color:#6a8b93;margin:0 0 8px}
-.assistant-preview-actions {display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px 16px}
-.assistant-preview-link {font-size:12px;color:#17657a;border:1px solid rgba(23,101,122,.35);border-radius:8px;padding:5px 9px;text-decoration:none;background:rgba(255,255,255,.75)}
-.assistant-preview-link:hover {background:#e8f4f4}
 .assistant-form {margin:0 13px 13px;padding:9px;border:1px solid rgba(81,143,155,.32);background:rgba(249,255,255,.87);border-radius:17px}
 .assistant-effort-row {display:grid;gap:5px;padding:0 2px 5px}
 .assistant-effort-row>span {font-size:11px;color:var(--assistant-soft);padding:0 3px}
@@ -237,18 +214,78 @@
 #research-assistant .assistant-thread {padding:20px 16px;scroll-padding:14px}
 #research-assistant .assistant-eyebrow {font-size:12px;color:var(--assistant-soft);margin:0}
 #assistant-focus-name {font-size:22px;margin:5px 0 18px;line-height:1.35;letter-spacing:0;font-weight:630;overflow-wrap:anywhere;text-wrap:pretty}
-#research-assistant .assistant-skills {grid-template-columns:minmax(0,1fr);gap:9px}
-#research-assistant .assistant-skills button {
-  position:relative;display:grid;gap:5px;border:1px solid var(--assistant-edge);border-radius:13px;
-  color:var(--assistant-ink);background:var(--assistant-sheet);padding:12px 33px 12px 14px;
-  line-height:1.58;font-size:14px;transition:background-color .15s,border-color .15s;
+/* Index cards sit in a single shelf. Keep full questions available at every width. */
+#research-assistant .assistant-welcome {position:relative;isolation:isolate}
+#research-assistant .assistant-welcome .assistant-eyebrow {line-height:1.45;letter-spacing:.05em;color:var(--assistant-key)}
+#research-assistant .assistant-welcome h3 {
+  font-size:22px;line-height:1.35;letter-spacing:.025em;overflow-wrap:anywhere;margin:5px 0 16px;
+}
+#research-assistant .assistant-welcome .assistant-skills {
+  --hair:color-mix(in srgb,var(--assistant-edge) 74%,transparent);
+  display:grid;grid-template-columns:minmax(0,1fr);gap:0;border-radius:17px;border:1px solid var(--assistant-edge);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--assistant-key) 3%,var(--assistant-sheet)),var(--assistant-sheet));
+}
+#research-assistant .assistant-welcome .assistant-suggestion {
+  position:relative;display:grid;font:inherit;font-size:14px;text-align:left;color:var(--assistant-ink);cursor:pointer;
+  grid-template-columns:minmax(0,1fr);width:100%;margin:0;align-content:center;
+  min-height:64px;gap:3px;padding:10px 30px 10px 51px;
+  line-height:1.44;letter-spacing:0;border:0;border-radius:0;
+  background:transparent;box-shadow:none;transition:background-color .15s;
+}
+#research-assistant .assistant-welcome .assistant-suggestion:first-child {border-radius:16px 16px 0 0}
+#research-assistant .assistant-welcome .assistant-suggestion:last-child {border-radius:0 0 16px 16px}
+#research-assistant .assistant-welcome .assistant-suggestion:only-child {border-radius:16px}
+#research-assistant .assistant-welcome .assistant-suggestion+.assistant-suggestion {
+  background-image:linear-gradient(var(--hair),var(--hair));
+  background-size:calc(100% - 65px) 1px;background-position:51px 0;background-repeat:no-repeat
+}
+#research-assistant .assistant-welcome .assistant-suggestion::after {
+  top:50%;margin-top:-8px;right:12px;line-height:16px;font-weight:500;color:var(--assistant-key);font-size:14px;opacity:.8
+}
+#research-assistant .assistant-suggestion .assistant-skill-label {font-size:12px;line-height:1.4;font-weight:600;color:var(--assistant-key)}
+#research-assistant .assistant-suggestion .assistant-skill-question {font-size:14px;line-height:1.5;color:inherit;font-weight:530}
+#research-assistant .assistant-suggestion .assistant-skill-label::before {
+  content:'';position:absolute;top:calc(50% - 15px);left:11px;display:block;width:30px;height:30px;border-radius:10px;
+  background:radial-gradient(circle,var(--assistant-key) 2px,transparent 2.5px),color-mix(in srgb,var(--assistant-key) 10%,transparent);
+}
+#research-assistant .assistant-welcome .assistant-dictionary {margin:10px 1px 0;line-height:2.4}
+#research-assistant .assistant-welcome .assistant-suggestion:focus-visible {
+  outline:2px solid var(--assistant-key);outline-offset:-2px;border-radius:14px
+}
+@media(hover:hover){
+  #research-assistant .assistant-welcome .assistant-suggestion:hover {background-color:color-mix(in srgb,var(--assistant-key) 6%,transparent)}
+}
+#research-assistant .assistant-welcome .assistant-suggestion:active{background-color:color-mix(in srgb,var(--assistant-key) 10%,transparent)}
+@media(max-height:830px){
+  #research-assistant .assistant-welcome .assistant-suggestion {min-height:58px;padding-block:8px;gap:2px}
+  #research-assistant .assistant-welcome h3 {margin-block:3px 12px;font-size:20px}
+}
+@media(max-width:359px){
+  #research-assistant .assistant-welcome .assistant-suggestion {padding-inline:41px 22px}
+  #research-assistant .assistant-welcome .assistant-suggestion::after{right:7px}
+  #research-assistant .assistant-suggestion .assistant-skill-label::before {width:26px;height:26px;left:8px;top:calc(50% - 13px)}
+  #research-assistant .assistant-welcome .assistant-suggestion+.assistant-suggestion{background-size:calc(100% - 51px) 1px;background-position:41px 0}
+}
+@media(max-height:790px){
+  #research-assistant .assistant-thread {padding-block:12px}
+  #research-assistant .assistant-welcome .assistant-suggestion {min-height:55px;padding-block:6px}
+  #research-assistant .assistant-welcome .assistant-dictionary{margin-top:6px;line-height:2.1}
+}
+@media(max-height:744px){
+  #research-assistant .assistant-welcome .assistant-eyebrow{position:absolute;clip-path:inset(100%)}
+  #research-assistant .assistant-welcome h3{margin-block:0 9px}
+  #research-assistant .assistant-thread {padding-block:8px}
+  #research-assistant .assistant-welcome .assistant-suggestion{min-height:51px;padding-block:4px}
+}
+@media(min-height:930px) and (min-width:375px){
+  #research-assistant .assistant-welcome .assistant-suggestion{min-height:71px;padding-block:13px}
+  #research-assistant .assistant-welcome h3 {margin-bottom:20px}
 }
 #research-assistant .assistant-skills button::after {content:'↗';position:absolute;top:12px;right:14px;color:var(--assistant-soft);font-size:14px}
 #research-assistant :is(.assistant-skills button,.assistant-control):hover {
   background:color-mix(in srgb,var(--assistant-key) 4%,var(--assistant-sheet));
   border-color:color-mix(in srgb,var(--assistant-key) 37%,var(--assistant-edge))
 }
-.assistant-skill-label {color:var(--assistant-key);font-size:12px;font-weight:650}
 .assistant-skill-question {text-wrap:pretty;overflow-wrap:anywhere}
 #research-assistant .assistant-dictionary {margin:16px 2px 0;display:inline-block;text-decoration:none;font-size:13px;line-height:2}
 #research-assistant .assistant-dictionary:hover {text-decoration:underline}
@@ -292,7 +329,7 @@
   #research-assistant .assistant-toggle .assistant-orb {width:26px;height:26px}
   #research-assistant .assistant-form textarea {font-size:16px}
 }
-@media(max-height:665px) {
+@media(max-height:705px),(min-width:621px) and (max-height:750px) {
   #research-assistant .assistant-thread {padding:12px}
   #research-assistant .assistant-header {padding-block:9px}
   #research-assistant .assistant-form {margin:0 9px 9px;padding:6px}
@@ -300,33 +337,9 @@
   #research-assistant .assistant-form textarea {min-height:40px;height:42px;padding-block:4px}
 }
 
-#research-assistant .assistant-duration {font-size:12px;color:var(--assistant-soft);margin:6px 0 0;line-height:1.6}
-#research-assistant .assistant-local-preview {padding:11px 13px;border:1px solid color-mix(in srgb,var(--assistant-key) 19%,transparent);border-radius:12px;background:color-mix(in srgb,var(--assistant-key) 6%,transparent);line-height:1.7}
-#research-assistant .assistant-local-preview span {font-size:12px;color:var(--assistant-soft)}
-#research-assistant .assistant-local-preview p {margin:4px 0 0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
-
 /* Leave room below a newly submitted question in a long thread. The
    evidence and reply replace one another without scrolling a reader. */
 .assistant-turn+.assistant-turn:last-child:has(.assistant-progress:is(.is-working,[data-evidence-ms])) {min-block-size:clamp(0px,100dvh - 248px,352px)}
-#research-assistant .assistant-evidence {display:grid;gap:6px;line-height:1.55;padding:8px 11px}
-#research-assistant .assistant-evidence div+div {border-top:1px solid var(--assistant-edge);padding-top:5px}
-#research-assistant .assistant-evidence p {margin-top:2px;font-size:13px;color:var(--assistant-ink)}
-#research-assistant .assistant-evidence a {
-  display:inline-block;font-size:12px;font-weight:550;color:var(--assistant-key);
-  font-variant-numeric:tabular-nums;text-decoration:none;
-}
-#research-assistant .assistant-evidence a:is(:hover,:focus-visible) {text-decoration:underline;text-underline-offset:3px}
-@media(max-height:665px){
-  #research-assistant .assistant-evidence {gap:4px;padding:6px 8px;line-height:1.42}
-  #research-assistant .assistant-evidence div+div {padding-top:3px}
-  #research-assistant .assistant-evidence p {margin:0}
-}
-
-#research-assistant .assistant-report-page {font:inherit;line-height:inherit;padding:0 2px;display:inline;
-  color:var(--assistant-accent,var(--market-link,#2776b7));text-underline-offset:3px;text-decoration:underline;
-  border:0;background:none;cursor:pointer;white-space:nowrap}
-#research-assistant .assistant-report-page:hover {text-decoration-thickness:2px}
-
 #research-assistant #assistant-latest{font-size:17px}
 .assistant-progress-note{font-size:12px;color:var(--assistant-soft);overflow-wrap:anywhere}
 #research-assistant .assistant-response:not(:empty){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:7px}

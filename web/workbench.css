@@ -1035,20 +1035,9 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
     linear-gradient(142deg,#19bab7,#0d6eb1 63%,#214fa7);
   box-shadow:inset 1px 1px 2px #dcffff8c,inset -1px -2px 3px #143a9c6b,0 3px 8px #05618c46
 }
-#research-assistant .assistant-orb::after {
-  width:76%;height:76%;border:0;border-radius:0;background:#fff;box-shadow:none;
-  mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2026%2026%27%3E%3Cpath%20d=%27M3%2011c6-1%206-7%2011-5s5%205%209%205M3%2016c6-1%206-7%2011-5s5%205%209%205M5%2020c5-1%205-6%209-4s4%204%207%204%27%20stroke=%27white%27%20fill=%27none%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E) center/contain no-repeat
-}
 #research-assistant .assistant-header {position:relative;isolation:isolate;background:var(--ripple)}
 #research-assistant .assistant-header::before {width:46%;opacity:.18}
 #research-assistant .assistant-header h2 {letter-spacing:.05em}
-#research-assistant .assistant-welcome h3 {letter-spacing:0;font-size:22px}
-#research-assistant .assistant-eyebrow {color:var(--sea);font-weight:550}
-#research-assistant .assistant-skills button {border-radius:14px;box-shadow:0 3px 9px -6px #042e5428;
-  background:linear-gradient(122deg,#2ea8d205,transparent),var(--assistant-sheet)}
-#research-assistant .assistant-skills button::after {font-size:16px;line-height:1.1;color:var(--workspace-accent)}
-#research-assistant .assistant-skill-label {display:flex;align-items:center;gap:6px;color:var(--sea)}
-#research-assistant .assistant-skill-label::before {content:"";width:11px;height:3px;border-radius:3px;background:var(--coast)}
 #research-assistant .assistant-dictionary {font-weight:540;color:var(--workspace-accent)}
 #research-assistant .assistant-form {border-radius:18px;box-shadow:0 4px 18px -11px #0c365b42}
 #research-assistant .assistant-form:focus-within {border-color:var(--workspace-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--workspace-accent) 10%,transparent)}

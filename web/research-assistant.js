@@ -217,10 +217,12 @@
     if(suggestionKey!==key){
       suggestionKey=key;
       focusName.textContent=name||section||code||titles[context.page]||'研究工作台';
+      welcome.classList.toggle('is-long-name',focusName.textContent.length>7);
       suggestions.replaceChildren(...suggestionRows(context).map(([topic,question,skill])=>{
         const button=node('button','assistant-suggestion');
         button.type='button';
         button.dataset.question=question;
+        button.dataset.topic=topic;
         if(skill)button.dataset.skill=skill;
         button.append(node('span','assistant-skill-label',topic),node('span','assistant-skill-question',question));
         button.addEventListener('click',()=>draft(question,skill));
@@ -373,7 +375,7 @@
     if(attempt===1) {
       const progress=node('link');
       progress.rel='stylesheet';
-      progress.href='/assistant-progress.css?v=ed229e68d5d4ac6d';
+      progress.href='/assistant-progress.css?v=96ed2f151720f6fe';
       document.head.append(progress);
     }
     const style=node('link');
