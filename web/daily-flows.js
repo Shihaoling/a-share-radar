@@ -527,12 +527,12 @@
     root.replaceChildren(h('header',{class:'flow-head'},h('h3',{class:'panel-title'},'每日资金动向'),switches),intraday,book);
     let timer;
     function watch(){
-      clearInterval(timer);
+      clearTimeout(timer);
       if(document.hidden||!nearby||view){
         if(document.hidden||!indexNeedsQuote())pendingDirect?.abort();
         return;
       }
-      timer=setInterval(()=>refresh(),15000);
+      timer=setTimeout(watch,orderCheckDelay(next));
       refresh();
     }
     if(typeof IntersectionObserver!=='undefined'){
@@ -550,6 +550,7 @@
     }else watch();
     document.addEventListener('visibilitychange',watch);
     window.addEventListener('pageshow',watch);
+    window.addEventListener('pagehide',()=>clearTimeout(timer));
   }
   window.GuanlanFlowPlot=(root,packet)=>{
     if(!panel)install(root);

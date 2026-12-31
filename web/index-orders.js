@@ -467,7 +467,8 @@
       plot.addEventListener('pointercancel',axis.hide);
     }
     document.addEventListener('visibilitychange',schedule);
-    window.addEventListener('pageshow',refresh);
+    window.addEventListener('pageshow',schedule);
+    window.addEventListener('pagehide',cancel);
     if(window.IntersectionObserver){
       view.viewport=new IntersectionObserver(([entry])=>{
         if(active!==view)return;
@@ -478,10 +479,11 @@
     }else schedule();
     paint(view);
   }
+  function cancel(){clearTimeout(watch);watch=null;}
   function schedule(){
-    clearInterval(watch);
-    if(document.hidden||!active||active.nearby===false)return;
-    watch=setInterval(refresh,15000);
+    cancel();
+    if(document.hidden||!active||active.nearby===false||!active.host.isConnected)return;
+    watch=setTimeout(schedule,orderCheckDelay(cache.get(active.code)?.next));
     refresh();
   }
   function detach(host){
@@ -490,9 +492,10 @@
     active.viewport?.disconnect();
     if(active.alignFrame)cancelAnimationFrame(active.alignFrame);
     if(active.price)active.price.sync=null;
-    clearInterval(watch);watch=null;
+    cancel();
     document.removeEventListener('visibilitychange',schedule);
-    window.removeEventListener('pageshow',refresh);
+    window.removeEventListener('pageshow',schedule);
+    window.removeEventListener('pagehide',cancel);
     active=null;
   }
 

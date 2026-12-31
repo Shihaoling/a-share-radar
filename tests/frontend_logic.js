@@ -1264,7 +1264,7 @@ async function runRefreshChecks(source) {
   }
   const program = source.replace(/^refresh\(\);$/m, '') + `
     render=()=>onRender();
-    return {refresh,refreshFeed,pollFeed,scheduledFeed,publicationDelay,quietQuoteSession,isMorningClose,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
+    return {refresh,refreshFeed,pollFeed,scheduledFeed,publicationDelay,quietQuoteSession,quietSpan,orderCheckDelay,isMorningClose,feeds,publications,state,indexView,economicView,normalizeDashboard,baseData,responseError,renderPublicationChange,cancelHiddenOverviewReads,newsPageView,digestFollowup,chinaDay};
   `;
   const followups=[];
   const api = new Function('document','location','history','localStorage','window','setInterval','fetch','onRender','setTimeout','performance',program)(
@@ -1482,6 +1482,51 @@ async function runRefreshChecks(source) {
   assert.equal(api.quietQuoteSession(quoteAt('post_close'),stamp('15:01:19')),false);
   assert.equal(api.quietQuoteSession(quoteAt('post_close'),stamp('15:02:00')),true);
   assert.equal(api.quietQuoteSession(quoteAt('closed'),stamp('14:00:00')),true);
+
+  // Stop repeatedly waking a holiday overview just to reject a read.
+  // Preserve normal slots on a trading day, at lunch and before reopening.
+  {
+    const session=api.state.liveQuotes,page=api.state.page,before=liveTask.lastStartedAt;
+    const at=s=>Date.parse(s+'+08:00');
+    api.state.page='overview';
+    api.state.liveQuotes=oldClose;
+    const holiday=at('2027-01-01T11:15:04.200');
+    liveTask.lastStartedAt=holiday-15000;
+    assert.equal(api.publicationDelay(quoteSpec,150,holiday,true),285000);
+    const late=at('2027-01-04T08:54:49.200');
+    liveTask.lastStartedAt=late-15000;
+    assert.equal(api.publicationDelay(quoteSpec,150,late,true),15000);
+    const idle=api.orderCheckDelay;
+    const opened=stamp('09:30:00');
+    const resume=stamp('13:00:00');
+    assert.equal(idle(opened+220000,opened-1000),1025);
+    assert.equal(idle(opened+220000,opened),15000);
+    assert.equal(idle(resume+220000,resume-5000),5025);
+    assert.equal(idle(resume+220000,resume+100),15000);
+    assert.equal(idle(undefined,resume),15000);
+    assert.equal(idle(holiday+120000,holiday),120025);
+    assert.equal(idle(holiday+600000,holiday),240000);
+    api.state.liveQuotes=quoteAt('midday_break');
+    assert.equal(api.quietSpan(stamp('12:40:00'),61000),false);
+    api.state.liveQuotes=quoteAt('post_close');
+    assert.equal(api.quietSpan(stamp('15:06:00'),61000),false);
+    assert.equal(api.quietSpan(stamp('18:10:00'),61000),true);
+    const md=api.feeds.find(f=>f.key==='marketReading');
+    const old=api.state.marketReading,task=api.publications.get(md.key);
+    const reads=requests.length;
+    api.state.marketReading={trade_date:today,status:'closed'};
+    api.publications.set(md.key,{spec:md,lastStartedAt:stamp('18:10:00'),pending:false,failures:0,retryAt:0});
+    await api.pollFeed(md,stamp('18:14:30'));
+    assert.equal(requests.length,reads);
+    await api.pollFeed(md,stamp('18:15:00'));
+    assert.equal(requests.length,reads+1);
+    if(task)api.publications.set(md.key,task);else api.publications.delete(md.key);
+    api.state.marketReading=old;
+    api.state.liveQuotes=session;
+    liveTask.lastStartedAt=before;
+    api.state.page=page;
+    await new Promise(r=>setTimeout(r,95));
+  }
 
   // A user arriving at :19 used to wait until the next :19, even when
   // the server published at :35. Only one network read per scheduled window.

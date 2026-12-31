@@ -3814,9 +3814,24 @@ function syncClocks(){
  const visible=!document.hidden&&!state.away;
  for(const [ms,tasks] of clocks){
   const live=visible&&tasks.some(t=>t.active());
-  if(live&&!tasks.timer)tasks.timer=setInterval(()=>{
-   for(const t of tasks)if(t.active())t.run();
-  },ms);
+  if(ms===10000&&tasks.timer&&tasks.page!==state.page){
+   clearInterval(tasks.timer);tasks.timer=0;
+  }
+  if(live&&!tasks.timer){
+   const arm=()=>{
+    const now=Date.now(),slow=ms===10000&&quietSpan(now,61000);
+    tasks.page=state.page;
+    tasks.timer=setInterval(()=>{
+     if(ms===10000){
+      clearInterval(tasks.timer);tasks.timer=0;
+      if(document.hidden||state.away)return;
+      if(tasks.some(t=>t.active()))arm();
+     }
+     for(const t of tasks)if(t.active())t.run();
+    },slow?60100-now%60000:ms);
+   };
+   arm();
+  }
   if(!live&&tasks.timer){clearInterval(tasks.timer);tasks.timer=0;}
  }
  for(const job of offsetClocks){
@@ -3828,6 +3843,9 @@ function publicationDelay(feed,jitter,now,recheck){
  const delay=feed.interval-(now-feed.offset-jitter)%feed.interval;
  if(!recheck)return delay;
  const previous=publications.get(feed.key)?.lastStartedAt||0;
+ if(feed.source==='sxdata_relay'&&previous<=now&&previous+300000>now+delay&&quietSpan(now,300000)){
+  return delay+Math.ceil((previous+300000-now-delay)/feed.interval)*feed.interval;
+ }
  const start=now-(now-feed.offset)%feed.interval;
  // A manual read just before publication can suppress the scheduled check.
  // Retry once at the end of its 5-second cooldown, not a minute later.
@@ -3872,6 +3890,23 @@ window.addEventListener('popstate',()=>{
  if(hash===fundSections[before]?.hash||(!before&&!Object.values(fundSections).some(s=>s.hash===hash)))return;
  setTimeout(()=>{if(fundView.active===before&&location.hash.slice(1)===hash)renderLocationPage();},0);
 });
+// A quiet snapshot must cover the entire proposed delay. Session changes
+// (including a return from a holiday) take precedence over timer coalescing.
+function quietSpan(now,span){
+ if(state.page!=='overview'||!quietQuoteSession(state.liveQuotes,now)||
+    !quietQuoteSession(state.liveQuotes,now+span))return false;
+ const t=new Date(now+28800000),hour=t.getUTCHours();
+ return hour<8||hour>=16||t.getUTCDay()%6===0||mainlandClosed(t.toISOString().slice(0,10));
+}
+function orderCheckDelay(next,now=Date.now()){
+ // The last read may still be pending, or the open-market 14s cooldown
+ // may already apply. Never put either case on the long schedule.
+ if(!Number.isFinite(next)||next<=now+15000)return 15000;
+ const wall=(now+28800000)%86400000;
+ if(((wall>=34200000&&wall<41640000)||(wall>=46800000&&wall<54420000))&&expectedIndexSession('CN',now))return 15000;
+ const boundary=wall<34200000?34200000:wall<46800000?46800000:86400000;
+ return Math.max(250,Math.min(240000,next-now+25,boundary-wall+25));
+}
 function quietQuoteSession(quote,now){
  if(!quote?.trade_date)return false;
  const beijing=new Date(now+8*3600000),day=beijing.toISOString().slice(0,10);
@@ -3889,6 +3924,10 @@ function pollFeed(feed,now=Date.now(),regular){
  if(!visiblePublication(feed))return;
  const task=publications.get(feed.key);
  if(feed.maxAge&&state[feed.key]&&!task?.failures&&now-(task?.lastStartedAt??-Infinity)<feed.maxAge)return;
+ if((feed.key==='marketReading'&&state.marketReading?.status==='closed'||
+     feed.key==='minuteRecovery'&&state.minuteRecovery?.coverage?.missing_symbol_minutes===0)&&
+    !task?.failures&&now>=task?.lastStartedAt&&now-task.lastStartedAt<300000&&
+    state[feed.key].trade_date===chinaDay(new Date(now))&&quietSpan(now,300000))return;
  // Completed samples may still be repaired during a break. Read once per
  // minute then, retaining the regular cadence on failure or session change.
  if(feed.key==='boardLiveSummary'&&state.boardLiveSummary&&!task?.failures&&

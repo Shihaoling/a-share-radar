@@ -82,7 +82,7 @@ if(window.customElements&&!customElements.get('index-orders')){
       const show=()=>{if(this.isConnected)window.GuanlanIndexOrders.mount(this);};
       if(window.GuanlanIndexOrders){show();return;}
       if(!navigator.connection?.saveData)readIndexOrders(chart.dataset.asset,true);
-      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=9c8cea40aabe96f3')])
+      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=9e650774ebb9cac7')])
         .then(show).catch(()=>{this.textContent='资金数据暂不可用';});
     }
     disconnectedCallback(){window.GuanlanIndexOrders?.detach(this);}
@@ -99,7 +99,7 @@ if(window.customElements&&!customElements.get('index-orders')){
     packet=next;
     if(window.GuanlanFlowPlot)window.GuanlanFlowPlot(root,next);
     else if(!loading){
-      loading=fundAsset('/daily-flows.js?v=98d1a31f951afcaa').then(()=>window.GuanlanFlowPlot(root,packet)).catch(()=>{
+      loading=fundAsset('/daily-flows.js?v=15153f3196ee299b').then(()=>window.GuanlanFlowPlot(root,packet)).catch(()=>{
         loading=null;
         root.replaceChildren(h('p',{class:'inline-note'},'每日资金动向暂不可用'));
       });
