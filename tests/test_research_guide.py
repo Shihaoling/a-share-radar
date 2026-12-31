@@ -38,6 +38,8 @@ class ResearchGuide(unittest.TestCase):
 
     def ask(self,q,previous=None,save=None,context=None):
         recent=[] if previous is None else [dict(role="user",text=previous),dict(role="assistant",text="上次已读取站内资料。")]
+        if isinstance(previous,list):
+            recent=previous
         packet=parse_request(json.dumps(dict(question=q,history=recent,page_context=context or {"page":"overview"})))
         def disabled(*args,**kwargs):
             self.fail("An unambiguous guide does not consume model requests.")
@@ -119,6 +121,52 @@ class ResearchGuide(unittest.TestCase):
                 a=self.ask("打开最新一篇研报")
                 self.assertFalse(a["progress"]["guide"]["auto"])
                 self.assertFalse(a["sources"])
+
+    def test_report_list_opens_verified_original_by_rank_only_on_the_same_revision(self):
+        meta=dict(schema_version=1,source="primary_research_reports")
+        root="site/reports/"
+        rows=[dict(id=letter*24,title=title,date="2026-12-25",broker="示例研究",sectors=[])
+              for letter,title in zip("abcd",("首篇报告","行业展望","[9] **跟踪**\n最新 · 数据","第四篇"))]
+        def publish(catalog):
+            self.write(root+"index.json",dict(meta,latest=rows[0]["date"],first_page=catalog))
+        publish(rows)
+        for row in rows:
+            self.write(root+"items/"+row["id"]+".json",dict(meta,report=row))
+        query="带我看看最新研报"
+        a=self.ask(query)
+        self.assertEqual(a["progress"]["guide"]["targets"],[guide.location("最新研报")])
+        self.assertEqual([s["href"] for s in a["sources"]],["/#reports"]+["/reports/?id="+r["id"] for r in rows[:3]])
+        self.assertEqual([s["ref"] for s in a["sources"]],[1,2,3,4])
+        self.assertIn("2026-12-25",a["answer"])
+        self.assertIn("第二篇 示例研究",a["answer"])
+        self.assertIn("行业展望 [3]",a["answer"])
+        for absent in ("第四篇","[9]","**跟踪"," · "):
+            self.assertNotIn(absent,a["answer"])
+        history=[dict(role="user",text=query),dict(role="assistant",text=a["answer"])]
+        for i,command in enumerate(("点开第一篇","帮我打开第二篇","带我看第3份研报的原文")):
+            reply=self.ask(command,previous=history)
+            href="/reports/?id="+rows[i]["id"]
+            self.assertEqual(reply["open"],[href])
+            self.assertEqual(reply["sources"][0]["href"],href)
+            self.assertNotIn(" · ",reply["progress"]["guide"]["targets"][0]["label"])
+        publish([rows[1],rows[0],*rows[2:]])
+        for prior in (history,history[:1]+[dict(role="assistant",text="打开 /reports/?id="+"a"*24)]):
+            reply=self.ask("打开第二篇",previous=prior)
+            self.assertFalse(reply["open"] or reply["sources"] or reply["progress"].get("guide"))
+        publish([rows[0],dict(rows[1],date="2026-12-24"),*rows[2:]])
+        a=self.ask(query)
+        self.assertEqual(len(a["sources"]),2)
+        self.assertNotIn("第二篇",a["answer"])
+        history[-1]["text"]=a["answer"]
+        reply=self.ask("打开第二篇",previous=history)
+        self.assertFalse(reply["open"] or reply["sources"])
+        for bad in (rows[0],dict(rows[1],title="混合版本"),dict(rows[1],id="../bad")):
+            publish([rows[0],bad,rows[2]])
+            self.assertEqual(len(self.ask(query)["sources"]),2)
+        for prior in ([],history[:1],[dict(role="user",text="不要打开最新研报"),history[1]],
+                      [dict(role="user",text="打开公司公告"),history[1]]):
+            result=guide.read(Published(NOW,self.root,self.root/"site"),"打开第二篇",{},prior,lambda *a,**kw:None)
+            self.assertFalse(result and result[3])
 
     def test_specific_report_queries_do_not_open_the_whole_catalog(self):
         store=Published(NOW,self.root,self.root/"site")

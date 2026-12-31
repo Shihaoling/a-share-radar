@@ -123,36 +123,96 @@ def static_reply(target):
     return (f"已找到{label}。[1]",[dict(ref=1,label=label,href=target["href"],count=1)],{},plan([target],True))
 
 
-def latest_report(store):
-    """Read the same first row as the unfiltered timeline, including its tie order."""
+REPORT_RANK=re.compile(r"(?:其中的?|刚才的?|上面的?)?第([一二三123])[篇份](?:研报|研究报告)?(?:的?(?:原文|详情页?))?")
+RANKS=("第一篇","第二篇","第三篇")
+
+
+def report_text(text):
+    """Keep a publisher's text on one line and outside citation/format syntax."""
+    if not isinstance(text,str):
+        return ""
+    text=re.sub(r"[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+"," ",text).strip()
+    return re.sub(r" [·•] "," ",text).translate(str.maketrans("[]*|<>","［］＊｜＜＞"))
+
+
+def current_reports(store,limit=3):
+    """Yield the contiguous, same-date prefix of the published timeline in display order."""
     folder=store.site/"reports"
     def published(packet):
-        return packet.get("schema_version")==1 and packet.get("source")=="primary_research_reports"
+        return isinstance(packet,dict) and packet.get("schema_version")==1 and packet.get("source")=="primary_research_reports"
     index=store.load(folder,"index.json")
-    rows=index.get("first_page")
-    if not published(index) or not isinstance(rows,list) or not rows or not isinstance(rows[0],dict):
+    if not published(index) or not isinstance(index.get("first_page"),list):
         return
-    row=rows[0]
-    ident,day,title=row.get("id"),row.get("date"),row.get("title")
-    if not (isinstance(ident,str) and REPORT_ID.fullmatch(ident) and isinstance(title,str) and title.strip()
-            and isinstance(day,str) and day==index.get("latest") and day<=store.now.date().isoformat()):
-        return
+    day=index.get("latest")
     try:
-        if date.fromisoformat(day).isoformat()!=day:
+        if date.fromisoformat(day).isoformat()!=day or day>store.now.date().isoformat():
             return
-    except ValueError:
+    except (TypeError,ValueError):
         return
-    # A collector can publish the item and the catalog in different frames.
-    # Reject a mixed revision rather than opening an unrelated or stale report.
-    item=store.load(folder/"items",ident+".json")
-    report=item.get("report")
-    if not (published(item) and isinstance(report,dict) and isinstance(report.get("sectors"),list)
-            and all(report.get(k)==row[k] for k in ("id","date","title"))):
+    seen=set()
+    for row in index["first_page"][:limit]:
+        if not isinstance(row,dict) or row.get("date")!=day:
+            return
+        ident,title=row.get("id"),report_text(row.get("title"))
+        if not (isinstance(ident,str) and REPORT_ID.fullmatch(ident) and ident not in seen and title):
+            return
+        # Index and detail can be replaced in different frames. Never skip a
+        # mismatched position and silently relabel the following row.
+        item=store.load(folder/"items",ident+".json")
+        if not published(item):
+            return
+        report=item.get("report")
+        if not (isinstance(report,dict) and isinstance(report.get("sectors"),list)
+                and all(report.get(k)==row[k] for k in ("id","date","title"))):
+            return
+        broker=report_text(row.get("broker")) if row.get("broker")==report.get("broker") else ""
+        seen.add(ident)
+        yield dict(href=report_link(ident),title=title,date=day,broker=broker[:28])
+
+
+def report_source(row,ref):
+    return dict(ref=ref,href=row["href"],label=row["title"][:96],date=row["date"],count=1)
+
+
+def report_reader(row,rank=None):
+    label="最新研报" if rank is None else RANKS[rank]
+    target=dict(spot="page",href=row["href"],label=label+" "+row["title"][:38])
+    return f"{label}《{row['title'][:128]}》发布于 {row['date']}。[1]",[report_source(row,1)],{},plan([target],True)
+
+
+def latest_report(store):
+    if row:=next(current_reports(store,1),None):
+        return report_reader(row)
+
+
+def report_preview(rows,target):
+    if not rows:
+        return static_reply(target)
+    lines=[f"研报库最新发布日期为 **{rows[0]['date']}**。[1]"]
+    sources=[dict(ref=1,href=target["href"],label=target["label"],count=1)]
+    for i,row in enumerate(rows):
+        by=" "+row["broker"] if row["broker"] else ""
+        lines.append(f"**{RANKS[i]}{by}** {row['title'][:128]} [{i+2}]")
+        sources.append(report_source(row,i+2))
+    return "\n\n".join(lines),sources,{},plan([target],True)
+
+
+def report_followup(store,rank,recent,emit):
+    if len(recent)<2 or recent[-2].get("role")!="user" or recent[-1].get("role")!="assistant":
         return
-    href=report_link(ident)
-    target=dict(spot="page",href=href,label="最新研报 · "+title[:38])
-    source=dict(ref=1,href=href,label=title[:96],date=day,count=1)
-    return f"研报库按发布日期倒序排列，首篇发布于 {day}。[1]",[source],{},plan([target],True)
+    previous=recent[-2].get("text","")
+    target=location(subject_text(previous)) if intent(previous) else None
+    if not target or target["spot"]!="latestReports":
+        return
+    emit("step",label="核对上次列出的研报和当前目录")
+    rows=list(current_reports(store))
+    # Guest history is untrusted. Compare the prior answer but derive the
+    # destination solely from a freshly matched, first-party published item.
+    if not rows or report_preview(rows,target)[0]!=recent[-1].get("text"):
+        return "暂时无法核实上次的研报顺序。请点击上条回复中对应的原文编号，或重新打开最新研报。",[],{},None
+    if rank>=len(rows):
+        return f"上次只核实了 {len(rows)} 篇同日研报。可以打开研报目录查看其他日期。",[],{},None
+    return report_reader(rows[rank],rank)
 
 
 def canonical(href):
@@ -204,7 +264,7 @@ def chart_targets(view,used,reason="期末",day=None):
         p=point(card,reason,day)
         if p:
             targets.append(dict(spot="chart",ref=ref,href=refs[ref],day=p[0],reason=reason,
-                                label=(card["name"]+" · "+card["metric"])[:42]))
+                                label=(card["name"]+" "+card["metric"])[:42]))
     return targets
 
 
@@ -400,10 +460,17 @@ def read(store,question,context,recent,emit):
     if re.fullmatch(r"(?:今天|今日|当前|现在|实时|最新|目前)的?(?:涨跌幅|股价|价格|行情|分时走势)",text):
         text=re.sub(r"^(?:今天|今日|当前|现在|实时|最新|目前)的?","",text)
     raw=anchor(text,context,store.now)
+    if order:=REPORT_RANK.fullmatch(raw):
+        rank="一二三123".index(order[1])%3
+        if reply:=report_followup(store,rank,recent,emit):
+            return reply
     if ONE_REPORT.fullmatch(raw):
         emit("step",label="核对最新研报的发布日期与原文入口")
         return latest_report(store) or ("暂时无法核实最新一篇研报，可先查看研报列表。",[],{},plan([location("最新研报")]))
     if target:=location(raw):
+        if target["spot"]=="latestReports":
+            emit("step",label="核对最新研报的目录和原文入口")
+            return report_preview(list(current_reports(store)),target)
         emit("step",label="定位站内栏目",detail=target["label"])
         return static_reply(target)
     text,reason,day=metric_query(raw,store.now,recent,store,context)

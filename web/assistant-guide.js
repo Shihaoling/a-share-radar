@@ -237,11 +237,11 @@ function shiftDock(edit){
   const sx=first.width/last.width,sy=first.height/last.height;
   if(Math.abs(x)+Math.abs(y)+Math.abs(first.width-last.width)+Math.abs(first.height-last.height)<2)return;
   const wide=Math.abs(sx-1)+Math.abs(sy-1)>.22;
-  const duration=wide?315:225;
+  const duration=wide?340:225;
   const motion=dockMotion=dock.animate([
     {transformOrigin:'0 0',transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')'},
     {transformOrigin:'0 0',transform:'none'}
-  ],{duration,easing:'cubic-bezier(.22,.78,.22,1)'});
+  ],{duration,easing:wide?'cubic-bezier(.30,.08,.25,1)':'cubic-bezier(.22,.78,.22,1)'});
   // Avoid stretching the text through a transition to the compact layout.
   if(wide)for(const child of dock.children){
     if(!child.hidden)child.animate([{opacity:.18},{opacity:1}],{duration:duration-45,easing:'ease-in'});
@@ -714,8 +714,9 @@ export function attach(turn,event,sourceHref,session,fresh,cancelFollow){
       trip.stop();
     }finally{go.disabled=false;}
   }
-  for(const t of guide.targets){
-    if(!t||!permitted(t.href,t.spot,sourceHref)||typeof t.label!=='string'||!t.label||t.label.length>50)continue;
+  for(const raw of guide.targets){
+    if(!raw||!permitted(raw.href,raw.spot,sourceHref)||typeof raw.label!=='string'||!raw.label||raw.label.length>50)continue;
+    const t={...raw,label:raw.label.replace(/[ \t　]+[·•][ \t　]+/g,' ')};
     const isChart=t.spot==='chart';
     const chart=isChart&&chartOf(t,event,sourceHref);
     if(isChart&&!chart)continue;

@@ -682,7 +682,7 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=5c9e0c06cba6f0e0');
+  const guides=()=>import('/assistant-guide.js?v=7890fef53d825912');
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,
