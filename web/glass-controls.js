@@ -95,6 +95,66 @@
   }
   listen(document,'click',travel,true);
 
+  // The click is already committed. Never change hit testing while a finger
+  // is down or touch the geometry measured by the sliding selection lens.
+  const pressable=[
+    '.outline-button','.text-button','.filter','.cycle-launch','.benchmark-toggle',
+    '.index-ask','.compass-ask','.agency-label','.news-read-with','.library-filter-link',
+    '.assistant-control','.assistant-copy','.assistant-ref','#assistant-send',
+    '.guanlan-favorite','.pair-pick','.fund-reset','#overview-jump','#nav-picker-trigger',
+    '#fund-previous','#fund-next','.festival-seal','.festival-small',
+    ':is(.agency-controls,.index-pages,.economic-nav,.stock-pages,.ip-pages,.vd-pager,.vd-actions)>button'
+  ].join(',');
+  const softKeys='.assistant-suggestion,.glance-reading,.digest-column>summary,.stat-card,.ip-toggle,.library-buttons>button';
+  const touches=new Map();
+  function clearTouches(){
+    for(const animation of touches.values())animation.cancel();
+    touches.clear();
+  }
+  function press(event){
+    if(!event.isTrusted||event.button>0||quiet.matches||system.matches||document.hidden)return;
+    const b=closest(event.target,'button,summary,a.outline-button,a.assistant-ref');
+    if(!b||b.disabled||b.getAttribute('aria-disabled')==='true'||b.closest('[inert]'))return;
+    let part=b,amount='.956';
+    if(b.matches('.nav>button')){
+      part=b.querySelector('svg');
+      amount='.84';
+    }else if(b.matches(softKeys))amount='.988';
+    else if(!b.matches(pressable)||b.parentElement?.matches(tabs))return;
+    // News categories and market cards can be rebuilt by their own click.
+    // Match only the same stable key, once. Leave the selected item alone
+    // if another input or a navigation has already replaced this view.
+    if(b.matches('.filter-group>.filter,.stat-card')){
+      const id=b.id,label=b.textContent.trim();
+      requestAnimationFrame(()=>{
+        if(quiet.matches||system.matches||document.hidden)return;
+        const next=b.isConnected?b:id?document.getElementById(id):
+          [...document.querySelectorAll('.filter-group>.filter')].find(el=>el.textContent.trim()===label);
+        if(next?.matches('.filter-group>.filter,.stat-card'))settle(next,amount);
+      });
+    }else settle(part,amount);
+  }
+  function settle(part,amount){
+    if(!part?.animate||touches.has(part))return;
+    const motion=part.animate([
+      {scale:'1',easing:'cubic-bezier(.2,.65,.38,1)'},
+      {scale:amount,offset:.31,easing:'cubic-bezier(.18,.72,.27,1)'},
+      {scale:'1'}
+    ],{duration:210});
+    touches.set(part,motion);
+    motion.onfinish=motion.oncancel=()=>{
+      if(touches.get(part)===motion)touches.delete(part);
+    };
+  }
+  if(window.CSS?.supports('scale','1')){
+    listen(document,'click',press,{capture:true,passive:true});
+    listen(window,'pagehide',clearTouches);
+    listen(document,'visibilitychange',()=>{if(document.hidden)clearTouches();});
+    if(quiet.addEventListener)listen(quiet,'change',clearTouches);
+    if(system.addEventListener)listen(system,'change',clearTouches);
+  }
+
+
   if(!Object.hasOwn(HTMLElement.prototype,'popover')||typeof HTMLElement.prototype.showPopover!=='function')return;
   const pad=n=>String(n).padStart(2,'0');
   const utc=s=>new Date(s+'T00:00:00Z');

@@ -104,7 +104,7 @@
     try {localStorage.setItem(effortKey,selectedEffort);} catch {}
     paintEffort();
   });
-  if (!window.GuanlanGlass) import('/liquid-glass.js?v=ac16f9e9390c2685').then(paintEffort).catch(()=>{});
+  if (!window.GuanlanGlass) import('/liquid-glass.js?v=8e69e2b35f7ad03e').then(paintEffort).catch(()=>{});
   paintEffort();
   let focusedFund = '';
   function pageContext() {
@@ -217,7 +217,7 @@
     if(suggestionKey!==key){
       suggestionKey=key;
       focusName.textContent=name||section||code||titles[context.page]||'研究工作台';
-      welcome.classList.toggle('is-long-name',focusName.textContent.length>7);
+      welcome.classList.toggle('is-long-name',focusName.textContent.replace(/[A-Za-z0-9.]{3}/g,'aa').length>7);
       suggestions.replaceChildren(...suggestionRows(context).map(([topic,question,skill])=>{
         const button=node('button','assistant-suggestion');
         button.type='button';
@@ -375,7 +375,7 @@
     if(attempt===1) {
       const progress=node('link');
       progress.rel='stylesheet';
-      progress.href='/assistant-progress.css?v=96ed2f151720f6fe';
+      progress.href='/assistant-progress.css?v=2d4c07d2198f6140';
       document.head.append(progress);
     }
     const style=node('link');

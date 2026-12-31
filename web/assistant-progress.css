@@ -133,4 +133,4 @@
 #research-assistant .assistant-welcome.is-long-name::before{display:none}
 @media(max-height:744px){#research-assistant .assistant-welcome::before{height:35px;top:-6px}}
 
-#research-assistant .assistant-suggestion .assistant-skill-label::before{background-image:none}
+#research-assistant #assistant-suggestions .assistant-skill-label::before{background-image:none}

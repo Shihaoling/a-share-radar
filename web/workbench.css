@@ -960,7 +960,6 @@ html:has(.nav-picker[open]),body:has(.nav-picker[open]) {overflow:hidden;overscr
   #app :is(.segmented button,.outline-button,.filter,.compass-switch button,.glance-reading,.nav>button) {
     transition:background-color .17s,color .17s,border-color .17s,box-shadow .2s
   }
-  #app :is(.outline-button,.segmented button,.index-ask,.filter):active {transform:scale(.975)}
   #app .page-enter :is(.page-heading,.overview-section-head,.library-identity,.news-sections,.trend-controls) {
     animation:page-arrive .27s cubic-bezier(.16,.7,.25,1)
   }
@@ -1372,4 +1371,9 @@ button.agency-label[aria-expanded=true]::after {transform:translateY(2px) rotate
  .agency-headline {grid-area:2/1/3/-1;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.5;min-height:3em}
  .agency-date {font-size:11.5px}
  #app .agency-controls button {width:34px;height:33px}
+}
+
+/* Apply the OS choice even before the optional colour sheets arrive. */
+@media(prefers-reduced-motion:reduce){
+  #app,#app *,#app ::before,#app ::after{transition:none!important}
 }
