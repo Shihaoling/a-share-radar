@@ -841,7 +841,7 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
 
 /* Fade into the page colour by the foot of the first screen. Keep the
    masthead and sidebar aligned with that same sky as the page scrolls. */
-@media screen and (forced-colors:none) and (prefers-contrast:no-preference){
+@media screen and (min-width:981px) and (forced-colors:none) and (prefers-contrast:no-preference){
   :root[data-tide][data-almanac][data-market-theme]{
     --market-backdrop:radial-gradient(ellipse 116% 115% at 4% -11%,
       color-mix(in srgb,var(--market-sky-top) 91%,var(--almanac-glow)),var(--market-sky-top) 26%,var(--market-sky-bottom) 96%);

@@ -245,6 +245,7 @@ console.log(JSON.stringify({peaks,times}));
     def test_shoreline_uses_only_existing_static_art(self):
         css=(WEB/'festivals.css').read_text()
         drawing=css.split('/* Fade into the page colour',1)[1].split('/* End of shoreline */',1)[0]
+        self.assertIn('(min-width:981px)', drawing.split('--market-backdrop:')[0])
         for key in ('--ridge:', '--harbour-mark:', 'placeholder-shown', ':not(:focus-within)', 'pointer-events:none'):
             self.assertIn(key,drawing)
         for dependency in ('animation:', 'backdrop-filter:', 'url(http'):
