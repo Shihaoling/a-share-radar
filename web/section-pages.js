@@ -1,5 +1,51 @@
 'use strict';
 
+function briefReferences(ids,packet,scope){
+ const items=ids.map(id=>packet.references[id]).filter(Boolean);
+ if(!items.length)return null;
+ const key='brief-ref-'+packet.trade_date+'-'+scope;
+ const sources=h('ul',{class:'brief-references'},items.map(row=>{
+  const archived=row.kind==='reported'&&/^(?:channel|stock-api)-news-[a-f0-9]{24}$/.test(row.id||'')&&
+   /^\.\/data\/cloud-articles\/[a-f0-9]{64}\.json$/.test(row.article_text_url||'');
+  return h('li',{},h('small',{},row.source+' '+dateText(row.published_at)),
+   archived?newsTextCard(row,h('span',{},row.title),key+'-'+row.id):link(row.title,row.url));
+ }));
+ return h('details',{class:'brief-sources','data-reader-key':key},
+  h('summary',{},icon('file',13),'资料来源',h('span',{},String(items.length)),icon('arrow',13)),sources);
+}
+function trendSubject(row){
+ const code=row.id||'';
+ if((row.group==='theme'&&thsCode.test(code))||(row.group==='industry'&&/^\d{6}\.SI$/.test(code)))
+  return h('a',{href:'./sector/?code='+encodeURIComponent(code),class:'directory-details',
+   'aria-label':'查看'+row.name+'的板块详情'},row.name);
+ return ['stock','index'].includes(row.group)?assetResearchLink(row.group,row,row.name)||row.name:row.name;
+}
+function openingTrend(){
+ const small=state.overviewMarketTrends;
+ const packet=state.demo?null:state.trends||(small?.subset==='sw'&&overviewTrendsFeed.valid(small)?small:null);
+ const partial=packet?.subset==='sw';
+ const groups=[['sw','申万一级'],['exchange','交易所指数'],['ths','同花顺']].filter(([id])=>
+  partial?packet.groups.includes(id):packet?.boards.some(row=>row.group===id));
+ const waiting=partial&&groups.some(([id])=>id===trendView.group)&&trendView.group!=='sw';
+ return {packet,groups,waiting};
+}
+function trendWait(){
+ const task=publications.get('trends');
+ if(state.demo)return empty('演示模式','切回真实数据查看已收盘走势。','activity');
+ if(task?.failures)return h('section',{class:'panel section-loading'},'完整趋势暂时无法读取',
+  button('重新加载',()=>{if(!task.pending){task.retryAt=0;refreshFeed(trendFeed);}}));
+ return h('section',{class:'panel section-loading',role:'status'},'正在读取板块与龙头趋势',
+  h('div',{class:'opening-track','aria-hidden':true}));
+}
+
+function reportsPage(){
+ if(!window.createReportLibrary)return empty('暂时无法打开研报库','请刷新后重试。');
+ reportLibrary??=window.createReportLibrary({h,icon,empty,searchEvents,listPager,fetchPublished,
+  valid:validReportCard,repaint:renderAfterRefresh,active:()=>state.page==='reports',indexOf:()=>state.reportIndex});
+ return reportLibrary.render(state.demo?null:state.reportIndex,publications.get('reportIndex')?.failures&&!state.reportIndex,
+  ()=>{publications.get('reportIndex').retryAt=0;refreshFeed(reportIndexFeed);});
+}
+
 // The compiled homepage requests this file only when a reader visits a
 // secondary section. Keep feed validation and shared state in app.js.
 

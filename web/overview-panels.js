@@ -227,6 +227,8 @@ function overviewIndustryBoard(d){
 // login, layout changes, session boundaries and recovery) use the full render.
 // Keep the active chart, open readers, rail and unrelated controls in place.
 const affected={
+ metrics:['glance','fundamentals','bonds','etf','volume'],
+ insights:['compare','glance','compass','etf'],
  connectedSources:['sources'],
  overviewData:['rail','chart','study','fundamentals','sectors','clock','sources'],
  sectorHistory:['rail','chart','study','fundamentals','sectors','clock','sources'],
@@ -354,6 +356,11 @@ function partial(changes){
  if(!global&&dirty.has('domestic'))dirty.add('chart');
  const focus=document.activeElement;
  const focusID=focus?.id;
+ if(dirty.has('compare')&&view.comparison&&!root.querySelector('#benchmark-toggle')){
+  const controls=root.querySelector('.index-compare-actions');
+  if(!controls)return false;
+  controls.prepend(view.comparison.toggle(h,render));
+ }
  if(dirty.has('clock'))setClock(d);
  if(dirty.has('sources')&&!updateSourceBadges(d))return false;
  if(dirty.has('volume')&&!global){

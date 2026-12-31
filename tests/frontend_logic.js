@@ -1351,6 +1351,45 @@ async function runRefreshChecks(source) {
     view.observeIndustryPanel();
     assert.equal(view.visiblePublication(wide),true);
   }
+  // Readers arrive in either order. Late comparison and valuation modules
+  // must not replace a live rail, chart or an open reader in another section.
+  {
+    const shell={...doc,addEventListener(){},documentElement:{classList:{contains:()=>false}}};
+    const win={addEventListener(){}};
+    const code=source.replace(/^refresh\(\);$/m,'')+`
+      overviewIndexSessions=overviewSessionKey();
+      data=()=>({});
+      overview=()=>view;
+      return keys=>window.GuanlanPanels.refresh(new Set(keys));
+    `;
+    let toggle,glance;
+    const mounted=[],used=[],controls={prepend:n=>{assert.ok(!toggle);toggle=n;}};
+    const volume={isEqualNode:n=>true};
+    const root={children:mounted,querySelector:sel=>({'#benchmark-toggle':toggle,'.index-compare-actions':controls,
+      '#market-glance':glance,'.overview-index-heading .overview-turnover':volume})[sel],
+      insertBefore(el,before){mounted.splice(before?mounted.indexOf(before):mounted.length,0,el);}};
+    const order=['reading','compass','bonds','fundamentals','etf','calendar'];
+    const view={selected:{id:'sh000001'},glance:()=>glance||{},order,shown:key=>key!=='bonds',
+      blocks:Object.fromEntries(order.map(key=>[key,()=>{used.push(key);return mounted.find(el=>el.dataset.overviewSection===key)||{dataset:{}};}])),
+      volumeButton:volume,comparison:{active:false,toggle:()=>({id:'toggle'})}};
+    const update=new Function('document','location','history','localStorage','window','setInterval','fetch','setTimeout','performance','view',code)(
+     shell,{hash:'#overview',origin:'https://example.org',pathname:'/',search:''},{},{getItem:()=>null},
+     win,()=>1,()=>Promise.resolve(json({})),()=>1,performance,view);
+    shell.querySelector=sel=>sel==='#main .market-overview'?root:null;
+    shell.getElementById=id=>({'overview-trend':{dataset:{asset:'sh000001'}},
+      'overview-index-panel':{append:n=>{glance=n;}},'index-rail':{querySelector:()=>null}})[id];
+    assert.equal(update(['metrics']),true);
+    assert.equal(toggle,undefined);
+    assert.ok(glance);
+    assert.equal(update(['insights']),true);
+    assert.equal(toggle?.id,'toggle');
+    assert.equal(update(['metrics','insights']),true,'a late tool must not duplicate compare');
+    assert.deepEqual(mounted.map(n=>n.dataset.overviewSection),['compass','fundamentals','etf']);
+    assert.ok(!used.some(key=>['reading','calendar','bonds'].includes(key)));
+    assert.equal(update(['unregistered']),false);
+    view.comparison.active=true;
+    assert.equal(update(['insights']),false);
+  }
   const yesterday = '2026-11-18', today = '2026-11-19';
   const old = {id:'last-night',title:'夜间更新',published_at:yesterday+'T23:58:00+08:00'};
   const previous_digest = {date:yesterday,summary:'上一期',generated_at:yesterday+'T23:59:00+08:00'};
