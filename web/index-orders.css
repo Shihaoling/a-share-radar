@@ -1,8 +1,5 @@
 /* The sub-chart shares the overview price plot's width and exchange clock. */
-#overview-trend index-orders {
-  margin:0 22px 7px;padding:10px 0 5px;border-top:1px solid var(--line);
-  container:index-cash / inline-size;font-variant-numeric:tabular-nums
-}
+#overview-trend index-orders{font-variant-numeric:tabular-nums}
 #overview-trend index-orders[hidden],index-orders [hidden] {display:none}
 .io-header,.io-title,.io-amounts,.io-amounts>div {display:flex;align-items:center}
 .io-header {justify-content:space-between;gap:5px 10px;flex-wrap:wrap}
@@ -64,6 +61,8 @@ index-orders[data-net-only] .io-clock span+span {
   display:flex;justify-content:center;align-items:center;min-height:42px;border-radius:8px;
   padding:6px 10px;text-align:center;background:color-mix(in srgb,var(--workspace-accent) 5%,transparent)
 }
+.io-empty{--io-built:37px}
+@container index-cash (max-width:565px){.io-empty{--io-built:82px}}
 .io-plot:has(.io-empty) {cursor:default;touch-action:auto}
 .io-plot svg[data-bars="0"] {display:none}
 .io-buy,.io-sell {stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;stroke:var(--up)}
@@ -73,8 +72,6 @@ index-orders[data-net-only] .io-clock span+span {
 .io-dot-net {fill:var(--workspace-accent)}
 .io-baseline {stroke:var(--line)}
 .io-guide {stroke:var(--muted);stroke-dasharray:4 3}
-@media(max-width:1130px){#overview-trend index-orders {margin-inline:16px}}
-@media(max-width:640px){#overview-trend index-orders {margin:0 12px 6px}}
 @container index-cash (max-width:630px) {
   .io-readings {display:grid;gap:4px}
   .io-clock {justify-content:space-between}

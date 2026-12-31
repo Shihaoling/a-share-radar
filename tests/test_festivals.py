@@ -241,6 +241,22 @@ console.log(JSON.stringify({peaks,times}));
             self.assertLess(duration,4000)
             self.assertGreaterEqual(rest,25000)
 
+
+    def test_shoreline_uses_only_existing_static_art(self):
+        css=(WEB/'festivals.css').read_text()
+        drawing=css.split('/* Fade into the page colour',1)[1].split('/* End of shoreline */',1)[0]
+        for key in ('--ridge:', '--harbour-mark:', 'placeholder-shown', ':not(:focus-within)', 'pointer-events:none'):
+            self.assertIn(key,drawing)
+        for dependency in ('animation:', 'backdrop-filter:', 'url(http'):
+            self.assertNotIn(dependency,drawing)
+        svg=(WEB/'index.html').read_text().split('id="shore-art"',1)[1].split('</template>',1)[0]
+        for name in ('tide-sky','tide-water','tide-light'):
+            self.assertIn('id="'+name+'"',svg)
+        colours=re.findall(r'\[fill="(#[0-9a-f]{6})"\]',drawing)
+        self.assertGreaterEqual(len(colours),7)
+        for value in colours:
+            self.assertIn('fill="'+value+'"',svg)
+
     def test_loading_is_optional_and_revisions_match(self):
         def check(src, dep):
             digest = hashlib.sha256((WEB/dep).read_bytes()).hexdigest()[:16]

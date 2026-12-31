@@ -339,12 +339,17 @@
     view.host.toggleAttribute('data-minute',perMinute);
     view.host.toggleAttribute('data-net-only',netOnly);
     view.info.textContent=explanation(code,day,perMinute,netOnly,mixed);
-    view.legend.hidden=!mixed;
-    view.legend.textContent=mixed?'买卖双向 '+gross.length+' 分钟   浅色单柱仅有净额 '+(rows.length-gross.length)+' 分钟':'';
+    view.legend.hidden=!perMinute||!latest;
+    view.legend.textContent=view.legend.hidden?'':mixed?
+      '买卖双向 '+gross.length+' 分钟   浅色单柱仅有净额 '+(rows.length-gross.length)+' 分钟':
+      (netOnly?'分钟净额':'买卖双向')+' 已记录 '+rows.length+' 个时段';
     view.readings.hidden=perMinute&&!latest;
+    // The first paint runs before the observer starts the read.
+    const loading=perMinute&&!latest&&!book?.packet&&!book?.failed;
+    view.host.setAttribute('aria-busy',String(loading));
     view.mark=null;
     if(perMinute){
-      const empty=book?.loading&&!book.packet?'正在读取分钟数据…':book?.failed&&!lastQuote?'分钟资金暂不可用':
+      const empty=loading?'正在读取分钟数据…':book?.failed&&!lastQuote?'分钟资金暂不可用':
         closeOnly?'当日暂无分钟记录，可切换到「累计」查看收盘数据':
         day<now.slice(0,10)||now.slice(11,16)>='15:00'?'当日缺少连续的分钟采样':
         '等待相邻两次资金采样';

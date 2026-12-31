@@ -30,7 +30,7 @@ function styles(){
   return styleRequest??=new Promise((resolve,reject)=>{
     const css=document.createElement('link');
     css.rel='stylesheet';css.fetchPriority='low';
-    css.href='/festivals.css?v=3b35a2bf80cd0f29';
+    css.href='/festivals.css?v=d2410d9caebcd16d';
     css.onload=resolve;css.onerror=reject;
     document.head.append(css);
   });

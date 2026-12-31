@@ -838,3 +838,57 @@ html:has(#festival-album[open]) {overflow:hidden;scrollbar-gutter:stable}
     animation:none!important;transition:none!important
   }
 }
+
+/* Fade into the page colour by the foot of the first screen. Keep the
+   masthead and sidebar aligned with that same sky as the page scrolls. */
+@media screen and (forced-colors:none) and (prefers-contrast:no-preference){
+  :root[data-tide][data-almanac][data-market-theme]{
+    --market-backdrop:radial-gradient(ellipse 116% 115% at 4% -11%,
+      color-mix(in srgb,var(--market-sky-top) 91%,var(--almanac-glow)),var(--market-sky-top) 26%,var(--market-sky-bottom) 96%);
+  }
+  :root[data-tide][data-almanac][data-market-theme] body::before{background:var(--sky-layers)}
+}
+/* A static ink landscape only consumes the unused gap between the title
+   and its controls. It never covers the plot, pointer targets or labels. */
+@media screen and (min-width:1180px) and (forced-colors:none) and (prefers-contrast:no-preference){
+  :root[data-almanac] #app #overview-indices>.overview-section-head:has(>.index-actions)::before{
+    content:"";order:1;flex:1 1 0;min-width:0;height:36px;pointer-events:none;
+    background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--market-link) 28%,transparent) 26% 74%,transparent);
+    -webkit-mask:var(--ridge) center/100% 100% no-repeat;
+    mask:var(--ridge) center/100% 100% no-repeat;
+    --ridge:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 420 50%27 preserveAspectRatio=%27none%27 fill=%27none%27%3E%3Cg fill=%27black%27%3E%3Cpath opacity=%27.22%27 d=%27M1 37Q45 32 64 22T117 19Q142 28 166 19T209 18L254 35Z%27/%3E%3Cpath opacity=%27.24%27 d=%27M138 36L205 23Q234 12 254 21Q278 29 299 18T343 14Q374 28 420 32Z%27/%3E%3Cpath opacity=%27.35%27 d=%27M205 35Q236 32 264 21Q286 12 302 22T352 28L416 32Z%27/%3E%3Cpath opacity=%27.44%27 d=%27M0 39Q30 36 66 26T127 28Q156 34 189 28L166 34Z%27/%3E%3Cpath opacity=%27.7%27 d=%27M238 38L315 29Q335 25 359 28L413 33Z%27/%3E%3Cpath opacity=%27.48%27 d=%27M3 40Q61 30 82 32T136 40Z%27/%3E%3C/g%3E%3Cg stroke=%27black%27 stroke-width=%271.25%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath opacity=%27.66%27 d=%27M9 36Q42 31 64 22T117 19Q142 28 166 19T209 18M218 30L264 21Q286 12 302 22T352 28L406 32%27/%3E%3Cpath opacity=%27.67%27 d=%27M145 38h42m13 0h24m60 3h36m7 0h32M69 43h36m9 0h53m59 1h39%27/%3E%3Cpath d=%27M220 11q6-2 10 3q2-6 8-6m-32 8q5 0 7 3q1-4 5-5m28-7q3-1 5 1q1-3 5-3%27/%3E%3C/g%3E%3C/svg%3E")
+  }
+  :root[data-almanac] #app #overview-indices>.overview-section-head>.index-actions{order:2}
+}
+@media screen and (max-width:760px) and (min-width:350px) and (forced-colors:none) and (prefers-contrast:no-preference){
+  :root[data-almanac]:not([data-festival]) #app .topbar div.market-search:has(input:placeholder-shown):not(:focus-within)::before{
+    content:"";position:absolute;right:11px;width:clamp(78px,24vw,108px);height:31px;pointer-events:none;
+    background:color-mix(in srgb,var(--market-link) 58%,transparent);
+    -webkit-mask:var(--harbour-mark) center/contain no-repeat;
+    mask:var(--harbour-mark) center/contain no-repeat;
+    --harbour-mark:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 112 38%27 fill=%27none%27%3E%3Cpath fill=%27black%27 opacity=%27.33%27 d=%27M2 26L15 23Q23 19 28 15Q35 9 40 13L51 17Q55 19 65 16Q78 9 84 14Q97 21 111 22Z%27/%3E%3Cpath fill=%27black%27 opacity=%27.46%27 d=%27M0 29Q15 28 24 22T46 22L55 26ZM61 26Q74 24 83 19Q91 15 101 20L112 23Z%27/%3E%3Cg fill=%27black%27%3E%3Ccircle cx=%2762%27 cy=%279%27 r=%275.5%27 opacity=%27.64%27/%3E%3Cpath d=%27M29 27h21l-4 3H33Zm10-13v12h-7Zm1 3 6 9h-6Z%27/%3E%3C/g%3E%3Cpath d=%27M7 30h14m8 4h10m7-2h15m6-2h20m-9-4h17M23 8q3 0 4 2 1-3 4-3M76 6q2 0 3 1 1-2 3-2%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linecap=%27round%27/%3E%3C/svg%3E")
+  }
+}
+/* Only tint the existing ordinary shoreline. The pictorial holiday
+   editions supply their own art and keep their original colours. */
+@media screen and (min-width:981px) and (forced-colors:none) and (prefers-contrast:no-preference){
+  :root[data-almanac]:not([data-festival]) #app .shore{
+    --cape:color-mix(in srgb,var(--almanac-link) 61%,#122d3a);
+    --foam:color-mix(in srgb,var(--almanac-day) 66%,#ffe2a9);
+    --water:color-mix(in srgb,var(--almanac-link) 72%,var(--almanac-day));
+    --bay:color-mix(in srgb,var(--water) 48%,var(--almanac-day));
+  }
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-sky .tide-haze {stop-color:var(--foam)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-sky stop:nth-child(2){stop-color:var(--bay)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-sky stop:nth-child(3){stop-color:var(--water)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-sky stop:nth-child(4){stop-color:var(--cape)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-water stop:first-child{stop-color:var(--water)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-water stop:nth-child(2){stop-color:var(--cape)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-water stop:last-child{stop-color:var(--almanac-night)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-light stop:first-child{stop-color:var(--foam)}
+  :root[data-almanac]:not([data-festival]) #app .shore #tide-light stop:last-child{stop-color:var(--bay)}
+  :root[data-almanac]:not([data-festival]) #app .shore :is([fill="#2a5f85"],[fill="#307995"]){fill:var(--water)}
+  :root[data-almanac]:not([data-festival]) #app .shore :is([fill="#275575"],[fill="#174260"]){fill:var(--cape)}
+  :root[data-almanac]:not([data-festival]) #app .shore :is([fill="#122e4b"],[fill="#21506d"],[fill="#0d2843"]){fill:color-mix(in srgb,var(--almanac-night) 64%,var(--cape))}
+}
+/* End of shoreline */

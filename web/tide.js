@@ -70,7 +70,7 @@
 })();
 
 // The illustrated almanac is independent of chart and feed availability.
-import('/festivals.js?v=57bacd01c11b8199').catch(()=>{});
+import('/festivals.js?v=a756be1b4909e268').catch(()=>{});
 
 // Upgrade both an already-rendered overview and subsequent chart swaps.
 // The cash reader and its styles are only needed on the six mainland plots.
@@ -82,7 +82,7 @@ if(window.customElements&&!customElements.get('index-orders')){
       const show=()=>{if(this.isConnected)window.GuanlanIndexOrders.mount(this);};
       if(window.GuanlanIndexOrders){show();return;}
       if(!navigator.connection?.saveData)readIndexOrders(chart.dataset.asset,true);
-      Promise.all([fundAsset('/index-orders.css?v=fff5abadd2063636',true),fundAsset('/index-orders.js?v=9e650774ebb9cac7')])
+      Promise.all([fundAsset('/index-orders.css?v=3287b99437cf57bd',true),fundAsset('/index-orders.js?v=3fcc48f50d1b7413')])
         .then(show).catch(()=>{this.textContent='资金数据暂不可用';});
     }
     disconnectedCallback(){window.GuanlanIndexOrders?.detach(this);}

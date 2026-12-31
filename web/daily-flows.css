@@ -78,8 +78,20 @@
 }
 #order-book[hidden],#order-intraday[hidden] {display:none}
 .order-post-title {margin-right:auto;font-size:14px}
-#overview-trend index-orders {display:block;min-width:0;min-height:99px;color:var(--muted);font-size:12px}
-#overview-trend index-orders:empty::before {display:block;content:'正在读取资金流向…';padding:18px}
+#overview-trend index-orders {
+  display:block;min-width:0;min-height:99px;color:var(--muted);font-size:12px;
+  margin:0 22px 7px;padding:10px 0 5px;border-top:1px solid var(--line);container:index-cash / inline-size
+}
+@media(max-width:1130px){#overview-trend index-orders{margin-inline:16px}}
+@media(max-width:640px){#overview-trend index-orders{margin:0 12px 6px}}
+#overview-trend index-orders:empty::before{display:grid;place-items:center;content:'正在读取资金流向…';padding:18px}
+/* Match the actual minute plot and its one- or two-line toolbar during both
+   the custom element download and the separate data request. */
+index-orders:not([data-day=""]):empty::before,index-orders[aria-busy=true] .io-empty{
+  box-sizing:border-box;min-height:calc(var(--io-room,89px) + clamp(86px,16cqw,140px) - var(--io-built,0px))
+}
+@container index-cash (max-width:630px){index-orders::before,.io-empty{--io-room:112px}}
+@container index-cash (max-width:565px){index-orders::before,.io-empty{--io-room:calc(157px + clamp(15px,5.4cqw,20px))}}
 .order-tabs {display:flex;padding:3px;background:color-mix(in srgb,var(--workspace-accent) 8%,transparent);border-radius:12px}
 .order-tabs button {cursor:pointer;border:none;color:var(--muted);font:inherit;font-size:13px;white-space:nowrap;
   background:transparent;padding:5px 12px;border-radius:9px;min-height:30px}

@@ -2370,21 +2370,28 @@ function personalWatch(){
 }
 // Load the optional reader only for an occupied overview. Its URL checks precede rendering.
 const agencyRibbon=(()=>{
+ const waiting=()=>!state.agencyNews&&!publications.get('agencyNews')?.failures;
+ const clear=()=>document.getElementById('agency-anchor')?.setAttribute('hidden','');
  let widget,busy;
  function update(){
   if(widget){widget.update();return;}
-  if(busy||!(state.agencyNews?.items?.length||state.agencyNews?.more?.length)||!relayOnly||state.demo||state.page!=='overview')return;
+  if(busy||!relayOnly||state.demo||state.page!=='overview')return;
+  if(!(state.agencyNews?.items?.length||state.agencyNews?.more?.length)){
+   if(!waiting())clear();
+   return;
+  }
   busy=import('/agency-news.js?v=5c2ab62d5ed0ca6c').then(({createRibbon})=>{
    widget=createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,fundAsset});
    const anchor=document.getElementById('agency-anchor');
    if(anchor&&state.page==='overview'&&!state.demo)anchor.replaceWith(widget.mount());
-  }).catch(()=>{}).finally(()=>{busy=null;});
+  }).catch(clear).finally(()=>{busy=null;});
  }
  function mount(){
   if(!relayOnly||state.demo)return null;
   if(widget)return widget.mount();
   update();
-  return h('div',{id:'agency-anchor',hidden:true});
+  return h('div',{id:'agency-anchor',class:'agency-ribbon',hidden:!busy&&!waiting(),'aria-busy':'true'},
+   h('strong',{class:'agency-label'},'四部门动态'),h('span',{},'正在读取部门发布…'));
  }
  return {update,mount,reset:()=>widget?.reset()};
 })();

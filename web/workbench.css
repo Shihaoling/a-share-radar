@@ -1362,7 +1362,7 @@ button.agency-label[aria-expanded=true]::after {transform:translateY(2px) rotate
  .agency-count {min-width:31px}
 }
 @media (max-width:810px) {
- #app .agency-ribbon {grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:6px 10px 8px 13px;min-height:87px;border-radius:14px}
+ #app .agency-ribbon {grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:6px 10px 8px 13px;min-height:110.4px;border-radius:14px}
  #app button.agency-label {grid-row:1;grid-column:1;font-size:12px}
  .agency-controls {grid-row:1;grid-column:2}
  .agency-story {grid-column:1/-1;grid-row:2;grid-template-columns:minmax(0,1fr) auto;gap:4px;padding:0}
