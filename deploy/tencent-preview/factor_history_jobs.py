@@ -12,6 +12,7 @@ from pipeline.data_service import gate_state
 from pipeline.stock_api import FIELDS, _Failure
 from research_factors import trusted_daily_source
 from sector_directory import day_text, local_request
+from history_cadence import night_wait
 
 SESSIONS = 61
 PACE = 25
@@ -249,6 +250,11 @@ def run_one(store, token, now):
     now = shanghai_now(now)
     if not eligible(now):
         return 60
+    # The background day-bar loop used to wait inside the shared lock just
+    # before :55. Yield before claiming any task, without moving its turn or
+    # counting a failed request. Live detail reads use a separate path.
+    if delay := night_wait(now, store.state / "relay"):
+        return max(1, math.ceil(delay))
     days = window(now)
     if not days:
         return 3600

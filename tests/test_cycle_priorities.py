@@ -233,6 +233,26 @@ class TestSeriesCoverage(unittest.TestCase):
         names=[job.symbol for job in plan("2026-12-18")]
         self.assertGreater(names.index("885022.TI"),names.index("000812.SH"))
 
+    def test_night_notice_covers_pending_fund_and_industry_without_stealing_a_cooled_slot(self):
+        now=NOW.replace(hour=23,minute=22,second=20)
+        cases=[("fund_daily",0),("fund_nav",0),("ths_daily",0),("sw_daily",0),("index_dailybasic",0),
+               ("daily",0),("fund_daily",30)]
+        for feed,cool in cases:
+            events=[]
+            class Client(collect.ArchiveClient):
+                def request_primary(self,api,params,**options):
+                    events.append(api)
+                    return []
+            day="2026-12-18"
+            with closing(sqlite3.connect(":memory:")) as db,patch.object(collect,"shanghai_now",return_value=now),\
+                    patch.object(collect,"ArchiveClient",Client),patch.object(collect,"archive_blocked",return_value=False),\
+                    patch.object(collect,"closing_publication",return_value=None),patch.object(collect,"inputs",return_value={}),\
+                    patch.object(collect,"options",return_value=iter([collect.Job(feed,day,day)])),\
+                    patch.object(collect,"gate_state",return_value=(cool,0,'')),patch.object(collect,"store",return_value=0),\
+                    patch.object(collect,"PUBLIC",self.path),patch.object(collect,"ARCHIVE",self.path):
+                collect.setup(db)
+                collect.collect(db,announce=lambda t:events.append(t))
+            self.assertEqual(events,[] if cool else [now,feed])
     def test_old_nav_pages_yield_one_slot_and_resume_exactly_once(self):
         def run(day,other):
             now=NOW.replace(hour=22,minute=22,second=20)

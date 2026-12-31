@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 import sys
+import json
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -67,6 +68,19 @@ class HistoryJobsTests(unittest.TestCase):
         self.assertFalse(jobs.eligible(datetime.fromisoformat("2028-01-04T20:00:00+08:00")))
         self.assertEqual(jobs.window(NOW.replace(hour=6))[0],"2026-11-18")
         self.assertEqual(jobs.window(datetime.fromisoformat("2026-11-21T12:00:00+08:00"))[0], "2026-11-20")
+
+    def test_night_hints_yield_before_a_claim_or_rotation_and_release_on_time(self):
+        self.register(("index",jobs.BENCHMARK))
+        when=NOW.replace(hour=23,minute=16,second=51)
+        relay=self.store.state/"relay"
+        relay.mkdir(exist_ok=True)
+        (relay/"sector-minute-window.json").write_text(json.dumps({"pending_at":when.timestamp()-56}))
+        (relay/"night-history-turn.json").write_text(json.dumps({"at":when.timestamp()-39}))
+        for sec,wait in ((13,3),(51,3),(56,1)):
+            with patch.object(self.store,"db",side_effect=AssertionError("no claim")):
+                self.assertEqual(self.cycle([],when.replace(second=sec)),(wait,None))
+        self.assertEqual(self.cycle([],when.replace(second=57))[1][1],"index_daily")
+        self.assertEqual(self.db_rows("SELECT value FROM factor_history_state WHERE name='turn'"),[(1,)])
 
     def test_benchmark_windows_exclude_unrelated_dates_codes_and_duplicate_conflicts(self):
         self.register(("index",jobs.BENCHMARK),("sector",CHIP),("sector",AI))

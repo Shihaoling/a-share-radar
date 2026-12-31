@@ -992,7 +992,10 @@ def collect(db,seconds=52,*,announce=None):
             disabled.add(job.feed)
             current,waiting=waiting,None
             continue
-        if announce and job.feed in ("daily","daily_basic"):
+        # A due fund or industry page can otherwise lose the entire minute
+        # to other sweeps, leaving no time for the older stock minutes either.
+        # A request under cooldown never reaches this bounded advisory turn.
+        if announce and interval==3 and gap<=6.5 and monotonic()+gap+.2<deadline:
             announce(now)
         if gap>0:
             if monotonic()+gap+.2>=deadline:
