@@ -226,6 +226,7 @@ let current, dockMotion;
 // rectangle. No animation-frame layout polling or cloned conversation.
 function shiftDock(edit){
   const move=!dock.hidden&&!dock.inert&&!document.hidden&&!reduced.matches&&typeof dock.animate==='function';
+  const guideControlsBefore=guideControlGeometry();
   const first=move&&dock.getBoundingClientRect();
   dockMotion?.cancel();
   dockMotion=null;
@@ -238,13 +239,13 @@ function shiftDock(edit){
   if(Math.abs(x)+Math.abs(y)+Math.abs(first.width-last.width)+Math.abs(first.height-last.height)<2)return;
   const wide=Math.abs(sx-1)+Math.abs(sy-1)>.22;
   const duration=wide?340:225;
-  const motion=dockMotion=dock.animate([
+  const motion=dockMotion=moveGuidePanel(guideControlsBefore,dock,[
     {transformOrigin:'0 0',transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')'},
     {transformOrigin:'0 0',transform:'none'}
   ],{duration,easing:wide?'cubic-bezier(.30,.08,.25,1)':'cubic-bezier(.22,.78,.22,1)'});
   // Avoid stretching the text through a transition to the compact layout.
   if(wide)for(const child of dock.children){
-    if(!child.hidden)child.animate([{opacity:.18},{opacity:1}],{duration:duration-45,easing:'ease-in'});
+    if(!child.hidden)moveGuidePart(child,[{opacity:.18},{opacity:1}],{duration:duration-45,easing:'ease-in'});
   }
   motion.onfinish=motion.oncancel=()=>{if(dockMotion===motion)dockMotion=null;};
 }
@@ -660,7 +661,7 @@ export async function resume(sourceHref,session,raw){
     r.question.length<=1000&&typeof r.answer==='string')?rows.map(({question,answer})=>({question,answer})):null;
   if(t.back===true)return session.open(guest);
   const trip=begin();
-  await Promise.race([styled,wait(450)]);
+  await awaitGuideLayout(styled);
   if(trip.signal.aborted||t.href!==here())return trip.stop();
   if(t.href.startsWith('/?code='))root.setAttribute('data-ag-fund','');
   // Set the compact footprint before revealing the transferred conversation.
@@ -701,7 +702,7 @@ export function attach(turn,event,sourceHref,session,fresh,cancelFollow){
       (!auto||fresh())&&!document.querySelector('.cycle-dialog[open]');
     go.disabled=true;
     try{
-      await Promise.race([styled,wait(450)]);
+      await awaitGuideLayout(styled);
       if(!valid())return trip.stop();
       cancelFollow?.();
       if(!await preview(go,trip)||!valid())return trip.stop();
@@ -751,4 +752,71 @@ export function attach(turn,event,sourceHref,session,fresh,cancelFollow){
   if(guide.auto===true&&guide.targets.length===1&&launches.length===1&&fresh()){
     requestAnimationFrame(()=>launches[0](true));
   }
+}
+
+
+function guideControlGeometry(){
+  const center=e=>{
+    const box=e?.getBoundingClientRect();
+    return box?.height?box.top+box.height/2:null;
+  };
+  return {field:center(document.getElementById('assistant-input')),bar:center(document.getElementById('assistant-send'))};
+}
+
+const guideParts=new WeakMap();
+function moveGuidePart(item,frames,options){
+  const running=guideParts.get(item);
+  guideParts.delete(item);
+  return running||item.animate(frames,options);
+}
+
+function moveGuidePanel(start,element,frames,options){
+  if(!frames[0]?.transform||typeof DOMMatrixReadOnly==='undefined')return element.animate(frames,options);
+  const m=new DOMMatrixReadOnly(frames[0].transform);
+  if(Math.abs(m.d-1)<.06||m.d<.2||m.d>4||m.a<.2||m.a>4)return element.animate(frames,options);
+  const height=element.offsetHeight,parts=[];
+  const end=guideControlGeometry();
+  const distance=key=>start[key]!=null&&end[key]!=null?Math.max(-60,Math.min(60,start[key]-end[key])):0;
+  // Leave a visible inset below Send when the compact composer grows.
+  const delta=Math.min(distance('field'),Math.max(0,distance('bar'))+7);
+  const timing={...options,duration:246,easing:'cubic-bezier(.28,.1,.25,1)'};
+  // Counter the panel's vertical scaling. Keep the header at the top and the input at the bottom.
+  for(const item of element.children){
+    const top=item.classList.contains('assistant-header'),thread=item.classList.contains('assistant-thread');
+    if(!top&&!thread&&!item.classList.contains('assistant-form'))continue;
+    const topAligned=top||(thread&&m.d<1&&item.scrollTop<1);
+    const edge=topAligned?-item.offsetTop:height-item.offsetTop-item.offsetHeight;
+    const steps=Array.from({length:13},(_,i)=>{
+      const t=i/12,sx=m.a+(1-m.a)*t,sy=m.d+(1-m.d)*t;
+      const shift=delta*(1-t);
+      const frame={transformOrigin:topAligned?'50% 0':'50% 100%',opacity:1-(thread ? .8 : top ? .4 : .82)*(1-t),
+        transform:'translateY('+((1-1/sy)*edge+(topAligned?0:shift/sy))+'px) scale('+(1/sx)+','+(1/sy)+')'};
+      if(thread&&m.d<1){
+        const hidden=Math.max(0,height*(1-sy)-shift)+'px';
+        frame.clipPath=topAligned?'inset(0 0 '+hidden+' 0)':'inset('+hidden+' 0 0 0)';
+      }
+      return frame;
+    });
+    const part=item.animate(steps,timing);
+    guideParts.set(item,part);parts.push([item,part]);
+  }
+  const slide=element.animate(frames,timing);
+  const cleanup=()=>{
+    for(const [item,part]of parts){
+      if(guideParts.get(item)===part)guideParts.delete(item);
+      if(part.playState==='running')part.cancel();
+    }
+  };
+  slide.finished.then(cleanup,cleanup);
+  return slide;
+}
+
+let guideStylesReady;
+function awaitGuideLayout(ready){
+  // Resolve on stylesheet load or error. Release the timer when the sheet wins.
+  return guideStylesReady ||= new Promise(resolve=>{
+    const limit=setTimeout(resolve,4000);
+    const done=()=>{clearTimeout(limit);resolve();};
+    ready.then(done,done);
+  });
 }
