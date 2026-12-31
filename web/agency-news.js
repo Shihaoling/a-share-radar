@@ -19,8 +19,19 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,
   return Boolean(r&&typeof r.title==='string'&&r.title.length<=250&&r.title.trim()&&dateKey(r.date)&&typeof r.source==='string'&&
    Array.isArray(r.agencies)&&r.agencies.length&&r.agencies.every(a=>offices.has(a))&&href(r));
  }
+ const dockViewport = window.matchMedia?.('(max-width:620px)');
+ const covered = () => dockViewport?.matches && document.documentElement.classList.contains('has-research-dock');
+ let carouselObscured = covered();
+ function assistantCoverageChange() {
+  const next = covered();
+  if (next === carouselObscured) return;
+  carouselObscured = next;
+  arm();
+ }
+ new MutationObserver(assistantCoverageChange).observe(document.documentElement, {attributeFilter:['class']});
+ dockViewport?.addEventListener?.('change', assistantCoverageChange);
  function eligible(){
-  return !expanded&&!paused&&onScreen&&!hover&&!focus&&rows.length>1&&root?.isConnected&&!document.hidden&&state.page==='overview'&&!state.away;
+  return !expanded&&!paused&&onScreen&&!hover&&!focus&&rows.length>1&&root?.isConnected&&!document.hidden && !carouselObscured&&state.page==='overview'&&!state.away;
  }
  function arm(){
   stop();
