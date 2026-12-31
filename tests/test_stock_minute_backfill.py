@@ -138,6 +138,55 @@ class Backfill(unittest.TestCase):
         self.assertFalse(hint.exists())
         self.assertTrue((self.out/(DAY+".sqlite3")).is_file())
 
+    def test_waits_out_only_the_used_slots_and_checks_again(self):
+        # Six batches, started ten through twenty-five seconds into the
+        # preceding minute. These must not consume a second whole minute.
+        prior=[self.stamp-55+3*i for i in range(6)]
+        with self.db:
+            self.db.executemany("INSERT INTO starts VALUES(?)",[(t,) for t in prior])
+        tick=NOW
+        waiting=[];sent=[];hints=[]
+        def sleep(seconds):
+            nonlocal tick
+            self.assertFalse(self.db.in_transaction)
+            waiting.append(seconds)
+            tick+=timedelta(seconds=seconds)
+        def request(when,args):
+            sent.append(when.timestamp())
+            self.assertTrue(f.slot(when))
+            self.assertLessEqual(sum(t>when.timestamp()-60 for t in prior+sent),f.MAX_REQUESTS)
+            return self.request(when,args)
+        f.sweep(self.root,NOW,self.db,self.out,request,lambda t:(0,0),
+                clock=lambda:tick,pause=sleep,announce=hints.append)
+        self.assertEqual(len(sent),2)
+        self.assertEqual(len(waiting),2)
+        self.assertGreater(sent[0],prior[0]+60)
+        self.assertGreater(sent[1],prior[1]+60)
+        self.assertTrue(hints)
+    def test_rolling_wait_yields_to_live_work_deadline_and_clock_change(self):
+        with self.db:
+            self.db.executemany("INSERT INTO starts VALUES(?)",[(self.stamp-48+3*i,) for i in range(6)])
+        for mode in ("guard","deadline","late","frozen","limit"):
+            tick=NOW
+            waiting=[];hints=[]
+            def sleep(seconds):
+                nonlocal tick
+                waiting.append(seconds)
+                tick+=timedelta(seconds=0 if mode=="frozen" else 60 if mode=="late" else seconds)
+            def gate(when):
+                return (mode=="guard" and bool(waiting),20 if mode=="limit" else 0)
+            f.sweep(self.root,NOW,self.db,self.out,self.request,gate,clock=lambda:tick,pause=sleep,
+                    budget=10 if mode=="deadline" else 34,announce=hints.append)
+            self.assertEqual(len(waiting),0 if mode in ("deadline","limit") else 1)
+            self.assertEqual(self.calls,[])
+            self.assertFalse(hints)
+    def test_wait_cannot_cross_reserved_seconds(self):
+        start=NOW.replace(minute=39,second=3)
+        with self.db:
+            self.db.executemany("INSERT INTO starts VALUES(?)",[(start.timestamp()-54+i,) for i in range(6)])
+        f.sweep(self.root,start,self.db,self.out,self.request,lambda t:(0,0),
+                clock=lambda:start,pause=lambda s:self.fail("reserved slot"))
+        self.assertEqual(self.calls,[])
     def test_warm_gate_and_disk_guard(self):
         from types import SimpleNamespace
         with patch("shutil.disk_usage",return_value=SimpleNamespace(free=200)):

@@ -280,18 +280,28 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
                 if (stamp.replace(second=0,microsecond=0)!=now.replace(second=0,microsecond=0)
                         or not slot(stamp) or time.monotonic()>deadline-2):
                     return
-                if db.execute("SELECT count(*) FROM starts WHERE at>?",(stamp.timestamp()-60,)).fetchone()[0]>=MAX_REQUESTS:
-                    return
+                # A full preceding minute may roll out a few seconds after
+                # this timer fires. Sleep outside any transaction or relay lock.
+                # Re-read every guard after waking, including the rolling window.
+                recent=db.execute("SELECT at FROM starts WHERE at>? ORDER BY at DESC LIMIT 1 OFFSET ?",
+                                  (stamp.timestamp()-60,MAX_REQUESTS-1)).fetchone()
+                wait=recent[0]+60.25-stamp.timestamp() if recent else 0
                 cool,gap=gate(stamp)
-                if cool:
+                if cool or not math.isfinite(gap) or gap>6.5:
                     return
-                if announce:
+                delay=max(wait,gap+.21 if gap>0 else 0)
+                if delay and (time.monotonic()+delay>deadline-2 or not slot(stamp+timedelta(seconds=delay))):
+                    return
+                # Leave long waits available to other background readers.
+                if delay>7:
+                    delay-=6
+                elif announce:
                     announce(stamp)
-                if gap<=0:
+                if not delay:
                     break
-                if not math.isfinite(gap) or gap>6.5 or time.monotonic()+gap+.25>deadline-2:
+                pause(delay)
+                if clock()<=stamp:
                     return
-                pause(gap+.21)
             args=dict(ts_code=",".join(code for code,*_ in batch),freq="1min",
                       start_date=day+" 09:30:00",end_date=day+" 15:00:59")
             # Account conservatively even if another process wins the next reservation.
