@@ -62,6 +62,44 @@ class ReportPageIndexTests(TestCase):
         self.assertEqual(self.refresh(limit=0)["indexed"],1)
         self.assertEqual(data,index.read_object(guide))
 
+    def test_related_pages_are_number_only_bounded_and_exclude_contents(self):
+        report=self.insert(9)
+        original=dict(id=report["id"],url=report["url"],total_pages=9,pages=[
+            {"page":1,"text":"目录 研发投入......2 海外市场......4"},
+            {"page":2,"text":"营业收入和研发投入。内部表格。"},
+            {"page":3,"text":"研发费用和临床试验"},
+            {"page":4,"text":"营业收入和海外市场"},
+            {"page":5,"text":"研发管线"},
+            {"page":6,"text":"研发费用"},
+            {"page":9,"text":"监管政策与自由现金流"}])
+        result=index.page_directory(report,original)
+        self.assertEqual(result["topics"],[dict(key="accounts",page=2)])
+        self.assertEqual(result["related"],dict(accounts=[4],rnd=[2,3,5],overseas=[4],rules=[9],cash=[9]))
+        self.assertNotRegex(json.dumps(result,ensure_ascii=False),"内部|报告|现金流|http|text|研发")
+        self.assertIsNone(index.page_directory(report,dict(original,pages=[{"page":2,"text":""},*original["pages"]])))
+
+    def test_upgrade_is_local_idempotent_and_preserves_missing_document_backoff(self):
+        report=self.insert(8)
+        def evidence(url,**kwargs):
+            return [{"page":1,"text":"行业现状"},{"page":2,"text":"在手订单和产能利用率"}],2
+        self.refresh(fetch=evidence)
+        dest=self.out/"guides"/(report["id"]+".json")
+        ledger=self.private/"index-ledger.json"
+        state=index.read_object(ledger)
+        saved=state["entries"][report["id"]]
+        saved.pop("guide_revision")
+        old=index.read_object(dest)
+        old.pop("related")
+        dest.write_text(json.dumps(old))
+        saved["guide"]=index.version(dest)
+        ledger.write_text(json.dumps(state))
+        self.assertEqual(self.refresh(limit=0)["attempted"],0)
+        self.assertEqual(index.read_object(dest)["related"],{"capacity":[2]})
+        stamp=index.version(dest)
+        self.assertEqual(self.refresh()["indexed"],1)
+        self.assertEqual(index.version(dest),stamp)
+        self.assertFalse(self.fetched)
+
     def test_failures_back_off_but_can_be_recovered_by_other_writers(self):
         report=self.insert(3)
         self.insert(4)

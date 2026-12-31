@@ -9,7 +9,7 @@
  const progress=el('pdf-loading'),status=el('pdf-status'),pdfRetry=el('pdf-retry');
  const labels={overview:'核心观点',accounts:'财务数据',industry:'行业与市场',
   outlook:'盈利预测',valuation:'估值比较',risks:'风险提示'};
- let pending=false,finished=false,guidePending=false,guideUpdated=0,guideReady=false;
+ let pending=false,finished=false,guidePending=false,guideReady=false;
  let pdf=null,requested=linkedPage||1,opening=false,reportSource='',modulePromise;
  const reportId=/^[a-f0-9]{24}$/.test(id||'');
  const encoded=reportId?encodeURIComponent(id):'';
@@ -23,18 +23,14 @@
     /^\/pdf\/[A-Za-z0-9_.-]+\.pdf$/i.test(url.pathname)?url:null;
   }catch{return null;}
  }
- const viewerURL='./pdf-reader.js?v=3a5cd0df1cec9d48';
+ const viewerURL='./pdf-reader.js?v=a1e5574ae0f5be9d';
  let attempt=0,stopLoading,restart=false;
  function requestReader(){
-  if(!modulePromise){
-   const suffix=attempt?'&retry='+attempt:'';
-   modulePromise=import(viewerURL+suffix).catch(()=>null);
-  }
-  return modulePromise;
+  return modulePromise??=import(viewerURL+(attempt?'&retry='+attempt:'')).catch(()=>null);
  }
  function describeProgress({loaded,total,message}={}){
   if(!opening)return;
-  const known=Number.isFinite(total)&&total>0&&Number.isFinite(loaded)&&loaded>=0&&loaded<=total;
+  const known=Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(loaded)&&loaded>=0&&loaded<=total;
   if(known){progress.max=total;progress.value=loaded;}
   else progress.removeAttribute('value');
   const statusText=message||(known&&loaded===total?'正在排版原文':
@@ -184,17 +180,18 @@
    btn.addEventListener('click',()=>showPage(item.page));
    buttons.push(btn);
   }
-  if(!buttons.length)return;
+  if(!buttons.length&&!data.related)return;
   const hint=document.createElement('span');
   hint.textContent='原文定位';
   guide.replaceChildren(hint,...buttons);
   guide.dataset.total=String(total);
   guide.hidden=false;
   markPage();
+  if(data.related)requestReader().then(m=>m?.relatedPages?.(guide,data.related,labels,showPage,markPage));
  }
  async function loadGuide(){
-  if(!reportId||guideReady||guidePending||Date.now()-guideUpdated<150000)return;
-  guidePending=true;guideUpdated=Date.now();
+  if(guideReady||guidePending)return;
+  guidePending=true;
   try{
    const response=await fetch('../data/reports/guides/'+encoded+'.json',{cache:'no-cache',signal:AbortSignal.timeout(18000)});
    if(response.ok)displayGuide(await response.json());
@@ -295,19 +292,19 @@
   if(reader.getBoundingClientRect().top>innerHeight*.32||reader.getBoundingClientRect().top<0)
     reader.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  });
- let timer;
+ let timer,due=Date.now()+120000;
  function refresh(){
   clearTimeout(timer);
   if(document.hidden||finished&&guideReady)return;
-  load();
-  loadGuide();
-  timer=setTimeout(refresh,30000);
+  if(Date.now()>=due){
+   due=Date.now()+120000;
+   load();loadGuide();
+  }
+  timer=setTimeout(refresh,due-Date.now());
  }
  document.addEventListener('visibilitychange',refresh);
- if(!document.hidden)timer=setTimeout(refresh,30000);
  if(!accept(embedded('reader-item')))load();
- else if(!finished)setTimeout(()=>{if(!document.hidden)load();},1600);
- requestReader();
  displayGuide(embedded('reader-guide-data'));
- if(!guideReady)loadGuide();
+ loadGuide();
+ refresh();
 })();

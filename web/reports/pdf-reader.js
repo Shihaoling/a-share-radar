@@ -275,3 +275,50 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
  jump(initialPage(pdf.numPages));
  return {jump,total:pdf.numPages};
 }
+
+// Extra destinations are optional page numbers, never text or commands
+// supplied by a document. Keep the first match at the top of the reader.
+export function relatedPages(guide,related,labels,jump,mark){
+ const total=Number(guide.dataset.total);
+ if(guide.hidden||!Number.isInteger(total)||total<1||total>10000||
+    !related||typeof related!=='object'||Array.isArray(related)||guide.querySelector('details'))return;
+ const allowed={...labels,rnd:'研发与临床',overseas:'海外业务',capacity:'产能与订单',
+  cash:'现金流',returns:'分红与股息',rules:'政策与监管'};
+ const targets=[];
+ for(const [key,title] of Object.entries(allowed)){
+  const pages=related[key];
+  if(!Array.isArray(pages)||pages.length>3)continue;
+  for(const page of new Set(pages)){
+   if(Number.isInteger(page)&&page>0&&page<=total)targets.push({page,title});
+  }
+ }
+ if(!targets.length)return;
+ const box=document.createElement('details'),toggle=document.createElement('summary');
+ box.style.cssText='flex-basis:100%;grid-column:1/-1';
+ toggle.style.cssText='cursor:pointer;font-size:13px;padding:8px 0;color:var(--market-link,var(--blue))';
+ toggle.textContent='更多原文定位 '+targets.length+' 处';
+ box.append(toggle);
+ guide.append(box);
+ box.addEventListener('toggle',()=>{
+  if(!box.open||box.children.length>1)return;
+  const group=document.createElement('div');
+  group.className='reader-guide';
+  for(const {page,title} of targets){
+   const button=document.createElement('button'),where=document.createElement('span');
+   button.type='button';
+   button.textContent=title;
+   button.dataset.page=String(page);
+   where.textContent='第 '+page+' 页';
+   button.append(where);
+   button.addEventListener('click',()=>{
+    jump(page);
+    const doc=document.getElementById('report-document');
+    if(doc.getBoundingClientRect().top>innerHeight*.32)
+     doc.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+   });
+   group.append(button);
+  }
+  box.append(group);
+  mark();
+ });
+}

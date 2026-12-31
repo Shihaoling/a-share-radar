@@ -35,6 +35,8 @@ async def check(browser,base,document,width,variant,shots):
                      {"key":"risks","page":7},{"key":"untrusted","page":3},{"key":"industry","page":17}]}
     if variant=="foreign":
         guide["id"]="b"*24
+    if variant=="related":
+        guide["related"]={"rnd":[3,3,5],"forged":[2],"industry":[42,False],"__proto__":[6],"rules":[1,2,3,4]}
     if variant=="ready":
         details["summary"]={"text":"样本企业披露了季度数据，报告对比了过去三个季度。","basis":"pdf_excerpt"}
 
@@ -132,6 +134,14 @@ async def check(browser,base,document,width,variant,shots):
             elif variant=="foreign":
                 assert await page.locator("#report-guide").is_hidden()
             else:
+                if variant=="related":
+                    await page.locator("#report-guide summary").click()
+                    links=page.locator("#report-guide details button")
+                    await links.first.wait_for()
+                    assert await links.count()==2 and "研发" in await links.first.text_content()
+                    await links.first.click()
+                    await page.locator("#report-pages[data-current-page='3'] [data-page='3'] canvas").wait_for()
+                    assert await links.first.get_attribute("aria-current")=="page"
                 await page.locator("#report-guide [data-page='4']").click()
                 await page.locator("#report-pages[data-current-page='4'] [data-page='4'] canvas").wait_for()
                 assert await page.locator("#report-guide [aria-current]").count()==1
@@ -243,7 +253,7 @@ async def main():
         browser=await pw.chromium.launch(headless=True,executable_path=args.chrome)
         try:
             pdf=await fixture(browser)
-            for width,variant in [(1440,"pending"),(390,"ready"),(320,"pending"),(900,"foreign"),(414,"failed"),
+            for width,variant in [(1440,"pending"),(390,"ready"),(390,"related"),(320,"pending"),(900,"foreign"),(414,"failed"),
                                   (1366,"linked"),(390,"linked"),(390,"range"),(390,"duplicate"),
                                   (1366,"inline"),(390,"no-guide"),(414,"empty-item"),(390,"wrong-id")]:
                 await check(browser,args.url,pdf,width,variant,args.screens)

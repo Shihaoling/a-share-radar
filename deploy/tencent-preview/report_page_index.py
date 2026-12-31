@@ -20,6 +20,18 @@ from report_text_search import build as build_text_index
 
 RETRY_MINUTES = (15, 60, 240, 720, 1440)
 VERSION = 1
+# A new index pass may add literal references to other pages. The original
+# first-match topics stay stable for bookmarked and older readers.
+GUIDE_REVISION = 2
+EXTRA_TOPICS = {
+    "rnd": r"研发投入|研发费用|研发支出|研发管线|在研管线|临床试验",
+    "overseas": r"海外业务|海外市场|海外收入|境外收入|境外业务|出海|对外授权",
+    "capacity": r"产能利用率|产能扩张|新增订单|在手订单|产能规划|产能建设",
+    "cash": r"经营活动产生的现金流量净额|经营性现金流|自由现金流|经营现金流",
+    "returns": r"现金分红|股利支付率|股息率|分红率|分红比例",
+    "rules": r"监管政策|产业政策|行业政策|政策支持|监管要求",
+}
+MARKERS = {key:re.compile(pattern) for key,pattern in {**TOPICS,**EXTRA_TOPICS}.items()}
 
 
 def read_object(path):
@@ -38,14 +50,16 @@ def page_directory(report, original):
     pages=original.get("pages")
     if type(total) is not int or not 1<=total<=10000 or not isinstance(pages,list) or not pages:
         return None
-    hits={key:[] for key in TOPICS}
+    hits={key:[] for key in MARKERS}
     seen=set()
+    received=set()
     for row in pages:
         if not isinstance(row,dict):
             return None
         page=row.get("page")
-        if type(page) is not int or not 1<=page<=total or page in seen or not isinstance(row.get("text"),str):
+        if type(page) is not int or not 1<=page<=total or page in received or not isinstance(row.get("text"),str):
             return None
+        received.add(page)
         text=re.sub(r"\s+","",row["text"][:9000])
         if not text:
             continue
@@ -53,15 +67,25 @@ def page_directory(report, original):
         # Skip tables of contents, where these words only refer to other pages.
         if is_contents(text):
             continue
-        for key,pattern in TOPICS.items():
-            match=re.search(pattern,text)
+        for key,pattern in MARKERS.items():
+            match=pattern.search(text)
             if match:
                 hits[key].append((match.start()>400,page))
     if not seen:
         return None
-    topics=[{"key":k,"page":min(v)[1]} for k,v in hits.items() if v]
-    return {"schema_version":VERSION,"source":"report_page_index","id":report["id"],
+    topics=[{"key":k,"page":min(hits[k])[1]} for k in TOPICS if hits[k]]
+    # Only allowlisted topic codes and real, bounded page numbers leave
+    # the private store. Omit the primary link already visible above.
+    related={}
+    for key,entries in hits.items():
+        pages=sorted(entries)[int(key in TOPICS):][:3]
+        if pages:
+            related[key]=sorted(page for _,page in pages)
+    result={"schema_version":VERSION,"source":"report_page_index","id":report["id"],
             "total_pages":total,"indexed_pages":len(seen),"topics":topics}
+    if related:
+        result["related"]=related
+    return result
 
 
 def version(path):
@@ -83,6 +107,7 @@ def refresh(db,private,out,now,*,limit,seconds,fetch=pdf_text,monotonic=time.mon
     admitted=available=waiting=attempts=invalid=page_count=partial=0
     next_retry=[]
     start=monotonic()
+    upgrades=0
     rows=db.execute("SELECT id,json_extract(payload,'$.url') FROM reports "
                     "ORDER BY (summary IS NULL) DESC,day DESC,id").fetchall()
     for ident,url in rows:
@@ -101,6 +126,17 @@ def refresh(db,private,out,now,*,limit,seconds,fetch=pdf_text,monotonic=time.mon
         stamp=version(path)
         if (stamp and entry.get("version")==stamp and entry.get("indexed",0)>0
                 and entry.get("guide") and entry["guide"]==version(dest)):
+            # Refresh cached guides a few at a time. An older guide stays
+            # available on failure. Never fetch a PDF merely to add links.
+            if (entry.get("guide_revision")!=GUIDE_REVISION and upgrades<160
+                    and monotonic()-start<min(6,seconds)):
+                upgrades+=1
+                updated=page_directory(report,read_object(path))
+                if (updated and updated["indexed_pages"]==entry["indexed"]
+                        and updated["total_pages"]==entry["total"] and version(path)==stamp):
+                    if updated!=read_object(dest):
+                        publish(dest,updated)
+                    entry.update(guide=version(dest),guide_revision=GUIDE_REVISION)
             available+=1
             page_count+=entry["indexed"]
             partial+=int(entry["indexed"]<entry["total"])
@@ -135,7 +171,7 @@ def refresh(db,private,out,now,*,limit,seconds,fetch=pdf_text,monotonic=time.mon
                 continue
         if data:
             publish(dest,data)
-            entries[ident]={"key":key,"version":version(path),"guide":version(dest),
+            entries[ident]={"key":key,"version":version(path),"guide":version(dest),"guide_revision":GUIDE_REVISION,
                             "indexed":data["indexed_pages"],"total":data["total_pages"]}
             available+=1
             page_count+=data["indexed_pages"]
@@ -184,7 +220,7 @@ def refresh(db,private,out,now,*,limit,seconds,fetch=pdf_text,monotonic=time.mon
                 continue
             page_count+=data["indexed_pages"]-entry["indexed"]
             partial-=int(data["indexed_pages"]==total)
-            entry.update(version=version(path),guide=version(dest),indexed=data["indexed_pages"],tail_checked=True)
+            entry.update(version=version(path),guide=version(dest),indexed=data["indexed_pages"],tail_checked=True,guide_revision=GUIDE_REVISION)
             entry.pop("tail_retry",None)
             extended+=1
     publish(manifest,{"version":VERSION,"entries":entries})
