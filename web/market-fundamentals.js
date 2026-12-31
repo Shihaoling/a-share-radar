@@ -854,8 +854,9 @@
      h('h4',{},title,h('small',{},rows.length+' 只')),
      rows.length?h('div',{class:'etf-columns-head'},h('span',{},'基金'),h('span',{},'份额增减'),h('span',{},'按净值折算')):null,
      rows.length?list(rows.slice(0,size)):h('p',{class:'inline-note'},'本期无达标 ETF。'),
-     rows.length>size?h('details',{'data-reader-key':'etf-'+key+'-'+packet.as_of},
-      h('summary',{},'其余 '+(rows.length-size)+' 只'),list(rows.slice(size))):null);
+     rows.length>size?h('details',{'data-reader-key':'etf-'+key+'-'+packet.as_of,onToggle:e=>{
+      const d=e.currentTarget;if(d.open&&d.childElementCount===1)d.append(list(rows.slice(size)));
+     }},h('summary',{},'其余 '+(rows.length-size)+' 只')):null);
    }
    const {compared,eligible}=packet.coverage;
    const rules=h('details',{'data-reader-key':'etf-move-method',class:'etf-move-method'},

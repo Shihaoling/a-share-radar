@@ -364,10 +364,23 @@ window.GuanlanValuations = (() => {
     if(nearView&&host.hasAttribute('data-lazy-study')&&s.waiting!==false){
       if(!s.waiting){
         s.waiting=true;
-        inView.observe(host);
-        // The summary cards above populate during startup. Wait until
-        // their placeholders settle before warming an approaching card.
-        setTimeout(()=>{if(mounted.get(host)===s&&s.waiting)nearView.observe(host);},900);
+        // A new overview can briefly place the study where the quote rail
+        // will be. Avoid starting two history downloads during that layout.
+        const wait=!window.scrollY?2000:0;
+        const start=()=>{
+          if(!s.waiting||mounted.get(host)!==s)return;
+          inView.observe(host);
+          nearView.observe(host);
+        };
+        if(wait){
+          const begin=()=>{
+            clearTimeout(timer);
+            window.removeEventListener('scroll',begin);
+            start();
+          };
+          const timer=setTimeout(begin,wait);
+          window.addEventListener('scroll',begin,{once:true,passive:true});
+        }else start();
       }
       return;
     }

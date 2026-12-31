@@ -1278,6 +1278,73 @@ async function runRefreshChecks(source) {
     const feed=api.feeds.find(f=>f.file===file);
     assert.ok(feed.valid(JSON.parse(fs.readFileSync('web/data/'+file+'.json','utf8'))),file+' must accept its published catalog');
   }
+  // A restored scroll opens the wide packet. Changes arriving after a
+  // fast return to the top must not leave a permanently empty sector chart.
+  {
+    const calls=[],seen=[],painted=[];
+    let deliver,observing;
+    const browser={addEventListener(){}};
+    const testDoc={...doc,addEventListener(){}};
+    const local=source.replace(/^refresh\(\);$/m,'')+`
+     renderPublicationChange=k=>painted.push(k);
+     restoreOverviewCache=()=>calls.push('cache');
+     pollFeed=f=>calls.push(f.key);
+     syncClocks=()=>{};
+     saveOverviewSnapshot=()=>{};
+     return {observeIndustryPanel,visiblePublication,updatePublication,state,feeds,mainlandIndexOrder,publications};
+    `;
+    const view=new Function('document','location','history','localStorage','window','setInterval','fetch','setTimeout','performance','calls','painted',local)(
+     testDoc,{hash:'#overview',origin:'https://example.org',pathname:'/',search:''},{},{getItem:()=>null},
+     browser,()=>1,path=>{assert.ok(path.endsWith('analytics.json'));return Promise.resolve(json({}));},
+     ()=>1,performance,calls,painted);
+    const wide=view.feeds.find(f=>f.key==='relayIntraday');
+    const light=view.feeds.find(f=>f.key==='overviewIndexIntraday');
+    assert.equal(view.visiblePublication(wide),true,'browsers without IntersectionObserver');
+    browser.navigator={};browser.scrollY=3200;
+    browser.IntersectionObserver=class{
+      constructor(fn){deliver=fn;}
+      observe(element){seen.push(element);observing=element;}
+      unobserve(element){assert.equal(observing,element);}
+    };
+    assert.equal(view.visiblePublication(wide),false);
+    assert.equal(view.visiblePublication(light),true);
+    const series=Object.fromEntries(view.mainlandIndexOrder.map(k=>[k,[[1,2]]]));
+    view.state.overviewIndexIntraday={trade_date:'2026-12-29',series};
+    assert.equal(view.visiblePublication(wide),false);
+    const first=view.mainlandIndexOrder[0];
+    series[first]=[];
+    assert.equal(view.visiblePublication(wide),true,'one missing index needs the full tape');
+    series[first]=[[1,2]];
+    view.publications.set(light.key,{failures:1});
+    assert.equal(view.visiblePublication(wide),true);
+    view.publications.delete(light.key);
+    const a={isConnected:true},b={isConnected:true};
+    testDoc.querySelector=()=>a;
+    view.observeIndustryPanel();
+    view.observeIndustryPanel();
+    assert.equal(seen.length,1);
+    deliver([{target:a,isIntersecting:true}]);
+    assert.ok(calls.includes(wide.key));
+    assert.equal(view.visiblePublication(wide),true);
+    testDoc.querySelector=()=>b;
+    view.observeIndustryPanel();
+    deliver([{target:a,isIntersecting:false}]);
+    assert.equal(view.visiblePublication(wide),true);
+    let releaseTape;
+    const done=view.updatePublication(wide,()=>new Promise(resolve=>{releaseTape=resolve}));
+    deliver([{target:b,isIntersecting:false}]);
+    assert.equal(view.visiblePublication(wide),false);
+    releaseTape({trade_date:'2026-12-29',series});
+    await done;
+    assert.deepEqual(painted,[wide.key]);
+    assert.equal(view.state.relayIntraday.series,series);
+    deliver([{target:b,isIntersecting:true}]);
+    assert.equal(calls.filter(k=>k===wide.key).length,1,'reuse recent data');
+    assert.equal(calls.filter(k=>k==='cache').length,1);
+    view.state.page='sectors';
+    view.observeIndustryPanel();
+    assert.equal(view.visiblePublication(wide),true);
+  }
   const yesterday = '2026-11-18', today = '2026-11-19';
   const old = {id:'last-night',title:'夜间更新',published_at:yesterday+'T23:58:00+08:00'};
   const previous_digest = {date:yesterday,summary:'上一期',generated_at:yesterday+'T23:59:00+08:00'};
@@ -1355,6 +1422,14 @@ async function runRefreshChecks(source) {
   assert.equal(api.isMorningClose(morning,yesterday,stamp('12:01:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:29:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('closed',yesterday),stamp('09:30:00')),false);
+  const oldClose=quoteAt('post_close','2026-12-31');
+  const holidayQuiet=t=>api.quietQuoteSession(oldClose,Date.parse(t+':00+08:00'));
+  assert.ok(holidayQuiet('2027-01-01T13:30')&&holidayQuiet('2027-01-02T10:00'));
+  assert.ok(holidayQuiet('2027-01-04T08:54'));
+  assert.equal(holidayQuiet('2027-01-04T08:55'),false);
+  assert.equal(holidayQuiet('2027-01-04T09:30'),false);
+  assert.equal(holidayQuiet('2026-12-30T08:15'),false);
+  assert.equal(holidayQuiet('2028-01-03T10:00'),false);
   assert.equal(api.quietQuoteSession(quoteAt('pre_open'),stamp('09:30:00')),false);
   assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:30:42')),false);
   assert.equal(api.quietQuoteSession(quoteAt('midday_break'),stamp('11:32:00')),true);

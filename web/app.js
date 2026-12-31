@@ -1249,7 +1249,13 @@ function overviewSearch(){
    'aria-autocomplete':'list','aria-expanded':'false',autocomplete:'off',maxLength:64,enterkeyhint:'search',
    placeholder:'搜索指数、股票、基金、板块',onFocus:activate,onClick:activate});
   marketSearch=h('div',{class:'market-search',role:'search'},icon('search',17),input);
-  marketSearch.prepare=activate;
+  // The stock and index navigation already prewarms on intent. Do the
+  // same for search without opening its catalogue for every reader.
+  marketSearch.addEventListener('pointerenter',event=>{
+   if(!marketSearch.bound&&event.pointerType==='mouse'&&!document.hidden&&
+      !navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType))
+    directoryAssets().catch(()=>{});
+  },{passive:true,once:true});
  }
  return marketSearch;
 }
@@ -1464,6 +1470,7 @@ function render(){
   mainNavigation.last=state.page;
   mainNavigation.width=nav.clientWidth;
   window.GuanlanGlass?.select(nav,state.page);
+  observeIndustryPanel();
   syncClocks();
   if(document.documentElement?.classList?.contains('has-research-dock'))window.dispatchEvent(new Event('guanlan:context-change'));
   mountFundsPage();mountDirectory();
@@ -2640,6 +2647,7 @@ function trackSearch(e){
 for(const event of ['compositionend','input'])document.addEventListener(event,trackSearch,true);
 window.addEventListener('scroll',()=>{
  if(state.page==='overview')overviewScrollUntil=performance.now()+160;
+ if(boardWatchTimer&&window.scrollY>16)startBoardWatch();
  if(searchFloor&&window.scrollY<searchFloor)setSearchFloor(window.scrollY);
 },{passive:true});
 for(const event of ['hashchange','radar:navigate','pagehide'])window.addEventListener(event,()=>{
@@ -3084,7 +3092,65 @@ const newsFeed=feeds.find(feed=>feed.key==='cloudNews');
 const dashboardFeed={key:'data',label:'研究概览'};
 const pageQuoteFeed={key:'pageQuotes',file:'page-quotes',label:'网页行情',pages:marketPages,
  valid:p=>records(p.market)&&records(p.sectors)&&record(p.intraday)};
+// Keep the six-index stream independent of the full industry tape. The
+// wide book stays available for a failed or incomplete benchmark response.
+const offscreenBoardKeys=new Set(['relayIntraday','thsCatalog','sectorHistory','sectorHot','sectorCatalog',
+ 'sectorQuotes','boardLiveSummary','sectorReference']);
+let boardNear=false,boardTarget=null,boardObserver,boardHydrated=false,boardWatchTimer=0,boardReady=false;
+const observeBoards=()=>typeof window.IntersectionObserver==='function'&&!!window.navigator;
+function wideFallback(){
+ const task=publications.get('overviewIndexIntraday');
+ if(task?.failures)return true;
+ const packet=state.overviewIndexIntraday;
+ if(!packet)return false;
+ const day=state.liveQuotes?.trade_date;
+ if(day&&packet.trade_date<day)return true;
+ return mainlandIndexOrder.some(key=>!packet.series?.[key]?.length&&!packet.recovered?.[key]?.length);
+}
+function belowFoldFeed(key){
+ return state.page==='overview'&&relayOnly&&!state.demo&&offscreenBoardKeys.has(key)&&
+  !visibleDirectory()&&!boardNear&&observeBoards()&&!(key==='relayIntraday'&&wideFallback());
+}
+function warmBoards(){
+ if(!boardNear||state.page!=='overview'||document.hidden||state.away||state.demo)return;
+ if(!boardHydrated){boardHydrated=true;restoreOverviewCache(true);}
+ const now=Date.now();
+ for(const f of feeds){
+  if(!offscreenBoardKeys.has(f.key)||!visiblePublication(f))continue;
+  const task=publications.get(f.key);
+  if(!state[f.key]||now-(task?.lastStartedAt||0)>=(f.maxAge||f.interval))pollFeed(f,now);
+ }
+}
+function observeIndustryPanel(){
+ if(!observeBoards())return;
+ const target=state.page==='overview'&&relayOnly&&!state.demo&&!state.away&&
+   document.querySelector('.market-overview > [data-overview-section="sectors"]')||null;
+ if(target===boardTarget)return;
+ if(boardTarget)boardObserver?.unobserve(boardTarget);
+ boardTarget=target;
+ if(!target){boardNear=false;return;}
+ if(!boardObserver)boardObserver=new window.IntersectionObserver(entries=>{
+  for(const entry of entries){
+   if(entry.target!==boardTarget||!entry.target.isConnected||boardNear===entry.isIntersecting)continue;
+   boardNear=entry.isIntersecting;
+   if(boardNear)warmBoards();
+   syncClocks();
+  }
+ },{rootMargin:'900px 0px'});
+ // Startup panels can be momentarily empty. At the top of the page wait for
+ // the skeletons to settle, but respect restored scroll and direct navigation.
+ if(!boardReady&&!window.scrollY){
+  if(!boardWatchTimer)boardWatchTimer=setTimeout(startBoardWatch,2000);
+ }else boardObserver.observe(target);
+}
+function startBoardWatch(){
+ if(boardWatchTimer)clearTimeout(boardWatchTimer);
+ boardWatchTimer=0;boardReady=true;
+ if(boardTarget?.isConnected)boardObserver?.observe(boardTarget);
+}
+
 function visiblePublication(spec){
+ if(belowFoldFeed(spec.key))return false;
  if(state.page==='indices')return ['liveQuotes','indexDaily','overviewIndexIntraday','indexRecovery','connectedSources'].includes(spec.key)||
   spec.key==='overviewData'&&!currentOpening()&&!state.liveQuotes;
  if(spec.key==='indexDaily')return state.page==='overview'&&!state.cloudDaily&&overviewCoreFeed(spec);
@@ -3212,6 +3278,7 @@ function renderAfterRefresh(changes){
  const quoteScroll=sectorQuotes&&{top:sectorQuotes.scrollTop,left:sectorQuotes.scrollLeft};
  const opened=new Set(Array.from(document.querySelectorAll?.('details[data-reader-key][open]')||[],el=>el.dataset.readerKey));
  if(!(changes instanceof Set&&window.GuanlanPanels?.refresh(changes)))render();
+ else observeIndustryPanel();
  const newSectorQuotes=quoteScroll&&document.getElementById('sector-quote-scroll');
  if(newSectorQuotes){
   newSectorQuotes.scrollTop=quoteScroll.top;
@@ -3371,9 +3438,9 @@ async function restoreReportCatalog(){
  }
  finally{restoringReports=false;}
 }
-async function restoreOverviewCache(){
- if(overviewCacheRead||!relayOnly||state.demo||state.page!=='overview')return;
- overviewCacheRead=true;
+async function restoreOverviewCache(boardOnly=false){
+ if(!boardOnly&&overviewCacheRead||!relayOnly||state.demo||state.page!=='overview')return;
+ if(!boardOnly)overviewCacheRead=true;
  try{
   const db=await openOverviewDatabase();
   if(!db)return;
@@ -3384,7 +3451,7 @@ async function restoreOverviewCache(){
     transaction.oncomplete=()=>resolve(reads.map(read=>read.result?.packet));
     transaction.onerror=transaction.onabort=()=>reject(transaction.error);
    });
-   if(state.demo||state.page!=='overview'){overviewCacheRead=false;return false;}
+   if(state.demo||state.page!=='overview'){if(boardOnly)boardHydrated=false;else overviewCacheRead=false;return false;}
    specs.forEach((spec,index)=>{
     const packet=packets[index];
     if(state[spec.key]||packet?.schema_version!==1)return;
@@ -3395,7 +3462,8 @@ async function restoreOverviewCache(){
    });
    return true;
   }
-  const available=feeds.filter(spec=>overviewCacheKeys.has(spec.key));
+  const available=feeds.filter(spec=>overviewCacheKeys.has(spec.key)&&
+    (boardOnly?offscreenBoardKeys.has(spec.key):!belowFoldFeed(spec.key)));
   if(await hydrate(available.filter(overviewCoreFeed)))await hydrate(available.filter(spec=>!overviewCoreFeed(spec)));
  }catch{
   // An empty, blocked or unavailable cache never delays initial fetches.
@@ -3497,7 +3565,9 @@ async function updatePublication(spec,read){
    return;
   }
   const minutes=spec.key==='cloudDaily'&&value&&value.bars===previous?.bars;
-  if(!state.demo&&visiblePublication(spec)&&(value||failures)){
+  // A board read started near the viewport stays valid even if a fast
+  // scroll hides the panel before it lands. Paint it once and stop polling.
+  if(!state.demo&&(value||failures)&&(visiblePublication(spec)||state.page==='overview'&&offscreenBoardKeys.has(spec.key))){
    const key=minutes&&!failures&&state.page==='overview'
     ?window.GuanlanPanels?.minutePaint?.(value,previous)??'indexDaily':spec.key;
    if(key)renderPublicationChange(key);
@@ -3519,7 +3589,9 @@ async function updatePublication(spec,read){
  }finally{
   task.pending=false;
   task.controller=null;
+  const failedLight=!task.cancelled&&spec.key==='overviewIndexIntraday'&&state.page==='overview'&&!document.hidden&&!state.away&&wideFallback();
   task.cancelled=false;
+  if(failedLight)pollFeed(feeds.find(f=>f.key==='relayIntraday'));
  }
 }
 function refreshFeed(spec,regular){
@@ -3646,11 +3718,6 @@ async function loadOverviewFeeds(specs,read=refreshFeed){
  const opening=currentOpening();
  const withPreview=opening&&indexView.region==='china'&&
   (opening.intraday?.series?.sh000001?.length||opening.recovery?.previous_session?.series?.sh000001?.length);
- // Warm only the small index controls before data for offscreen panels.
- if(window.navigator&&!document.hidden&&!navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType)){
-  indexAssets().catch(()=>{});
-  if(!marketSearch?.bound)marketSearch?.prepare();
- }
  const previewRead=withPreview?readNext():null;
  await overviewCoreReady;
  clearTimeout(timeout);
@@ -3774,7 +3841,7 @@ window.addEventListener('pagehide',()=>{
 });
 window.addEventListener('pageshow',e=>{
  state.away=false;
- if(e.persisted){syncClocks();if(state.page==='overview')refresh();}
+ if(e.persisted){observeIndustryPanel();syncClocks();if(state.page==='overview')refresh();}
 });
 // Share each publication cadence. Leaving the tab cancels the timers,
 // not just their requests. Resume through the existing freshness checks.
@@ -3847,9 +3914,12 @@ window.addEventListener('popstate',()=>{
 });
 function quietQuoteSession(quote,now){
  if(!quote?.trade_date)return false;
- const beijing=new Date(now+8*3600000);
- if(quote.trade_date!==beijing.toISOString().slice(0,10))return false;
+ const beijing=new Date(now+8*3600000),day=beijing.toISOString().slice(0,10);
  const minute=beijing.getUTCHours()*60+beijing.getUTCMinutes(),phase=quote.collector?.session;
+ // Last close may remain the latest valid packet over a holiday. Stop
+ // throttling before auction day without waiting for that file to change.
+ if(quote.trade_date!==day)return quote.trade_date<day&&
+   (minute<535||beijing.getUTCDay()%6===0||mainlandClosed(day));
  if(phase==='closed')return true;
  if(['pre_open','opening_auction','auction_complete'].includes(phase))return minute<570;
  if(phase==='midday_break')return minute>=692&&minute<780;
@@ -3908,6 +3978,7 @@ document.addEventListener('visibilitychange',()=>{
  syncClocks();
  if(document.hidden)return;
  if(needsPaint){needsPaint=false;renderPublicationChange();}
+ if(boardNear&&state.preferences.autoRefresh)warmBoards();
  refreshWatch();
 });
 // Delivery samples start with scheduled refreshes, never with first paint.
