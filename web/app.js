@@ -614,7 +614,7 @@ function selectedMarketState(d){
  const own=d.market_session?.label||'待更新';
  if(state.page!=='overview'||state.demo)return own;
  const item=overviewIndices(d).selected;
- if(!isGlobalIndex(item))return own;
+ if(!isGlobalIndex(item))return mainlandClosed(chinaDay(new Date()))?'休市':own;
  const entry=indexMarket()?.global_intraday?.[item.id],now=Date.now();
  const label=item.market==='HK'?'港股':'美股';
  const expected=expectedIndexSession(item.market,now);
@@ -3104,7 +3104,8 @@ function wideFallback(){
  const packet=state.overviewIndexIntraday;
  if(!packet)return false;
  const day=state.liveQuotes?.trade_date;
- if(day&&packet.trade_date<day)return true;
+ if(day&&packet.trade_date<day&&!(state.liveQuotes.collector?.session==='closed'&&
+      packet.trade_date===priorMainlandSession(day)))return true;
  return mainlandIndexOrder.some(key=>!packet.series?.[key]?.length&&!packet.recovered?.[key]?.length);
 }
 function belowFoldFeed(key){

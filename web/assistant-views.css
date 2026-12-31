@@ -181,6 +181,8 @@
 .av-clock-figure .av-clock-plot {height:clamp(78px,27cqw,115px);margin:3px 0 0}
 .av-clock-dash {stroke:var(--quiet);stroke-width:1.4;stroke-dasharray:4 3;stroke-linecap:round}
 .av-clock-bound {stroke:var(--rule)}
+.av-clock-detail {min-height:1.55em;margin-top:4px;color:var(--quiet);font-size:11.5px;line-height:1.55;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.av-clock-plot:focus-visible {outline:2px solid var(--accent);outline-offset:3px;border-radius:5px}
 .av-clock-rows {display:grid;gap:2px;padding-top:7px;margin-top:6px;border-top:1px solid var(--rule)}
 #research-assistant .av-clock button.av-clock-row {
   width:100%;text-align:right;display:grid;grid-template-columns:1.12fr 1fr 1fr 1fr;align-items:center;

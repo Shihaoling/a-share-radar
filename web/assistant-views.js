@@ -382,9 +382,10 @@ function clockReady(view){
   return view?.layout==='clock'&&list(view.comparisons,1,3,c=>
     Number.isInteger(c.ref)&&c.ref>0&&typeof c.name==='string'&&c.name.length<=22&&
     stamp(c.date)&&hm(c.minute)&&ok(c.current)&&['亿元','亿股','%','家'].includes(c.unit)&&
-    list(c.history,1,20,r=>Array.isArray(r)&&stamp(r[0])&&r[0]<c.date&&optional(r[1]))&&
+    list(c.history,1,60,r=>Array.isArray(r)&&stamp(r[0])&&r[0]<c.date&&optional(r[1]))&&
     list(c.baselines,1,3,r=>typeof r.label==='string'&&ok(r.value)&&
-      Number.isInteger(r.days)&&Number.isInteger(r.observed)&&r.observed>0&&r.observed<=r.days&&r.days<=20)&&
+      Number.isInteger(r.days)&&Number.isInteger(r.observed)&&r.observed>0&&r.observed<=r.days&&r.days<=60&&
+      (r.upper===undefined||ok(r.upper)&&r.upper>=r.value))&&
     list(c.trace,0,241,r=>Array.isArray(r)&&hm(r[0])&&r[0]<=c.minute&&optional(r[1])&&optional(r[2])));
 }
 
@@ -403,7 +404,11 @@ function clockCard({node,inline},c){
     return b?fmt((n-b)*100/b,true)+'%':fmt(n-b,true)+unit;
   }
   const header=node('div','av-head');
-  const badge=node('span','av-time',c.minute+' 同刻对比');
+  const range=b=>numeric(b.upper)&&b.upper>b.value;
+  const within=b=>range(b)&&c.current>=b.value&&c.current<=b.upper;
+  const bounds=b=>fmt(b.value)+' – '+fmt(b.upper)+' '+unit;
+  const hasRange=c.baselines.some(range);
+  const badge=node('span','av-time',hasRange&&/^\d\d:\d\d:\d\d$/.test(c.at)?c.at+' 快照':c.minute+' 同刻对比');
   header.append(node('strong','av-title',c.name),badge);
   inline(header,'['+c.ref+']');
   const trend=node('div','av-clock-current');
@@ -411,7 +416,8 @@ function clockCard({node,inline},c){
   const body=node('div','av-clock-figure'),tabs=node('div','av-clock-modes');
   const legend=node('div','av-clock-legend'),output=node('div','av-clock-values');
   const plot=node('div','av-plot av-clock-plot'),axis=node('div','av-dates');
-  body.append(legend,output,plot,axis);
+  const footer=node('div','av-clock-detail');
+  body.append(legend,output,plot,axis,footer);
   const rows=node('div','av-clock-rows');
   const daily=c.history.concat([[c.date,c.current]]);
   const other=c.history.at(-1)[0];
@@ -421,11 +427,12 @@ function clockCard({node,inline},c){
     b.days+' 日均值'+(b.observed<b.days?' ('+b.observed+'/'+b.days+')':'');
   function takeaway(b,full){
     const d=c.current-b.value;
-    const title=(b.days>1?' ':'')+shortName(b);
+    const title=b.days>b.observed?'前 '+b.days+' 日中可比的 '+b.observed+' 日均值':(b.days>1?' ':'')+shortName(b);
+    if(within(b))return '处在'+title+'的分钟区间内';
     if(!d)return '与'+title+'持平';
     const delta=unit==='%'?fmt(Math.abs(d))+' 个百分点':
       full||!b.value?fmt(Math.abs(d))+' '+unit:fmt(Math.abs(d)*100/b.value)+'%';
-    return '比'+title+(d>0?'多 ':'少 ')+delta;
+    return '比'+title+(range(b)?'在 '+c.minute+' 整的读数':'')+(d>0?'多 ':'少 ')+delta;
   }
   const long=c.baselines.at(-1);
   const short=c.baselines[0];
@@ -440,13 +447,14 @@ function clockCard({node,inline},c){
     const step=width/ticks.length;
     const x=i=>intraday?4+i*312/end:(i+.5)*step;
     const values=ticks.flatMap(row=>row.slice(1)).filter(numeric);
+    const base=c.baselines[selected];
+    if(!intraday&&range(base))values.push(base.upper);
     const ceiling=Math.max(.000001,...values),floor=intraday?Math.min(...values):0;
     const y=v=>ceiling===floor?height/2:height-5-(v-floor)*(height-12)/(ceiling-floor);
     const svgPlot=svg('svg',{viewBox:'0 0 320 '+height,preserveAspectRatio:'none','aria-hidden':true});
     function rule(yValue,cls){
       return svg('line',{x1:0,x2:width,y1:yValue,y2:yValue,class:cls,'vector-effect':'non-scaling-stroke'});
     }
-    const base=c.baselines[selected];
     const lineKey=node('span','av-clock-key',intraday?c.date.slice(5):unit==='家'||unit==='%'?'同刻读数':'同刻累计');
     const refKey=node('span','av-clock-key av-prior',intraday?other.slice(5):shortName(base));
     legend.replaceChildren(lineKey,refKey,node('span','',unit));
@@ -479,6 +487,11 @@ function clockCard({node,inline},c){
           svgPlot.append(svg('path',{d:'M'+(x(i)-2)+' 90l4-5m-1 5l4-5',stroke:'var(--quiet)',fill:'none'}));
         }
       }
+      if(range(base)){
+        svgPlot.append(svg('rect',{x:0,width,y:y(base.upper),height:Math.max(1,y(base.value)-y(base.upper)),
+          fill:'currentColor',opacity:.11}));
+        svgPlot.append(rule(y(base.upper),'av-clock-bound'));
+      }
       svgPlot.append(rule(y(base.value),'av-clock-dash'));
     }
     const cursor=svg('line',{y1:1,y2:height-3,class:'av-rule'});
@@ -501,7 +514,12 @@ function clockCard({node,inline},c){
       value.textContent=fmt(v);
       reference.textContent=fmt(b);
       plot.setAttribute('aria-valuenow',String(i));
-      plot.setAttribute('aria-valuetext',t+' '+fmt(v)+unit+' 对照 '+fmt(b)+unit+' '+difference(v,b));
+      const compare=intraday?c.baselines.find(b=>b.days===1):base;
+      const interval=i===end&&compare&&range(compare);
+      const label=interval?shortName(compare)+'分钟区间 '+bounds(compare):
+        numeric(v)&&numeric(b)?(intraday?'较'+other.slice(5):'较'+shortName(base))+' '+difference(v,b):'该时点缺少可比数据';
+      footer.textContent=label;
+      plot.setAttribute('aria-valuetext',t+' '+fmt(v)+unit+' 对照 '+fmt(b)+unit+' '+label);
       cursor.setAttribute('opacity',i!==end||intraday?1:0);
       cursor.setAttribute('x1',x(i));cursor.setAttribute('x2',x(i));
       dot.setAttribute('cx',x(i));dot.setAttribute('cy',numeric(v)?y(v):0);
@@ -544,12 +562,13 @@ function clockCard({node,inline},c){
     row.type='button';
     const delta=c.current-b.value;
     const label=shortName(b);
+    const uncertain=within(b);
     const amount=fmt(delta,true);
-    const change=difference(c.current,b.value);
-    row.setAttribute('aria-label','以'+b.label+'为基准，'+fmt(b.value)+unit+'，'+change);
+    const change=uncertain?'区间内':difference(c.current,b.value);
+    row.setAttribute('aria-label','以'+b.label+'为基准，'+(range(b)?bounds(b):fmt(b.value)+unit)+'，'+change);
     row.append(node('span','',label),node('span','',fmt(b.value)),
-               node('span','av-gap',unit==='%'?'':amount),
-               node('strong',delta>0?'positive':delta<0?'negative':'',change));
+               node('span','av-gap',unit==='%'||uncertain?'':amount),
+               node('strong',uncertain?'':delta>0?'positive':delta<0?'negative':'',change));
     row.addEventListener('click',()=>{if(intraday||i!==selected){selected=i;intraday=false;draw();}});
     rows.append(row);
   }

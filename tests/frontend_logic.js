@@ -1318,6 +1318,12 @@ async function runRefreshChecks(source) {
     view.publications.set(light.key,{failures:1});
     assert.equal(view.visiblePublication(wide),true);
     view.publications.delete(light.key);
+    view.state.liveQuotes={trade_date:'2027-01-01',collector:{session:'closed'}};
+    view.state.overviewIndexIntraday.trade_date='2026-12-31';
+    assert.equal(view.visiblePublication(wide),false,'validated prior session is correct on a holiday');
+    view.state.overviewIndexIntraday.trade_date='2026-12-30';
+    assert.equal(view.visiblePublication(wide),true,'stale close on a holiday must recover');
+    view.state.liveQuotes=null;
     const a={isConnected:true},b={isConnected:true};
     testDoc.querySelector=()=>a;
     view.observeIndustryPanel();

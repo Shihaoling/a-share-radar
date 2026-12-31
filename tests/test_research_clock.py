@@ -96,7 +96,7 @@ class ClockTests(unittest.TestCase):
         self.assertIn("15/20",r["answer"])
         c=r["progress"]["visuals"]["comparisons"][0]
         self.assertEqual(c["history"][-5:],[[d,None] for d in reversed(self.days[:5])])
-        self.assertEqual(c["baselines"],[dict(label="前 20 日有读数的 15 日均值",days=20,observed=15,value=183)])
+        self.assertEqual(c["baselines"],[dict(label="前 20 日中可比的 15 日均值",days=20,observed=15,value=183,upper=186)])
         self.assertFalse(c["trace"])
         self.sh.clear()
         r=self.ask()
@@ -137,6 +137,63 @@ class ClockTests(unittest.TestCase):
         self.assertEqual(self.card(q=q)["current"],153)
         self.rows[-1]['sh_amount']=0
         self.assertNotIn("visuals",self.ask(q)["progress"])
+
+    def test_minute_boundaries_take_precedence_after_close(self):
+        for d in (self.sh,self.sz):
+            d[DAY]=d[self.days[0]]
+        self.rows.append(dict(self.rows[0],date=DAY))
+        self.store.now=NOW.replace(hour=17)
+        # Later intra-minute samples exist for both days. Neither may
+        # replace the corresponding reconciled minute boundary.
+        self.store.cache[self.folder,self.days[0]+".json"]={"10:30":snapshot(self.days[0],"10:30:57",211)}
+        q="两市成交额10:30比往日同时如何"
+        reply=self.ask(q)
+        c=reply["progress"]["visuals"]["comparisons"][0]
+        self.assertEqual((c["current"],c["at"]),(183,"10:30:00"))
+        self.assertEqual(c["history"][-1],[self.days[0],183])
+        self.assertEqual(c["trace"],[[t,3*(i+1),3*(i+1)] for i,t in enumerate(clock.TAPE[:61])])
+        self.assertNotIn("upper",c["baselines"][0])
+        self.assertIn("持平",reply["answer"])
+        self.assertNotIn("秒数可能不同",reply["answer"])
+        self.assertEqual(self.card(q="沪市成交额上午十点零五分比昨天")["current"],36)
+        self.assertEqual(self.card(q="深市收盘成交额比昨天")["current"],482)
+        self.assertEqual(len(self.card()["trace"]),241)
+        self.assertNotIn("13:00",[r[0] for r in self.card()["trace"]])
+
+    def test_mid_minute_bracket_never_asserts_a_direction_inside_it(self):
+        self.feed["market_pulse"]=snapshot(value=184)
+        r=self.ask()
+        self.assertIn("暂不能判断增减",r["answer"])
+        self.assertNotIn("增加",r["answer"])
+        self.assertNotIn("减少",r["answer"])
+        self.assertIn("183.00 亿元 至 186.00 亿元",r["answer"])
+        base=r["progress"]["visuals"]["comparisons"][0]["baselines"][0]
+        self.assertEqual((base["value"],base["upper"]),(183,186))
+        self.assertIsNone(rc.other_end("11:30",snapshot(t="11:30:57")))
+        self.assertIsNone(rc.other_end("15:00",snapshot(t="15:00:01")))
+        self.assertIsNone(rc.other_end("10:56",snapshot(t="10:56:00")))
+        self.assertEqual(rc.other_end("09:30",snapshot(t="09:30:42")),"09:31")
+        self.feed["market_pulse"]=snapshot(value=182)
+        self.assertIn("减少 1.00 亿元",self.ask()["answer"])
+
+    def test_extended_matching_clock_and_chained_followups(self):
+        days=list(clock.sessions(previous_trading_day(NOW.date()),60))
+        for d in days[20:]:
+            for table in (self.sh,self.sz):
+                table[d]=table[days[0]]
+            self.rows.append(dict(self.rows[0],date=d))
+        query="沪深两市10:29成交额比近六十个交易日同一时刻"
+        card=self.card(q=query)
+        self.assertEqual(len(card["history"]),60)
+        self.assertEqual(card["history"][0],[days[-1],180])
+        self.assertEqual(card["baselines"][-1]["observed"],60)
+        prior=[dict(role="user",text=t) for t in (query,"那只看沪市呢","那成交量呢")]
+        follow=rc.parse("那换成上午十点半呢",prior)
+        self.assertEqual((follow.scope,follow.count,follow.metrics,follow.hm),("sh",60,("volume",),"10:30"))
+        self.assertIsNone(rc.parse("那看两点呢",prior+[dict(role="user",text="看下最新研报")]))
+        self.assertIsNone(rc.parse("沪深两市10:30成交额比近61个交易日同一时刻"))
+        self.assertEqual(rc.parse("两市成交额同刻对比").count,20)
+        self.assertEqual(rc.parse("换成三十个交易日",prior).count,30)
 
     def test_preserve_other_scopes(self):
         for q in ["贵州茅台成交额比昨天同期多吗","分析股票000001成交量","沪深300成交额比昨天","沪深两市与北交所成交额同比",

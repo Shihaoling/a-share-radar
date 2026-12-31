@@ -15,7 +15,7 @@ METRICS={"amount":("成交额","亿元",1e8),"volume":("成交量","亿股",1e8)
 NAMES={"both":"沪深两市","sh":"沪市 A 股","sz":"深市 A 股"}
 TOKENS=re.compile(r"上涨(?:股票|个股)?(?:家数)?(?:占比|比例)|上涨家数|上涨股票数|红盘家数|下跌家数|下跌股票数|绿盘家数|"
                   r"成交金额|成交总额|总成交额|成交额|交易金额|成交量|成交股数|成交量额|量能|放量|缩量")
-COMPARE=re.compile(r"往日|往常|平常|平时|此刻|此时|这个时候|这一?刻|同一?时(?:间|段|点|刻)|同期|昨天|昨日|上[一个]*交易日|前[一个]*交易日|"
+COMPARE=re.compile(r"往日|往常|平常|平时|平日|同刻|此刻|此时|这个时候|这一?刻|同一?时(?:间|段|点|刻)|同期|昨天|昨日|上[一个]*交易日|前[一个]*交易日|"
                    r"前天|前日|前几天|历史|以往|(?:近|前|过去)[0-9零一二三四五六七八九十两]+(?:个)?(?:交易)?[天日]|放量|缩量")
 SCOPE=re.compile("沪深(?:两市|市场|a股)?|两市|沪市|深市|全市场|大盘|全a股?|a股市场|a股")
 NOT_MARKET=re.compile(r"板块|行业|基金|股票中|创业板|科创板|(?:上证|深证)(?:综?指|成指|50)|指数|股指|个股的|"
@@ -70,10 +70,16 @@ def parse(question,recent=()):
     if not found and re.search(r"(?:大盘|两市|沪市|深市|a股)的?(?:累计|这个时候|今天|现在|此刻|此时|一共|目前)*成交(?!价|均|笔|速度|单|活跃股|明细)",q):
         found=["amount"]
     prior=None
-    if recent and len(q)<55 and re.search(r"^(?:那|换|再|只|比较|看|改|和|与|前|午|下|上|近|过去|[0-9]|成交|上涨|下跌|按)",q):
-        last=next((r.get("text") for r in reversed(recent) if isinstance(r,dict) and r.get("role")=="user"),None)
-        if last:
-            prior=parse(last)
+    if recent and len(q)<55 and re.search(r"^(?:那|换|再|只|比较|看|改|和|与|前|午|下|上|近|过去|[0-9]|成交|上涨|下跌|按|对照|对比|跟|仅|用|最近)",q):
+        # Carry the subject through short consecutive follow-ups. An
+        # unrelated intervening question breaks the chain.
+        history=[r for r in recent[-12:] if isinstance(r,dict) and r.get("role")=="user"][-6:]
+        if history and isinstance(last:=history[-1].get("text"),str):
+            prior=parse(last,history[:-1])
+    if prior:
+        # Keep the window on follow-up requests like “换成六十个交易日”.
+        q=re.sub(r"^(?:那)?(?:换成|改成|只看|改看|换看|看|对比|用)("+NUMBER+r"个?(?:交易)?[日天])",
+                 r"近\1",q)
     hm=requested_time(q)
     if hm is None or not found and not prior:
         return
@@ -85,7 +91,7 @@ def parse(question,recent=()):
         # Do not absorb instrument lookups like "贵州茅台的成交额比昨天同期多吗".
         subject=TOKENS.split(q,maxsplit=1)[0]
         generic=re.sub(r"目前|当前|今日|今天|现在|此刻|此时|昨日|昨天|上一个交易日|看看|帮我|看下|请问|请|对比|比较|到|截至|截止|的|[,?。]|市场|累计|午间|收盘|盘中|那|换成|再看|换看|呢|只看|同一?时(?:间|段|点|刻)|如何","",TIME.sub("",RANGE.sub("",subject)))
-        if generic or not prior and not re.search(r"同期|同一?时|此刻|此时|往日|往常|现在|今天|今日|目前|盘中|累计",q):
+        if generic or not prior and not re.search(r"同刻|同期|同一?时|此刻|此时|往日|往常|现在|今天|今日|目前|盘中|累计",q):
             return
     if re.search(r"沪市.*深市|深市.*沪市",q):
         return
@@ -102,7 +108,11 @@ def parse(question,recent=()):
     count=digits(ranges[0][1]) if ranges else (offset or (prior.count if retain else 20))
     if not hm and prior and not re.search("现在|此刻|目前|当前",q):
         hm=prior.hm
-    if not 1<=count<=20 or len(metrics)>3:
+    if not 1<=count<clock.HORIZON or len(metrics)>3:
+        return
+    # A longer plain daily comparison still belongs to the general series
+    # tool, unless the reader specified a time or is continuing this view.
+    if count>20 and not (prior or hm or re.search(r"同一?时|同刻|此时|此刻|同期|这个时候|盘中|目前|现在",q)):
         return
     if not ranges and not offset and retain:
         offset=prior.offset
@@ -147,21 +157,44 @@ def breadth(base,key):
         return dict(advancing_pct=pct,advancing=counts[0],declining=counts[1]).get(key)
 
 
-def reference(tables,baseline,day,hm,key,scope):
-    """Two distinct A-share markets. No broad-market proxy, B shares or double counting."""
-    if key not in ("amount","volume") or hm not in clock.TAPE:
-        return
-    pos=clock.TAPE.index(hm)
-    idx=0 if key=="amount" else 1
-    total=0
+def paired(tables,baseline,day,scope):
+    """Keep one consistent exchange universe across an entire completed session."""
+    curves=[]
     for exchange,code in zip(("sh","sz"),clock.CODES):
         if scope not in ("both",exchange):
             continue
         curve=tables[code].get(day)
         if not clock.usable(curve,day,exchange,baseline):
-            return
-        total+=curve[pos][idx]
-    return total/METRICS[key][2]
+            return ()
+        curves.append(curve)
+    return tuple(curves)
+
+
+def reading(curves,hm,key):
+    if not curves or hm not in clock.TAPE or key not in ("amount","volume"):
+        return
+    i=clock.TAPE.index(hm)
+    column=0 if key=="amount" else 1
+    return sum(curve[i][column] for curve in curves)/METRICS[key][2]
+
+
+def close_rows(curves,day,scope):
+    """Timestamped closes only, no interpolation between minute boundaries."""
+    prefix="trading" if scope=="both" else scope
+    return {hm:{"date":day,"as_of":day+"T"+hm+":00+08:00","settled":hm=="15:00",
+                prefix+"_amount":sum(t[i][0] for t in curves),
+                prefix+"_volume":sum(t[i][1] for t in curves)}
+            for i,hm in enumerate(clock.TAPE)}
+
+
+def other_end(hm,anchor):
+    # A live 09:30:58 snapshot includes trades after the opening auction.
+    # A completed *historical* minute brackets its unknown second-level value.
+    # Never use another session, lunch, or tomorrow to bound a partial minute.
+    if (hm not in clock.TAPE or hm in ("11:30","15:00") or
+            anchor.get("settled") or anchor["as_of"][17:19]=="00"):
+        return
+    return clock.TAPE[clock.TAPE.index(hm)+1]
 
 
 def show(value,unit):
@@ -183,7 +216,7 @@ def change(value,base,unit):
     return ("增加" if delta>0 else "减少")+" "+amount+part
 
 
-def trace(current,other,tables,baseline,prior,key,scope,hm):
+def trace(current,other,pair,key,scope,hm):
     """A path only uses real measurements for the pair. A missing minute breaks the line."""
     if key not in ("amount","volume") or len(current)<3 or hm not in clock.TAPE:
         return []
@@ -191,28 +224,18 @@ def trace(current,other,tables,baseline,prior,key,scope,hm):
     indices=[clock.TAPE.index(t) for t in current if t<=hm and t in clock.TAPE]
     if len(indices)<3:
         return []
-    pair=[]
-    for ex,code in zip(("sh","sz"),clock.CODES):
-        if scope not in ("both",ex):
-            continue
-        curve=tables[code].get(prior)
-        if not clock.usable(curve,prior,ex,baseline):
-            pair=[]
-            break
-        pair.append(curve)
     result=[]
     for i,when in enumerate(clock.TAPE[:clock.TAPE.index(hm)+1]):
         if i<min(indices):
             continue
         a=point(current.get(when),key,scope)
-        b=point(other.get(when),key,scope)
-        if b is None and pair:
-            b=sum(seq[i][0 if key=="amount" else 1] for seq in pair)/scales
+        b=(sum(seq[i][0 if key=="amount" else 1] for seq in pair)/scales
+           if pair else point(other.get(when),key,scope))
         result.append([when,round(a,5) if a is not None else None,round(b,5) if b is not None else None])
     return result if sum(a is not None and b is not None for t,a,b in result)>=3 else []
 
 
-def reports(query,key,anchor,history,ref,curve):
+def reports(query,key,anchor,history,ref,curve,upper):
     title,unit,_=METRICS[key]
     stamp=anchor["as_of"][11:19]
     session=anchor["date"]
@@ -236,9 +259,17 @@ def reports(query,key,anchor,history,ref,curve):
         mean=statistics.fmean(observed)
         if expected>1 and n<2:
             continue
-        tag=label if n==expected else f"前 {expected} 日有读数的 {n} 日均值"
+        tag=label if n==expected else f"前 {expected} 日中可比的 {n} 日均值"
         desc=tag+("（"+rows[-1][0][5:]+"）" if expected==1 else "")
-        summaries.append(dict(label=tag,days=expected,observed=n,value=round(mean,7)))
+        base=dict(label=tag,days=expected,observed=n,value=round(mean,7))
+        summaries.append(base)
+        ends=[upper[d] for d,v in rows if v is not None and d in upper]
+        if len(ends)==n and (ceiling:=statistics.fmean(ends))>mean:
+            base["upper"]=round(ceiling,7)
+            if mean<=current<=ceiling:
+                statements.append(f"落在{desc}的分钟区间 {show(mean,unit)} 至 {show(ceiling,unit)} 内，暂不能判断增减")
+                continue
+            desc+="的分钟起点"
         statements.append(f"较{desc}"+change(current,mean,unit))
     heading=NAMES[query.scope]+title
     value=show(current,unit)
@@ -302,18 +333,15 @@ def compare(store,query,emit):
     for t in duplicates:
         del daily[t]
     tables={code:store.load(store.state/"relay/market-clock",code+".json") for code in clock.CODES}
-    # An already completed day can answer an earlier intraday question after
-    # backfill, but only with both minute curves checked for that session.
+    # Both sides of a completed comparison use the same minute boundary.
+    # A 10:30:58 live snapshot must never displace a verified 10:30:00 close.
     filled=False
-    if not anchor and (not trading or now.hour>=15) and set(query.metrics)<={"amount","volume"}:
+    if (not trading or now.hour>=15) and set(query.metrics)<={"amount","volume"}:
         at=query.hm or "15:00"
-        amounts=[reference(tables,daily.get(day),day,at,k,query.scope) for k in query.metrics]
-        if all(v is not None for v in amounts):
-            anchor={"date":day,"as_of":day+"T"+at+":00+08:00","settled":at=="15:00"}
-            for key,v in zip(query.metrics,amounts):
-                anchor[("trading" if query.scope=="both" else query.scope)+"_"+key]=v*1e8
-            current[at]=anchor
-            status="历史分钟累计"
+        if at in clock.TAPE and (curves:=paired(tables,daily.get(day),day,query.scope)):
+            current=close_rows(curves,day,query.scope)
+            anchor=current[at]
+            status="收盘累计" if at=="15:00" else "分钟累计"
             filled=True
     if not anchor:
         when=" "+query.hm if query.hm else ""
@@ -332,32 +360,39 @@ def compare(store,query,emit):
     if query.offset:
         days=days[-1:]
     emit("step",label="对齐交易日和沪深时点",detail=f"{day} {hm}，检查前 {len(days)} 个交易日")
-    archive={d:read_at(store,feed,d,now) for d in days}
+    turnover=bool(set(query.metrics)&{"amount","volume"})
+    pairs={d:paired(tables,daily.get(d),d,query.scope) if turnover else () for d in days}
+    # Do not open 60 snapshot files when verified curves contain all fields.
+    need_snapshots=not set(query.metrics)<={"amount","volume"} or hm not in clock.TAPE
+    archive={d:read_at(store,feed,d,now) if need_snapshots or not pairs[d] else {} for d in days}
     stamp=anchor["as_of"][11:19]
+    next_hm=other_end(hm,anchor) if turnover else None
     notes=[]
     sources=[]
     charts=[]
     kinds=set()
     for ref,key in enumerate(query.metrics,1):
         history=[]
+        upper={}
         for d in reversed(days):
-            values=archive[d].get(hm)
-            v=point(values,key,query.scope)
+            v=reading(pairs[d],hm,key)
             if v is not None:
-                kinds.add("snapshot")
-            if v is None and key in ("amount","volume"):
-                v=reference(tables,daily.get(d),d,hm,key,query.scope)
+                kinds.add("minute")
+                if next_hm:
+                    upper[d]=reading(pairs[d],next_hm,key)
+            else:
+                v=point(archive[d].get(hm),key,query.scope)
                 if v is not None:
-                    kinds.add("minute")
+                    kinds.add("snapshot")
             if v is None and hm=="15:00" and key not in ("amount","volume"):
                 v=breadth(daily.get(d,{}),key)
                 if v is not None:
                     kinds.add("breadth")
             history.append((d,v))
-        curve=trace(current,archive[days[0]],tables,daily.get(days[0]),days[0],key,query.scope,hm)
-        if curve:
+        curve=trace(current,archive[days[0]],pairs[days[0]],key,query.scope,hm)
+        if curve and pairs[days[0]]:
             kinds.add("minute")
-        text,card=reports(query,key,anchor,history,ref,curve)
+        text,card=reports(query,key,anchor,history,ref,curve,upper)
         notes.append(text)
         if card:
             charts.append(card)
@@ -375,8 +410,10 @@ def compare(store,query,emit):
                    else "该市场历史成交按 A 股分钟数据累计，含开盘集合竞价，剔除盘后交易。")
     if "breadth" in kinds:
         end.append("收盘涨跌家数取沪深 A 股日表，平盘计入占比分母。")
-    if not anchor.get("settled") and ("minute" in kinds or "snapshot" in kinds):
-        end.append(f"按 {hm} 这一分钟对齐，快照秒数可能不同。")
+    if next_hm and "minute" in kinds:
+        end.append(f"快照取 {stamp}。历史差额以 {hm} 整为基准，用 {hm} 到 {next_hm} 的累计范围判断方向。")
+    if not anchor.get("settled") and "snapshot" in kinds:
+        end.append(f"同分钟快照按 {hm} 对齐，秒数可能不同。")
     answer=header+"\n\n"+"\n\n".join(notes)+("\n\n"+"".join(end) if end else "")
     return answer,sources,dict(layout="clock",comparisons=charts) if charts else None
 

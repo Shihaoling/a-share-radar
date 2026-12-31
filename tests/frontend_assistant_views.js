@@ -94,3 +94,34 @@ assert.equal(bars[0].style.width,'100%');
 assert.equal(bars[1].style.width,'50%');
 assert.equal(distributions.descendants('av-bar-row')[0].children[2].textContent,'4.50%');
 assert.equal(distributions.descendants('av-bar-row')[2].children[2].textContent,'<0.01%');
+
+// Time comparisons can cover 60 sessions. Bounds are cumulative readings
+// at the two ends of a historical minute, never a synthetic second.
+{
+ const dates=Array.from({length:60},(_,i)=>[
+   new Date(Date.UTC(2026,7,i+1)).toISOString().slice(0,10),i===2?null:183
+ ]);
+ const record={ref:1,name:'沪深两市成交额',unit:'亿元',at:'10:30:36',minute:'10:30',
+   date:'2026-12-31',current:184,history:dates,
+   baselines:[{label:'前 60 日有读数的 59 日均值',days:60,observed:59,value:183,upper:186}],
+   trace:[['10:28',172,171],['10:29',175,177],['10:30',184,183]]};
+ const view=c=>({layout:'clock',comparisons:[c]});
+ assert.ok(context.clockReady(view(record)));
+ for(const change of [{history:[['2026-07-01',9],...dates]},{baselines:[{...record.baselines[0],upper:180}]},
+                       {baselines:[{...record.baselines[0],days:61}]},{trace:[['10:40',12,23]]}]){
+   assert.equal(context.clockReady(view({...record,...change})),false);
+ }
+ const ctx={node,inline:()=>{}};
+ const card=context.clockCard(ctx,record);
+ assert.equal(card.descendants('av-clock-row')[0].children.at(-1).textContent,'区间内');
+ const plot=card.descendants('av-clock-plot')[0];
+ assert.match(plot.attrs['aria-valuetext'],/分钟区间 183.00 – 186.00/);
+ assert.equal(plot.attrs['aria-valuemax'],'60');
+ plot.handlers.keydown({key:'Home',preventDefault(){}});
+ assert.equal(plot.attrs['aria-valuenow'],'0');
+ card.descendants('av-clock-modes')[0].children[1].handlers.click();
+ assert.equal(plot.attrs['aria-valuemax'],'2');
+ assert.match(plot.attrs['aria-valuetext'],/10:30/);
+ card.descendants('av-clock-row')[0].handlers.click();
+ assert.equal(plot.attrs['aria-valuenow'],'60');
+}
