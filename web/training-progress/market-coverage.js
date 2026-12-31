@@ -57,18 +57,78 @@
     }
     if(full.length!==a.days||full.sort()[0]!==a.first||full.at(-1)!==a.last||
        result.size-full.length!==(a.sh_sz_only??0))return new Map();
-    const z=a.progress;
-    if(z&&day(z.day)&&stamp(z.checked_at)&&nat(z.eligible)&&nat(z.verified,z.eligible)&&z.verified<z.eligible&&!result.has(z.day)){
-      result.set(z.day,{status:'partial',n:z.verified,total:z.eligible});
-    }
+    for(const {d,n,total,held} of pendingDays(a))result.set(d,{status:"partial",n,total,held});
     return result;
   }
   function minuteText(d){
     const row=books.get(d);
     if(!row)return '历史分时 暂无完整归档回执';
-    if(row.status==='partial')return '历史分时 已核验 '+fmt(row.n)+' / '+fmt(row.total)+' 只，还差 '+fmt(row.total-row.n)+' 只';
+    if(row.status==='partial')return '历史分时 已核验 '+fmt(row.n)+' / '+fmt(row.total)+' 只，还差 '+fmt(row.total-row.n)+' 只'+holdText(row);
     if(row.status==='venues')return '历史分时 沪深 '+fmt(row.n)+' 只可回看，北交所待复核';
     return '历史分时 '+fmt(row.n)+' 只可回看，共 '+fmt(row.n*240)+' 条';
+  }
+  // Already published dates are authoritative, including SH/SZ-only books.
+  function pendingDays(a){
+    if(!a)return [];
+    const other=Array.isArray(a.other_days)&&a.other_days.length<=2?a.other_days:[];
+    const seen=new Set(Array.isArray(a.sessions)?a.sessions.slice(0,60).map(r=>r?.[0]):[]);
+    const items=[];
+    for(const row of [a.progress,...other]){
+      if(!row||!day(row.day)||seen.has(row.day)||!stamp(row.checked_at)||
+        row.checked_at.slice(0,10)<row.day||!nat(row.eligible)||!nat(row.verified,row.eligible)||row.verified===row.eligible)continue;
+      const {verified:n,eligible:total,day:d}=row,rest=total-n;
+      const held=nat(row.unmatched_closes,rest)?row.unmatched_closes:0;
+      items.push({d,n,total,rest,held});
+      seen.add(d);
+    }
+    return items;
+  }
+  function holdText(row){
+    return row.held?' 北交所 '+fmt(row.held)+' 只待复核收盘价':'';
+  }
+  function focusReceipt(d,event){
+    const i=days.findIndex(row=>row[0]===d);
+    if(i<0||get('stock-view').hidden)return;
+    receiptPointer={x:event.clientX,y:event.clientY};
+    select(i);
+    track.focus({preventScroll:true});
+    const box=get('day-proof').getBoundingClientRect();
+    if(box.bottom>innerHeight-32||box.top<10){
+      get('day-proof').scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+    }
+  }
+  function queueRows(rows,active){
+    const host=get('queue');
+    if(!host)return;
+    const old=new Map(Array.from(host.children,b=>[b.dataset.day,b]));
+    rows.forEach(({d,n,total,rest,held},idx)=>{
+      let b=old.get(d);
+      if(!b){
+        b=document.createElement('button');
+        b.type='button';
+        b.dataset.day=d;
+        const date=document.createElement('time');
+        date.dateTime=d;
+        date.textContent=d.slice(5);
+        const rail=document.createElement('span');
+        rail.className='mk-fill';rail.setAttribute('aria-hidden','true');
+        rail.append(document.createElement('i'));
+        b.append(date,document.createElement('span'),document.createElement('span'),rail);
+        b.addEventListener('click',e=>focusReceipt(d,e));
+      }
+      old.delete(d);
+      const label=fmt(n)+' / '+fmt(total)+' 只',info=held===rest?'收盘复核 '+fmt(rest):'待核 '+fmt(rest);
+      b.disabled=!active?.some(s=>s[0]===d);
+      b.toggleAttribute('data-held',held===rest);
+      b.setAttribute('aria-label',d+' 已核验 '+label+'，还差 '+fmt(rest)+' 只'+holdText({held})+(b.disabled?'':'。查看这一天'));
+      b.title=b.getAttribute('aria-label');
+      if(b.children[1].textContent!==label)b.children[1].textContent=label;
+      if(b.children[2].textContent!==info)b.children[2].textContent=info;
+      b.lastElementChild.firstElementChild.style.transform='scaleX('+(n/total)+')';
+      if(host.children[idx]!==b)host.insertBefore(b,host.children[idx]||null);
+    });
+    for(const b of old.values())b.remove();
+    host.hidden=!rows.length;
   }
   function markBooks(){
     const visible=books.size>0;
@@ -202,11 +262,14 @@
         const extra=nat(a.sh_sz_only,60-a.days)?a.sh_sz_only:0;
         text('archive-dates','全市场可回看 '+a.days+' / '+a.capacity+' 个交易日');
         activity(a.activity);
-        const z=a.progress;
-        text('archive-progress',z&&day(z.day)&&stamp(z.checked_at)&&nat(z.eligible)&&nat(z.verified,z.eligible)&&z.verified<z.eligible
-          ?z.day.slice(5)+' 已核对 '+fmt(z.verified)+' / '+fmt(z.eligible)+' 只，待核 '+fmt(z.eligible-z.verified)+' 只'
-          :a.first+' 至 '+a.last+(a.days<60?' 盘后继续核对早期记录':''));
-        if(extra)text('archive-progress',get('archive-progress').textContent+'。另有 '+extra+' 天沪深已可回看，北交所收盘价待核。');
+        const rows=pendingDays(a);
+        queueRows(rows,h?.stocks?.sessions);
+        const messages=[];
+        if(!rows.length)messages.push(a.first+' 至 '+a.last+(a.days<60?' 盘后继续核对早期记录':''));
+        if(extra)messages.push('另有 '+extra+' 天沪深已可回看，北交所收盘价待复核');
+        if(rows.length&&!get('queue'))messages.push(rows.map(x=>x.d+' 已核验 '+fmt(x.n)+' / '+fmt(x.total)+' 只').join(' '));
+        text('archive-progress',messages.join('。'));
+        get('archive-progress').hidden=!messages.length;
       }
       text('min-check',when(m.checked_at)+' 核验');
     }
@@ -233,8 +296,16 @@
     const rect=track.getBoundingClientRect();
     select(Math.floor((event.clientX-rect.left)/rect.width*days.length));
   }
-  track.addEventListener('pointerdown',pick);
-  track.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons)pick(e);},{passive:true});
+  let receiptPointer=null;
+  track.addEventListener('pointerdown',e=>{receiptPointer=null;pick(e);});
+  track.addEventListener('pointermove',e=>{
+    // WebKit may retarget a stationary mouse as the slider scrolls under it.
+    // Returning to a date must not turn a layout change into a selection.
+    if(e.pointerType!=='mouse'&&!e.buttons)return;
+    if(receiptPointer&&!e.buttons&&Math.abs(receiptPointer.x-e.clientX)<1&&Math.abs(receiptPointer.y-e.clientY)<1)return;
+    receiptPointer=null;
+    pick(e);
+  },{passive:true});
   track.addEventListener('keydown',e=>{
     const next={ArrowLeft:pointer-1,ArrowDown:pointer-1,ArrowRight:pointer+1,ArrowUp:pointer+1,
       Home:0,End:days.length-1,PageDown:pointer-5,PageUp:pointer+5};

@@ -389,7 +389,16 @@ def report(db,folder,now):
             continue
         n,done=counts(db,day)
         if n==eligible:
-            items.append(dict(day=day,verified=done,eligible=n,reason=reason))
+            item=dict(day=day,verified=done,eligible=n,reason=reason)
+            # A day marked reading may have only pending Beijing close checks.
+            # Count unresolved jobs, never an inferred missing-price total.
+            if done<n:
+                held=db.execute("""SELECT count(*) FROM close_issues i
+                    JOIN jobs j ON i.day=j.day AND i.code=j.code
+                    WHERE i.day=? AND i.code LIKE '%.BJ' AND j.body IS NULL""",(day,)).fetchone()[0]
+                if 0<held<=n-done:
+                    item["unmatched_closes"]=held
+            items.append(item)
     changes=db.execute("SELECT at,added FROM verified_batches ORDER BY at DESC LIMIT 800").fetchall()
     publish(folder/STATUS,dict(version=1,checked_at=now.isoformat(timespec="seconds"),
                                in_progress=items,batches=changes[::-1]))

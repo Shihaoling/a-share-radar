@@ -98,6 +98,40 @@ class PublicReceipts(unittest.TestCase):
             row.clear()
             row.update(old)
 
+    def test_parallel_read_and_rechecks_have_separate_public_receipts(self):
+        from unittest.mock import patch
+        path=self.root/"asset-research/minute-books/catchup.json"
+        old="2026-12-21"
+        work="2026-12-18"
+        draft=[dict(day=old,verified=5338,eligible=5575,unmatched_closes=237,
+                    reason="reading",raw_codes=["920000.BJ"],retry="private_retry"),
+               dict(day=work,verified=312,eligible=5578,reason="reading")]
+        def read(rows):
+            write_snapshot(path,dict(version=1,checked_at=STAMP,in_progress=rows))
+            with patch("stock_minute_books.books",return_value={DAY:dict(stocks=5560,eligible=5560)}):
+                return self.show()["minutes"]["archive"]
+        a=read(draft)
+        self.assertEqual(a["progress"]["day"],work)
+        self.assertEqual(a["other_days"],[dict(day=old,verified=5338,eligible=5575,checked_at=STAMP,unmatched_closes=237)])
+        for private in ["920000.BJ","private_retry","reading","raw_codes"]:
+            self.assertNotIn(private,self.dest.read_text())
+        for day,found in ((old,"北交所 237 只"),(work,"312 / 5,578")):
+            self.assertIn(found,coverage.date_receipt(a,day,NOW))
+        text=str(coverage.answer(Published(NOW,self.root,self.root/"site"),"股票分钟数据补齐了吗？"))
+        for word in (work,old,"5,338 / 5,575","北交所 237 只","312 / 5,578"):
+            self.assertIn(word,text)
+        for n in (True,"237",238,-1):
+            a=read([dict(draft[0],unmatched_closes=n),draft[1]])
+            self.assertNotIn("unmatched_closes",str(a))
+        a=read(draft+[dict(draft[0],verified=10)])
+        self.assertEqual(len(a["other_days"]),1)
+        a=read([dict(draft[1],day=DAY),draft[0]])
+        self.assertEqual(a["progress"]["day"],old)
+        self.assertNotIn("other_days",a)
+        a=read(draft*2)
+        self.assertNotIn("progress",a)
+        self.assertNotIn("other_days",a)
+
     def test_real_transfer_activity_independent_of_poll_and_open_day(self):
         from unittest.mock import patch
         at=int(NOW.timestamp())

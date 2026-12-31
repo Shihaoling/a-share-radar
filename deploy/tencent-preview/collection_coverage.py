@@ -180,12 +180,9 @@ def date_receipt(archive,d,now):
                     if count==total:
                         return f"全市场 {count:,} 只已归档，每只 240 个交易分钟，共 {count*240:,} 条，可回看。"
                     return f"沪深 {count:,} 只已归档，共 {count*240:,} 条。北交所仍在复核，尚未完整开放。"
-    progress=archive.get("progress")
-    if isinstance(progress,dict) and progress.get("day")==d:
-        n,total=progress.get("verified"),progress.get("eligible")
-        if (natural(total) and natural(n,total) and n<total
-                and (when:=timestamp(progress.get("checked_at"),now)) and when[:10]>=d):
-            return f"截至 {when[5:10]} {when[11:16]}，已核验 {n:,} / {total:,} 只，还差 {total-n:,} 只。整日尚未开放。"
+    for trade_day,when,description in public_pending(archive,now):
+        if trade_day==d:
+            return f"截至 {when[5:10]} {when[11:16]}，{description}整日尚未开放。"
     return "暂未找到这一天的完整归档回执。"
 
 
@@ -232,22 +229,62 @@ def day_answer(store,text,m,h,want_minutes,want_flows):
     return "\n\n".join(lines),[dict(ref=1,label="数据采集进度",href="/training-progress/",date=d,count=1)],None
 
 
-def catchup(info,idx,now):
-    """Only the aggregate counters for an unfinished session can leave the staging area."""
-    if not isinstance(info,dict) or info.get("version")!=1:
-        return
+def pending_days(info,idx,now,*,published=()):
+    """Expose only aggregate counters. Rechecks may overlap newer writes."""
+    if not isinstance(info,dict) or info.get("version")!=1 or not idx:
+        return []
     rows=info.get("in_progress")
     checked=timestamp(info.get("checked_at"),now)
     if not checked or not isinstance(rows,list) or not 1<=len(rows)<=3:
-        return
-    # A day awaiting the second closing review must not obscure a fresh day.
-    for row in sorted(rows,key=lambda r:not isinstance(r,dict) or r.get("reason")!="reading"):
+        return []
+    result=[]
+    seen=set(idx).union(published)
+    for row in rows:
         if not isinstance(row,dict):
             continue
         d,n,total=row.get("day"),row.get("verified"),row.get("eligible")
-        if (session(d,now) and d<max(idx) and d not in idx and natural(total) and total
+        if not (session(d,now) and d<max(idx) and d not in seen and natural(total) and total
                 and natural(n,total) and n<total and checked[:10]>=d):
-            return dict(day=d,verified=n,eligible=total,checked_at=checked)
+            continue
+        seen.add(d)
+        out=dict(day=d,verified=n,eligible=total,checked_at=checked)
+        closes=row.get("unmatched_closes")
+        if natural(closes,total-n) and closes:
+            out["unmatched_closes"]=closes
+        # Retain a single primary row for older readers, favouring days with
+        # more than just pending closing comparisons. Never infer a write.
+        later=out.get("unmatched_closes")==total-n
+        result.append((later,row.get("reason")!="reading",out))
+    return [out for _,_,out in sorted(result,key=lambda item:item[:2])]
+
+
+def catchup(info,idx,now):
+    return next(iter(pending_days(info,idx,now)),None)
+
+
+def public_pending(archive,now):
+    """A single validated stream for both overview and date-specific answers."""
+    extra=archive.get("other_days",[])
+    if not isinstance(extra,list) or len(extra)>2:
+        extra=[]
+    seen=set()
+    for row in [archive.get("progress"),*extra]:
+        if not isinstance(row,dict):
+            continue
+        d,n,total=row.get("day"),row.get("verified"),row.get("eligible")
+        if not session(d,now) or d in seen or not natural(total) or not natural(n,total) or n>=total:
+            continue
+        checked=timestamp(row.get("checked_at"),now)
+        if not checked or checked[:10]<d:
+            continue
+        seen.add(d)
+        rest=total-n
+        held=row.get("unmatched_closes")
+        note=""
+        if natural(held,rest) and held:
+            note=(f"北交所 {held:,} 只的收盘价待复核。" if held==rest
+                  else f"其中北交所 {held:,} 只的收盘价待复核。")
+        yield d,checked,f"已核验 {n:,} / {total:,} 只，还差 {rest:,} 只。"+note
 
 
 def archive_activity(info,now):
@@ -335,8 +372,11 @@ def project(state,now):
             if paired and len(idx)+len(paired)<=archive.N:
                 m["archive"]["sh_sz_only"]=len(paired)
             pending=load(private/archive.FOLDER/"catchup.json")
-            if item:=catchup(pending,idx,now):
-                m["archive"]["progress"]=item
+            work=pending_days(pending,idx,now,published=(row[0] for row in (rows or [])))
+            if work:
+                m["archive"]["progress"]=work[0]
+            if len(work)>1:
+                m["archive"]["other_days"]=work[1:]
             if activity:=archive_activity(pending,now):
                 m["archive"]["activity"]=activity
         data["minutes"]=m
@@ -408,11 +448,9 @@ def answer(store,text):
                 extra=a.get("sh_sz_only")
                 if extra and natural(extra,60-a["days"]):
                     line+=f"其中 {extra} 天沪深已可回看，北交所的收盘价仍在复核。"
-            if isinstance(a,dict) and isinstance(p:=a.get("progress"),dict):
-                last=timestamp(p.get("checked_at"),store.now)
-                if (session(p.get("day"),store.now) and natural(p.get("eligible"))
-                        and natural(p.get("verified"),p["eligible"]) and p["verified"]<p["eligible"] and last):
-                    line+=f"截至 {last[5:10]} {last[11:16]}，{p['day']} 已核验 {p['verified']:,} / {p['eligible']:,} 只，还差 {p['eligible']-p['verified']:,} 只，核齐后开放回看。"
+            if isinstance(a,dict):
+                for trading,last,description in public_pending(a,store.now):
+                    line+=f"\n\n截至 {last[5:10]} {last[11:16]}，{trading} {description}"
             if isinstance(a,dict) and (recent:=activity_text(a.get("activity"),store.now,charts=charts)):
                 lines.append(recent)
             lines.append(line)

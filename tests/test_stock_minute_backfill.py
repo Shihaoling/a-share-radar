@@ -396,6 +396,10 @@ class Backfill(unittest.TestCase):
         self.sweep(request=response,now=start)
         self.assertEqual(self.db.execute("SELECT count(*) FROM pauses").fetchone(),(0,))
         self.assertEqual(self.db.execute("SELECT count(*) FROM close_issues").fetchone(),(6,))
+        f.report(self.db,self.out,start)
+        rows=json.loads((self.out/f.STATUS).read_text())["in_progress"]
+        self.assertEqual(rows[0]["unmatched_closes"],6)
+        self.assertNotIn(".BJ",json.dumps(rows))
         self.assertEqual(self.db.execute("SELECT after,reason FROM sessions").fetchone(),
                          (int(start.timestamp())+2100,"close_review"))
         self.assertIsNone(self.plan(int(start.timestamp())+100))
