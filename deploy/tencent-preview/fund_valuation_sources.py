@@ -14,6 +14,7 @@ from otc_funds import Client as BaseClient, dated, publish_disclosures
 from pipeline.calendar import shanghai_now
 from pipeline.funds import _rows, _Failure
 from relay_common import relay_guard
+from history_cadence import share_night_slot
 import fund_nav_cache as nav_cache
 
 CACHE = STATE / "fund-valuations/cache"
@@ -47,6 +48,10 @@ def fetch(api, params):
     transient = {"budget_exhausted","transport_error","shared_spacing","adaptive_spacing","local_rate_limit",
                  "rate_limited","upstream_cooldown","invalid_payload","gate_unavailable"}
     for attempt in range(6):
+        # Wait between pages, never while holding the relay lock or spending
+        # the transfer timeout. Existing priorities, offsets and limits apply.
+        if api=="fund_portfolio" and (gate:=os.getenv("RADAR_SERVICE_GATE_FILE")):
+            share_night_slot(Path(gate),shanghai_now,time.sleep,archive=True)
         client = Client(load_token(),
                         {"max_requests":1, "timeout_seconds":30, "budget_seconds":120}, shanghai_now())
         if api == "fund_portfolio":

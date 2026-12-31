@@ -609,6 +609,11 @@ def fill_directory(db, token, clock=shanghai_now):
     if float(meta(db,"pause_until","0"))>now.timestamp() or gate_state(API)[0]>0:
         return
     wait = float(meta(db,"next_request","0")) - now.timestamp()
+    # The two-exchange reference can be due three or seven minutes after
+    # its previous attempt. Signal one tick ahead only for a real backlog.
+    if ((now.hour>=22 or now.hour<7) and now.minute%10 in (5,8)
+            and wait<=60 and market_clock.history_due(folder,now)):
+        publish(STATE/"relay/sector-minute-window.json",{"pending_at":now.timestamp()})
     if wait > 1.2:
         return
     if wait > 0:

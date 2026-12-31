@@ -130,6 +130,30 @@ class DirectoryMinutes(unittest.TestCase):
         self.assertEqual(q["previous_session"]["trade_date"],DAY)
         self.assertEqual(len(q["previous_session"]["points"]),242)
 
+    def test_advance_hint_never_makes_a_reference_call_or_bypasses_cooldown(self):
+        from contextlib import ExitStack
+        db=sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(recovery.SCHEMA)
+        now=NOW.replace(hour=0,minute=5,second=55)
+        with ExitStack() as stack:
+            for name,value in dict(STATE=self.root,SOURCE=self.root/"dashboard.json",credential_matches=lambda _:True).items():
+                stack.enter_context(patch.object(recovery,name,value))
+            client=stack.enter_context(patch.object(recovery,"DirectoryClient"))
+            stack.enter_context(patch.object(repair,"step",return_value=None))
+            gate=stack.enter_context(patch.object(recovery,"gate_state",return_value=(90,0,"cooldown")))
+            due=stack.enter_context(patch.object(recovery.market_clock,"history_due",return_value=None))
+            path=self.root/"relay/sector-minute-window.json"
+            recovery.fill_directory(db,"stub",lambda:now)
+            self.assertFalse(path.exists())
+            gate.return_value=(0,0,"")
+            recovery.fill_directory(db,"stub",lambda:now)
+            self.assertFalse(path.exists())
+            due.return_value=("399107.SZ",["2026-12-22"],["2026-12-22"])
+            recovery.fill_directory(db,"stub",lambda:now)
+            self.assertEqual(json.loads(path.read_bytes())["pending_at"],now.timestamp())
+            client.assert_not_called()
+
     def test_worker_shares_index_budget_and_sets_a_short_directory_marker(self):
         from contextlib import ExitStack
         publish(self.root/"sector-catalog.json",{"schema_version":1,"items":[{"code":A},{"code":B}]})

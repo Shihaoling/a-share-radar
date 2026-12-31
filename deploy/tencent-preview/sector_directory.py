@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from pipeline.calendar import is_trading_day, market_session, next_trading_day, previous_trading_day, shanghai_now
 from pipeline.data_service import primary_token, gate_state, _read as read_gate
-from history_cadence import archive_interval, flow_waiting, repair_turn, release_window_delay, slow_history_feeds
+from history_cadence import archive_interval, night_wait, flow_waiting, repair_turn, release_window_delay, slow_history_feeds
 from pipeline.stock_api import FIELDS, _Client, _Failure
 from intraday_chart import archive_heat
 from closing_universe import MEMBERSHIP_FILE, roster as listings_for_day
@@ -650,6 +650,8 @@ class Directory:
             return 0
         if delay := release_window_delay(now):
             return min(4,delay)
+        if seconds<40 and (delay := night_wait(now,self.minute_window.parent)):
+            return delay
         # A membership request can wait six seconds under the shared lock.
         # Reserve the index worker's :55 slot only while it has a real batch.
         if 42 <= seconds < 57:

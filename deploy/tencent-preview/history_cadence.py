@@ -1,4 +1,5 @@
 """Cheap preflight for a completed history scan. No access to credentials or the network."""
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone, time
 import json
 from pathlib import Path
@@ -36,7 +37,53 @@ def flow_waiting(now, gate):
         return False
 
 
-def share_night_slot(gate,clock,pause):
+@contextmanager
+def history_turn(state, publish):
+    """Tell background members and portfolio pages about an actual queued read.
+
+    The cycle collector already serializes writers. Never acquire a relay
+    lock here. Loss of an advisory file cannot prevent normal admission.
+    """
+    path=Path(state)/"relay/night-history-turn.json"
+    sent=False
+    def announce(now):
+        nonlocal sent
+        if sent or 7<=now.hour<22 or not 2<=now.second<40:
+            return
+        try:
+            publish(path,{"at":now.timestamp()})
+            sent=True
+        except OSError:
+            pass
+    try:
+        yield announce
+    finally:
+        if sent:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def night_wait(now, relay):
+    """Short, advisory yield. Ignore a stuck worker after its own slot."""
+    if 7<=now.hour<22:
+        return 0
+    seconds=now.second+now.microsecond/1_000_000
+    def fresh(name,key,ttl):
+        try:
+            t=json.loads((Path(relay)/name).read_bytes())[key]
+            return type(t) in (int,float) and 0<=now.timestamp()-t<ttl
+        except (OSError,ValueError,TypeError,KeyError):
+            return False
+    if 2<=seconds<40 and fresh("night-history-turn.json","at",34):
+        return min(3,40-seconds)
+    if 42<=seconds<57 and fresh("sector-minute-window.json","pending_at",128):
+        return min(3,57-seconds)
+    return 0
+
+
+def share_night_slot(gate,clock,pause,*,archive=False):
     """Let an ongoing moneyflow page finish between background holder pages.
 
     Never park a live or closing request, hold a relay lock while waiting, or
@@ -44,7 +91,8 @@ def share_night_slot(gate,clock,pause):
     """
     for _ in range(28):
         when=clock()
-        if 8<=when.hour<19 or not flow_waiting(when,gate):
+        if (8<=when.hour<19 or not (flow_waiting(when,gate) or
+                archive and night_wait(when,Path(gate).parent))):
             return
         pause(2)
 

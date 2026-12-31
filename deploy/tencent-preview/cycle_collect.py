@@ -31,7 +31,7 @@ from research_valuation import read_packet
 import market_directory
 from cycle_priorities import cache_stock_values, focused_funds, dispersed, representative_stocks
 import etf_minutes
-from history_cadence import flow_waiting, repair_turn, SECTOR_RELEASES, SECTOR_RECHECKS, archive_interval, slow_history_feeds
+from history_cadence import history_turn, flow_waiting, repair_turn, SECTOR_RELEASES, SECTOR_RECHECKS, archive_interval, slow_history_feeds
 
 PUBLIC = STATE / "quote-output"
 NAV_PAGE = 3900
@@ -908,7 +908,7 @@ def identify(db,now):
     publish(ARCHIVE/"status.json", {"checked":now.isoformat(timespec="seconds"), "stats":values})
 
 
-def collect(db,seconds=52):
+def collect(db,seconds=52,*,announce=None):
     deadline=monotonic()+seconds
     now=shanghai_now()
     flush_due(db,now)
@@ -972,6 +972,8 @@ def collect(db,seconds=52):
             disabled.add(job.feed)
             current,waiting=waiting,None
             continue
+        if announce and job.feed in ("daily","daily_basic"):
+            announce(now)
         if gap>0:
             if monotonic()+gap+.2>=deadline:
                 break
@@ -1070,7 +1072,8 @@ def run():
                         print("valuation local",count,flush=True)
                 except (OSError,ValueError,sqlite3.Error) as exc:
                     print("valuation merge deferred",type(exc).__name__,flush=True)
-            collect(db)
+            with history_turn(STATE,publish) as announce:
+                collect(db,announce=announce)
             # A separate, bounded local cache after higher-priority collection.
             # No source writes, private request slots or new systemd services.
             if (now.hour>=19 or now.hour<7) and now.minute%15==7:

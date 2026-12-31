@@ -113,6 +113,16 @@ class Backfill(unittest.TestCase):
              patch.object(worker.ArchiveClient,"request_primary",side_effect=AssertionError("active flows first")):
             worker.spare_stock_minutes(self.root,NOW)
             self.assertFalse((self.out/f.DB).exists())
+    def test_turn_is_advertised_only_while_a_real_page_waits(self):
+        hint=self.root/"relay/night-history-turn.json"
+        def page(now,params):
+            self.assertTrue(hint.is_file())
+            return self.request(now,params)
+        f.run(self.root,NOW,page,lambda now:(0,0),clock=lambda:NOW)
+        self.assertEqual(len(self.calls),2)
+        self.assertFalse(hint.exists())
+        self.assertTrue((self.out/(DAY+".sqlite3")).is_file())
+
     def test_warm_gate_and_disk_guard(self):
         from types import SimpleNamespace
         with patch("shutil.disk_usage",return_value=SimpleNamespace(free=200)):

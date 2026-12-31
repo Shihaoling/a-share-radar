@@ -103,6 +103,20 @@ class ConstituentsTests(unittest.TestCase):
             db.execute("UPDATE jobs SET due=? WHERE code=?",(stamp+60,PRICE))
             self.assertEqual(self.store.scheduling(db,stamp,{"ths_member"})["code"],INDEX)
 
+    def test_first_batch_can_resume_without_a_recent_success(self):
+        now=datetime.fromisoformat("2027-01-01T00:02:06+08:00")
+        delay=self.store.history_delay
+        job={"code":TOTAL,"requested":0}
+        hint=self.root/"relay/night-history-turn.json"
+        directory.publish(hint,{"at":now.timestamp()})
+        with patch.object(directory,"read_gate",return_value={}):
+            self.assertEqual(delay(job,now),3)
+            self.assertFalse(delay(job,now+timedelta(seconds=34)))
+            self.assertFalse(delay(dict(job,requested=1),now))
+            self.assertFalse(delay(dict(job,code="@daily"),now))
+            hint.unlink()
+            self.assertFalse(delay(job,now))
+
     def test_reserved_minute_only_for_recent_batch_and_never_for_requested_jobs(self):
         now=datetime.fromisoformat("2026-12-21T20:26:53+08:00")
         job={"code":"885959.TI","requested":0}

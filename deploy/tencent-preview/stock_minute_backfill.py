@@ -19,7 +19,7 @@ import zlib
 
 from pipeline.calendar import shanghai_now
 from pipeline.stock_api import _Failure
-from history_cadence import archive_interval,release_window_delay
+from history_cadence import archive_interval,release_window_delay,history_turn
 from relay_quotes import publish
 from stock_minute_recovery import BATCH_SIZE,checked_minutes
 import stock_minute_books as books
@@ -253,7 +253,7 @@ def report(db,folder,now):
     publish(folder/STATUS,dict(version=1,checked_at=now.isoformat(timespec="seconds"),in_progress=items))
 
 
-def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep,budget=34):
+def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep,budget=34,announce=None):
     """No retries inside a turn. Only ordinary shared admission can authorize a start."""
     deadline=time.monotonic()+min(budget,34)
     if db.execute("SELECT 1 FROM pauses WHERE until>?",(now.timestamp(),)).fetchone():
@@ -285,6 +285,8 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
                 cool,gap=gate(stamp)
                 if cool:
                     return
+                if announce:
+                    announce(stamp)
                 if gap<=0:
                     break
                 if not math.isfinite(gap) or gap>6.5 or time.monotonic()+gap+.25>deadline-2:
@@ -344,7 +346,8 @@ def run(state,now,request,gate,*,clock=shanghai_now,pause=time.sleep):
         db.executescript(SCHEMA)
         before=db.total_changes
         try:
-            sweep(state,now,db,folder,request,gate,clock=clock,pause=pause)
+            with history_turn(state,publish) as announce:
+                sweep(state,now,db,folder,request,gate,clock=clock,pause=pause,announce=announce)
         finally:
             if db.total_changes>before:
                 report(db,folder,clock())
