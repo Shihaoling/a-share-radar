@@ -770,6 +770,52 @@ class UsageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usage.workspace_liquidity({"schema_version":1,"items":{"stock:000001.SZ":{}}})
 
+    def test_synchronized_sw_closes_without_room_for_private_or_stale_fields(self):
+        folder=self.state/"request-usage"
+        folder.mkdir(exist_ok=True,parents=True)
+        compact=folder/"public-index-market.json"
+        source=self.state/"daily.json"
+        catalog=folder/"ths-sector-catalog.json"
+        codes=[str(801010+10*i)+".SI" for i in range(31)]
+        days=["2026-12-29","2026-12-30","2026-12-31"]
+        intro=[dict(code=c,kind="L1",intro="公开说明",internal="secret") for c in codes]
+        catalog.write_text(json.dumps(dict(sw_items=intro)))
+        row=lambda c,d:dict(date=d,ts_code=c,provider="stock_api",api="sw_daily",as_of=d+"T15:00:00+08:00",
+                            close=123,change_pct=-2.0,market_cap_cny=8900,complete=True,internal="secret")
+        bars={c:{d:row(c,d) for d in days} for c in codes}
+        daily=dict(source="sxdata_daily",schema_version=1,trade_date=days[-1],bars=bars,daily_revision="1"*64)
+        compact.write_text(json.dumps(dict(source="sxdata_daily",daily_revision="1"*64)))
+        dep=usage.workspace_dependency(folder,folder)
+        overview=dict(schema_version=1,market=[],sectors=[
+             dict(id=c,taxonomy="SW2021",level="L1",history=[],name="板块") for c in codes])
+        def project():
+            source.write_text(json.dumps(daily))
+            return usage.workspace_boards(overview,source,catalog,dep)
+        result=project()
+        self.assertEqual(result["sw_revision"],"1"*64)
+        self.assertEqual(result["sw_date"],days[-1])
+        self.assertNotIn("secret",str(result))
+        for i,s in enumerate(result["sectors"]):
+            self.assertEqual([b["date"] for b in s["history"]],days[-2:])
+            self.assertEqual(s["daily_quote"]["price"],123)
+            self.assertEqual(s["daily_quote"]["quote_date"],days[-1])
+            self.assertEqual(s["market_cap"],8900)
+            self.assertEqual(s["intro"],"公开说明")
+            self.assertFalse(overview["sectors"][i]["history"])
+        original=bars[codes[-1]][days[-1]]
+        for damaged in (dict(close=None),dict(api="unknown"),dict(ts_code=codes[0]),dict(change_pct=True),
+                        dict(complete=False),dict(as_of=days[-2]+"T15:00:00+08:00"),dict(market_cap_cny=0)):
+            bars[codes[-1]][days[-1]]={**original,**damaged}
+            self.assertEqual(project(),overview)
+        bars[codes[-1]][days[-1]]=original
+        daily["daily_revision"]="2"*64
+        self.assertEqual(project(),overview)
+        daily["daily_revision"]="1"*64
+        catalog.write_text(json.dumps(dict(sw_items=intro[:-1])))
+        self.assertEqual(project(),overview)
+        self.assertNotEqual(usage.workspace_dependency(folder,folder),dep)
+        self.assertEqual(usage.workspace_boards(overview,source,catalog,None),overview)
+
     def test_index_session_keeps_raw_observations_and_no_unrelated_symbols(self):
         points = [["2026-12-24T09:31:00+08:00", 3456.18]]
         hsi = {"id": "HKTECH", "market": "HK", "history": [{"date": "2026-12-23", "close": 3450}]}

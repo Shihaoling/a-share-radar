@@ -1016,6 +1016,86 @@ def workspace_view(overview):
     return {**overview, "sectors": [recent(board) for board in overview["sectors"]]}
 
 
+@lru_cache(maxsize=1)
+def daily_version(compact,version):
+    """A foreign intraday tick must not re-project the domestic workspace."""
+    packet=json.loads(compact.read_bytes())
+    digest=packet.get("daily_revision")
+    if (packet.get("source")=="sxdata_daily" and isinstance(digest,str)
+            and re.fullmatch("[0-9a-f]{64}",digest)):
+        return digest
+
+
+def workspace_dependency(folder,site):
+    compact=folder/"public-index-market.json"
+    try:
+        digest=daily_version(compact,file_version(compact))
+        if digest:
+            return digest,file_version(site/"ths-sector-catalog.json")
+    except (OSError,TypeError,ValueError,AttributeError):
+        pass
+
+
+def workspace_boards(overview,source,catalog,dep):
+    """Pair the 31 SW level-one entries with two verified closes and introductions.
+
+    Work on copies. A changed input, partial coverage or an old projection
+    retains the regular full daily and directory reads in the browser.
+    """
+    view=workspace_view(overview)
+    if not dep:
+        return view
+    try:
+        revision,version=dep
+        packet=json.loads(source.read_bytes())
+        day=packet["trade_date"]
+        if (packet.get("schema_version")!=1 or packet.get("source")!="sxdata_daily"
+                or revision!=packet.get("daily_revision") or date.fromisoformat(day).isoformat()!=day):
+            return view
+        items=json.loads(catalog.read_bytes())["sw_items"]
+        if file_version(catalog)!=version or len(items)!=31:
+            return view
+        meta={s["code"]:s["intro"] for s in items if s.get("kind")=="L1"}
+        sectors=[s for s in view["sectors"] if s.get("taxonomy")=="SW2021" and s.get("level")=="L1"]
+        if len(sectors)!=31 or len(meta)!=31 or {s["id"] for s in sectors}!=set(meta):
+            return view
+        prepared=[]
+        for sector in sectors:
+            sym=sector["id"]
+            intro=meta[sym]
+            if (not re.fullmatch(r"\d{6}\.SI",sym) or not isinstance(intro,str)
+                    or not 1<=len(intro.strip())<=160 or (sector.get("daily_quote") or {}).get("quote_date","")>day):
+                return view
+            rows=packet["bars"][sym]
+            dates=sorted(rows)[-2:]
+            if len(dates)!=2 or dates[-1]!=day:
+                return view
+            bars=[]
+            caps=[]
+            for d in dates:
+                row=rows[d]
+                if (date.fromisoformat(d).isoformat()!=d or row.get("date")!=d or row.get("ts_code")!=sym
+                        or row.get("provider")!="stock_api" or row.get("api")!="sw_daily"
+                        or row.get("as_of")!=d+"T15:00:00+08:00" or row.get("complete") is not True
+                        or not all(type(row.get(k)) in (float,int) and math.isfinite(row[k])
+                                   for k in ("close","change_pct","market_cap_cny"))
+                        or row["close"]<=0 or row["market_cap_cny"]<=0):
+                    return view
+                bars.append(overview_fields(row,OVERVIEW_BAR_FIELDS+OVERVIEW_CLOSE_FIELDS))
+                caps.append(dict(date=d,value=row["market_cap_cny"]))
+            prepared.append(dict(intro=intro,history=bars,market_cap_history=caps,
+                daily_quote=dict(price=bars[-1]["close"],change_pct=bars[-1]["change_pct"],quote_date=day,
+                                 quote_timestamp=bars[-1]["as_of"],timestamp_quality="daily_close",provider="stock_api"),
+                market_cap=caps[-1]["value"],market_cap_date=day))
+        for sector,delta in zip(sectors,prepared):
+            sector.update(delta)
+        view["sw_revision"]=revision
+        view["sw_date"]=day
+    except (OSError,TypeError,ValueError,KeyError,AttributeError,IndexError,OverflowError):
+        return view
+    return view
+
+
 def workspace_liquidity(packet, prefix=("index:", "sector:")):
     """An index/sector list should not load all Chinese stock histories."""
     if packet.get("schema_version") != 1 or not isinstance(packet.get("items"), dict):
@@ -1518,7 +1598,7 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         ("index-market", state/"quote-output/daily-market.json", index_market),
         ("economic-calendar-current", state/"quote-output/economic-calendar.json",
          lambda raw: current_calendar(raw,calendar_month)),
-        ("workspace-view", state/"request-usage/public-overview-view.json", workspace_view),
+
         ("workspace-liquidity", state/"quote-output/valuation-history/liquidity.json", workspace_liquidity),
         ("index-recovery", state/"quote-output/minute-recovery.json", index_recovery),
         ("index-valuations", catalog, index_valuations),
@@ -1545,6 +1625,17 @@ def publish_feeds(state,versions,site=Path("/srv/ashare-radar-preview/public/dat
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             failed.append(name)
             print("public snapshot unavailable:", name, file=sys.stderr, flush=True)
+    try:
+        folder=state/"request-usage"
+        dep=workspace_dependency(folder,site)
+        versions["workspace-view"]=project_file(folder/"public-overview-view.json",folder/"public-workspace-view.json",
+            lambda base: workspace_boards(base,state/"quote-output/daily-market.json",site/"ths-sector-catalog.json",dep),
+            versions.get("workspace-view"),dep)
+        if strict and (folder/"public-overview-view.json").exists() and versions["workspace-view"] is None:
+            failed.append("workspace-view")
+    except (OSError,TypeError,ValueError,KeyError,AttributeError):
+        failed.append("workspace-view")
+        print("public snapshot unavailable: workspace-view",file=sys.stderr,flush=True)
     try:
         versions["market-opening"] = publish_opening(state,versions.get("market-opening"))
     except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):

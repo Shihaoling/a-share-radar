@@ -1370,6 +1370,33 @@ async function runRefreshChecks(source) {
     assert.equal(seen.length,1);
     deliver([{target:a,isIntersecting:true}]);
     assert.ok(calls.includes(archive.key),'sector proximity starts the daily archive');
+    const catalog=view.feeds.find(f=>f.key==='thsCatalog');
+    const boardDay='2026-12-31',rev='1'.repeat(64);
+    const sectorRows=Array.from({length:31},(_,i)=>({id:(801001+i)+'.SI',taxonomy:'SW2021',level:'L1',
+      daily_quote:{provider:'stock_api',quote_date:boardDay,price:3,change_pct:-1},
+      history:[{date:boardDay,close:3}],intro:'行业介绍'}));
+    view.state.taxonomy='sw';
+    view.state.indexDaily={trade_date:boardDay,daily_revision:rev};
+    const w={sw_date:boardDay,sw_revision:rev,sectors:sectorRows};
+    view.state.overviewData=w;
+    assert.equal(view.visiblePublication(archive),false);
+    assert.equal(view.visiblePublication(catalog),false);
+    assert.equal(view.visiblePublication(wide),true);
+    for(const broken of [{sw_revision:'2'.repeat(64)},{sw_date:'2026-12-30'},{sectors:sectorRows.slice(1)},
+       {sectors:sectorRows.map((r,i)=>i?r:{...r,intro:''})},{sectors:sectorRows.map((r,i)=>i?r:sectorRows[1])}]){
+      view.state.overviewData={...w,...broken};
+      assert.equal(view.visiblePublication(archive),true);
+      assert.equal(view.visiblePublication(catalog),true);
+    }
+    view.state.overviewData=w;
+    view.state.overviewIndustryView.metric='index';
+    assert.equal(view.visiblePublication(archive),true);
+    view.state.overviewIndustryView.metric='intraday';
+    view.state.taxonomy='sse';
+    assert.equal(view.visiblePublication(catalog),true);
+    view.state.taxonomy='sw';
+    view.state.overviewData=null;
+    view.state.indexDaily=null;
     assert.ok(calls.includes(wide.key));
     assert.equal(view.visiblePublication(wide),true);
     testDoc.querySelector=()=>b;

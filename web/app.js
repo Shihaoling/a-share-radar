@@ -200,7 +200,8 @@ function download(name,content,type='application/json'){const a=h('a',{href:URL.
 function baseData(){return{schema_version:1,generated_at:null,data_mode:'live',status:'pending',market_session:{label:'待更新交易状态'},market:[],sectors:[],news:[],predictions:[],ledger:[],metrics:{},models:{},sources:[],notices:[],intraday:{}};}
 function data(indexOnly=false){
  const workspace=relayOnly&&!state.demo&&['overview','indices','sectors','news'].includes(state.page);
- const fullSeries=workspace&&state.page!=='news'&&state.taxonomy==='sw'&&!usingThsRadar();
+ const fullSeries=workspace&&state.page!=='news'&&state.taxonomy==='sw'&&!usingThsRadar()&&
+  (state.page!=='overview'||state.cloudDaily||!state.overviewData?.sw_revision);
  const baseline=workspace?(fullSeries&&state.sectorHistory||state.overviewData||state.data):state.data;
  // Tiles never read sector components. Avoid replaying the whole market
  // normalization on every tick when arriving from a populated overview.
@@ -1782,7 +1783,8 @@ function trendPanel(d,item=selectedMarket(d),view=state){
  const requested=view.metric==='intraday'||item.taxonomy==='SSE',fallback=requested&&!ticks.length&&!today;
  const metric=requested&&!fallback?'intraday':fallback?'index':view.metric;
  const intraday=metric==='intraday',hist=intraday?ticks:metric==='cap'?item.market_cap_history:item.history;
- const loadingHistory=marketIndex&&!intraday&&!state.cloudDaily&&observeBoards();
+ const loadingHistory=(marketIndex||shown&&view===state.overviewIndustryView&&state.overviewData?.sw_revision)
+  &&!intraday&&!state.cloudDaily&&observeBoards();
  const waiting=chartable&&intraday&&!ticks.length&&(marketIndex&&expected||(!indexIntradayFeed(item)&&!recoveredIndexMinutes()));
  const referencePrice=intraday?chartPreviousClose(item,today?plotDay:chinaDay(ticks.at(-1)?.timestamp),mainlandSessions(d,item)):null;
  // Match the industry's headline to its tile without splicing a closing print into a weighted curve.
@@ -1934,7 +1936,7 @@ function loadPanels(){
  if(panelLoading||panelFailed||window.GuanlanPanels||!window.navigator)return;
  panelLoading=true;panelFailed=false;
  fundAsset('/industry.css?v=34cae352d70ef96f',true).catch(()=>{});
- fundAsset('/overview-panels.js?v=1571beb99659aad7').catch(()=>{panelFailed=true;}).finally(()=>{
+ fundAsset('/overview-panels.js?v=afd6a126b3ed2cb6').catch(()=>{panelFailed=true;}).finally(()=>{
   panelLoading=false;
   if(state.page==='overview')renderPublicationChange('panels');
  });
@@ -3073,7 +3075,8 @@ function belowFoldFeed(key){
  // A return visit with an open history keeps its regular archive refresh.
  if(key==='cloudDaily'&&(state.cloudDaily||chartHistory()||!overviewCoreFeed({key:'indexDaily'})))return false;
  return state.page==='overview'&&relayOnly&&!state.demo&&offscreenBoardKeys.has(key)&&
-  !visibleDirectory()&&!boardNear&&observeBoards()&&!(key==='relayIntraday'&&wideFallback());
+  !visibleDirectory()&&observeBoards()&&(!boardNear||window.GuanlanPanels?.coversBoard?.(key))&&
+  !(key==='relayIntraday'&&wideFallback());
 }
 function warmBoards(){
  if(!boardNear||state.page!=='overview'||document.hidden||state.away||state.demo)return;
@@ -3429,7 +3432,7 @@ async function restoreOverviewCache(boardOnly=false){
    return true;
   }
   const available=feeds.filter(spec=>overviewCacheKeys.has(spec.key)&&
-    (boardOnly?offscreenBoardKeys.has(spec.key):!belowFoldFeed(spec.key)));
+    (!boardOnly||offscreenBoardKeys.has(spec.key))&&!belowFoldFeed(spec.key));
   if(await hydrate(available.filter(overviewCoreFeed)))await hydrate(available.filter(spec=>!overviewCoreFeed(spec)));
  }catch{
   // An empty, blocked or unavailable cache never delays initial fetches.

@@ -468,5 +468,25 @@ async function marketMinutes(spec,task,get,measure){
   if(task.controller?.signal.aborted)task.controller=new AbortController();
  }
 }
-window.GuanlanPanels={industries:overviewIndustryBoard,renderIndustries:renderOverviewIndustries,refresh,marketMinutes,minutePaint};
+// A current SW workspace already has the exact 31 introductions and
+// closing facts used in the board. Directory search and longer charts
+// retain the regular archives, including when either revision is missing.
+let checkedBoards,boardsReady=false;
+function coversBoard(key){
+ if(!['cloudDaily','thsCatalog'].includes(key)||state.taxonomy!=='sw'||state.sectorHistory||
+    state.overviewIndustryView.metric!=='intraday')return false;
+ const w=state.overviewData;
+ if(!w?.sw_revision||w.sw_date!==state.indexDaily?.trade_date||
+    w.sw_revision!==state.indexDaily?.daily_revision)return false;
+ if(checkedBoards!==w){
+  checkedBoards=w;
+  const rows=w.sectors?.filter(isCanonicalSector)||[];
+  boardsReady=/^[a-f0-9]{64}$/.test(w.sw_revision)&&dateKey(w.sw_date)&&rows.length===31&&
+    new Set(rows.map(r=>r.id)).size===31&&rows.every(r=>/^\d{6}\.SI$/.test(r.id)&&typeof r.intro==='string'&&r.intro.trim()&&
+    r.daily_quote?.quote_date===w.sw_date&&r.daily_quote.provider==='stock_api'&&
+    r.daily_quote.price>0&&finite(r.daily_quote.change_pct)&&Array.isArray(r.history)&&r.history.at(-1)?.close===r.daily_quote.price);
+ }
+ return boardsReady;
+}
+window.GuanlanPanels={coversBoard,industries:overviewIndustryBoard,renderIndustries:renderOverviewIndustries,refresh,marketMinutes,minutePaint};
 })();
