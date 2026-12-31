@@ -1313,8 +1313,22 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
             return finish("这次没有发起联网搜索。请去掉私人信息、长编号、链接或指令，只保留公开的机构、标的或事件名称。",[])
         elif web_policy.os_disabled():
             return finish("联网搜索暂时关闭，仍可查阅站内数据。",[])
+    # Auto search may otherwise preempt a complete, dated list of official releases.
+    # Explicit web requests and questions about an open document keep their normal routes.
+    if (not summary and page not in web_policy.PRIVATE_PAGES and page!="report-reader"
+            and packet.get("suggested_skill") in (None,"policy","news","market")
+            and not web_policy.explicit(packet)):
+        import agency_news
+        if ((focus:=agency_news.bulletin_request(packet["question"]))
+                and not story_request(context,packet["question"],summary,packet.get("suggested_skill"))):
+            if store is None:
+                store=snapshots(now)
+            if bulletin:=agency_news.publications(store,focus):
+                emit("step",label="核对部门发布与媒体转述",detail="按发布日期去重，保留原文入口")
+                return finish(bulletin[0],bulletin[1],items=bulletin[2],tour=None)
     if web and web.force:
-        store=snapshots(now)
+        if store is None:
+            store=snapshots(now)
         error=native.run(store,packet,model_key,model,emit,finish,deadline,answer_effort,validate_answer,
                          web=web,admit_search=admit_search)
         if error is None:
@@ -1393,12 +1407,6 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
         import research_stock_flows
         if stock_reply:=research_stock_flows.answer(store,packet["question"],context,recent,emit):
             return finish(stock_reply[0],stock_reply[1],view=stock_reply[2],tour=None)
-    if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
-            and packet.get("suggested_skill") in (None,"policy","news","market")):
-        import agency_news
-        if bulletin:=agency_news.bulletin(store,packet["question"]):
-            emit("step",label="核对部门发布与媒体转述",detail="按发布日期去重，保留原文入口")
-            return finish(bulletin[0],bulletin[1],items=bulletin[2],tour=None)
     if (not (summary or pinned_report or story or pair) and page not in web_policy.PRIVATE_PAGES
             and packet.get("suggested_skill") in (None,"instrument","funds","otc_funds","metrics","valuations")
             and re.search("分红|派息|派现|现金股息|除息|除净|股权登记日|发放日", packet["question"])):

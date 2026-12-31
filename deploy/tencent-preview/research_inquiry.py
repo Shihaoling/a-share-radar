@@ -459,6 +459,10 @@ def run(box,scope,calls,packet,key,model,emit,deadline,effort):
             reason="在指定时间和公开来源中没有找到足以核实的材料。"
         if not outage and not scope.window and not scope.official:
             reason="没有找到与问题匹配的权威来源或相互独立的报道。"
+        if box.cards and not box.handles:
+            reason=("本次联网核验未完成" if outage else "这次站外检索没有找到足以交叉核对的材料")
+            reason+="。以下是站内已有记录，尚不能据此确认完整情况。"
+            return _fallback(box,{},reason)
         return _fallback(box,{},reason+" 可以补充文件名、机构或事件日期。")
     # Leave the strongest sources from each requested topic room in the packet.
     space=10-len(box.sources)

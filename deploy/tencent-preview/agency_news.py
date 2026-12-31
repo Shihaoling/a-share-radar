@@ -154,7 +154,7 @@ def signature(r):
     return re.sub(r"^(?:中国人民银行|央行|国家金融监督管理总局|金融监管总局|中国证监会|证监会|国务院国资委)(?:公布|发布)?","",title) or title
 
 
-def ranked(rows,today,limit=12):
+def ranked(rows,today,limit=12,targets=AGENCIES):
     """One per authority before filling the rest. Sort the chosen set by disclosure date."""
     seen=set()
     keep=[]
@@ -162,7 +162,7 @@ def ranked(rows,today,limit=12):
     for r in sorted(rows,key=lambda x:(x["date"],x["kind"]=="original",x.get("published_at","")),reverse=True):
         if r["date"]>today:
             continue
-        if seen.issuperset(r["agencies"]):
+        if seen.issuperset(set(r["agencies"]).intersection(targets)):
             rest.append(r)
         else:
             seen.update(r["agencies"])
@@ -304,11 +304,8 @@ def policy_rows(store,items):
             yield row
 
 
-def bulletin(store,question):
-    """A short list request goes directly to the current publications. Analytical questions
-    retain all their constraints and are handled through the news and policy evidence tools."""
-    from research_assistant_skills import source_items
-    from policy_documents import document_id
+def bulletin_request(question):
+    """Only route plain list requests. Preserve the full question for analysis or verification."""
     q=re.sub(r"[\s，、。？！!?,]+","",question)
     targeted=agencies(q)
     all_four=re.search("四(?:个|家|大)?(?:部门|部委|监管机构)|监管要闻|重点监管|监管快讯",q)
@@ -319,9 +316,22 @@ def bulletin(store,question):
         rest=rest.replace(name,"")
     if re.sub(r"帮我|请|带我|看(?:看|一下|下)?|最近|今天|今日|昨天|昨日|最新|近期|现在|刚刚|目前|发布|"
               r"有(?:没有|哪些|什么)|消息|资讯|新闻|动态|监管|政策|重要|公告|咨询|原文|快讯|重点|汇总|梳理|"
-              r"更新|报道|关注|介绍|列出|给我|一下|这几天|的新|[发的和跟及与新了吗呢呀条把的]","",rest):
+              r"更新|报道|关注|介绍|列出|给我|一下|这几天|近(?:7|七)天|近一周|官方|的新|[有发和跟及与新了吗呢呀条把的]","",rest):
         return
-    names=list(AGENCIES) if all_four else targeted
+    if any(w in q for w in ("昨天","昨日")) and any(w in q for w in ("今天","今日")):
+        return
+    return q,list(AGENCIES) if all_four else targeted
+
+
+def bulletin(store,question):
+    if request:=bulletin_request(question):
+        return publications(store,request)
+
+
+def publications(store,request):
+    from research_assistant_skills import source_items
+    from policy_documents import document_id
+    q,names=request
     today=store.now.date()
     day=(today-timedelta(days=1)).isoformat() if re.search("昨天|昨日",q) else (
          today.isoformat() if re.search("今日|今天",q) else None)
@@ -329,13 +339,22 @@ def bulletin(store,question):
     rows=library(store)
     if not rows:
         return
-    if "原文" not in q and "公告" not in q:
+    if not any(term in q for term in ("原文","公告","官方")):
         for r in store.load(store.out,"agency-news.json").get("items",[]):
             if isinstance(r,dict) and r.get("kind")=="report" and (m:=media(dict(r,credibility="media"),store.now)):
                 rows.append(m)
-    matches=[r for r in rows if start<=r["date"]<=(day or today.isoformat()) and set(names).intersection(r["agencies"])]
-    picks=ranked(matches,today.isoformat(),5 if len(names)>1 else 4)
+    unique={}
+    for row in rows:
+        if start<=row["date"]<=(day or today.isoformat()) and set(names).intersection(row["agencies"]):
+            unique.setdefault((row["date"],signature(row)),row)
+    matches=list(unique.values())
+    picks=ranked(matches,today.isoformat(),5 if len(names)>1 else 4,names)
     used,items,parts=[],[],[]
+    scope=day if day else "近 7 天"
+    if picks:
+        label="、".join(SHORT[n] for n in names) if len(names)<4 else "四部门"
+        count=f"，列出其中 {len(picks)} 条" if len(matches)>len(picks) else ""
+        parts.append(f"{scope}站内收录{label}动态 {len(matches)} 条{count}。")
     for row in picks:
         title,when=row["title"],row["date"]
         who="、".join(SHORT[a] for a in row["agencies"])
@@ -351,7 +370,6 @@ def bulletin(store,question):
         used.append(dict(ref=i,label=label,date=when,count=1,href=item["href"]))
         items.append(item)
     missing=[SHORT[n] for n in names if not any(n in r["agencies"] for r in matches)]
-    scope=day if day else "近 7 天"
     if missing:
         parts.append(scope+"的站内记录中，暂未查到"+"、".join(missing)+"的相应发布。")
     return "\n\n".join(parts),used,items

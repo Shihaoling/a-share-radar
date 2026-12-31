@@ -514,6 +514,16 @@ class AssistantPublicFlowTests(unittest.TestCase):
         a=self.run_case("联网核实SFISF政策用途",[assistant.ModelFailure("model_slots_busy",1)])
         self.assertFalse(self.queries or a["sources"])
 
+    def test_public_failure_distinguishes_local_documents(self):
+        box=MagicMock(handles={},cards={1:[dict(title="站内公告",date=str(TODAY))]},
+                      question=ASK,results=[],cache={},errors=[],unavailable={1:"missing"})
+        with patch.object(inquiry,"_groups",return_value=[["SFISF"]]), patch.object(
+                inquiry,"_retrieve",return_value=([],False)):
+            reply=inquiry.run(box,scope(),[],{},"stub",None,lambda *a,**k:None,0,None)
+        self.assertIn("站外检索",reply["answer"])
+        self.assertIn("站内公告 [1]",reply["answer"])
+        self.assertNotIn("在指定时间和公开来源中没有",reply["answer"])
+
     def test_local_chart_survives_public_failure(self):
         a=self.run_case("联网查SFISF是什么并结合上证指数近一个月的走势",
                         [fn(("read_series",dict(subject="上证指数",metric="close",window="近一个月")),
