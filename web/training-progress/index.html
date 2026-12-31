@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>数据采集进度 观澜</title>
-<link rel="stylesheet" href="./style.css?v=5d13c67f9e361cd5">
-<script src="./market-coverage.js?v=30cd19084756684a" defer></script>
+<link rel="stylesheet" href="./style.css?v=abc09be487c0fbeb">
+<script src="./market-coverage.js?v=9bc0a048deee6d6e" defer></script>
 <script src="./progress.js?v=491ef5b041a5534f" defer></script>
   <link rel="stylesheet" href="../market-theme.css?v=f1bb0df1b027023d">
   <script src="../market-theme.js?v=fc2a05116f84fdb4"></script>
@@ -48,9 +48,10 @@
       <div id="mk-stock-view" hidden>
         <div class="mk-measure"><b id="mk-fund-verified">—</b><span id="mk-fund-goal"></span></div>
         <p id="mk-fund-info"></p>
-        <div class="mk-dates" id="mk-dates" role="slider" tabindex="0" aria-label="逐日资金核验记录" aria-valuemin="1" aria-valuemax="60" aria-describedby="mk-sample mk-day-proof" aria-orientation="horizontal"></div>
+        <div class="mk-dates" id="mk-dates" role="slider" tabindex="0" aria-label="逐日资金与分时核验记录" aria-valuemin="1" aria-valuemax="60" aria-describedby="mk-sample mk-day-proof" aria-orientation="horizontal"></div>
         <div class="mk-row mk-axis"><span id="mk-start"></span><span id="mk-sample"></span><span id="mk-end"></span></div>
         <ul class="mk-legend" id="mk-legend" aria-label="逐股资金采集状态"></ul>
+        <div id="mk-track-key" class="mk-row" hidden><span>上排为个股资金</span><span id="mk-book-key"></span></div>
         <div id="mk-day-proof" hidden>
           <div class="mk-row"><strong id="mk-focus-day"></strong><span>滑动查看各日覆盖</span></div>
           <dl class="mk-legs">
@@ -58,6 +59,10 @@
             <div><dt>沪深核对</dt><dd id="mk-day-verified"></dd></div>
             <div><dt>南向资金</dt><dd id="mk-day-south"></dd></div>
           </dl>
+          <div class="mk-row" id="mk-minute-day" hidden>
+            <span id="mk-day-detail"></span>
+            <button type="button" id="mk-day-ask">问这一天 ↗</button>
+          </div>
         </div>
       </div>
       <div class="mk-bottom"><span id="mk-fund-check"></span><span>按交易日统计</span></div>

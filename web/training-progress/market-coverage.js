@@ -42,12 +42,55 @@
     }
     return total===s.records?r:[];
   }
+  let books=new Map();
+  function readBooks(a){
+    const result=new Map();
+    if(!a||!nat(a.days,60)||!a.days||a.capacity!==60||!day(a.first)||!day(a.last)||
+       !Array.isArray(a.sessions)||a.sessions.length>60)return result;
+    const full=[];
+    for(const entry of a.sessions){
+      if(!Array.isArray(entry)||entry.length!==3)return new Map();
+      const [d,n,total]=entry;
+      if(!day(d)||!nat(total)||!nat(n,total)||!n||result.has(d))return new Map();
+      if(n===total)full.push(d);
+      result.set(d,{status:n===total?'complete':'venues',n,total});
+    }
+    if(full.length!==a.days||full.sort()[0]!==a.first||full.at(-1)!==a.last||
+       result.size-full.length!==(a.sh_sz_only??0))return new Map();
+    const z=a.progress;
+    if(z&&day(z.day)&&stamp(z.checked_at)&&nat(z.eligible)&&nat(z.verified,z.eligible)&&z.verified<z.eligible&&!result.has(z.day)){
+      result.set(z.day,{status:'partial',n:z.verified,total:z.eligible});
+    }
+    return result;
+  }
+  function minuteText(d){
+    const row=books.get(d);
+    if(!row)return '历史分时 暂无完整归档回执';
+    if(row.status==='partial')return '历史分时 已核验 '+fmt(row.n)+' / '+fmt(row.total)+' 只，还差 '+fmt(row.total-row.n)+' 只';
+    if(row.status==='venues')return '历史分时 沪深 '+fmt(row.n)+' 只可回看，北交所待复核';
+    return '历史分时 '+fmt(row.n)+' 只可回看，共 '+fmt(row.n*240)+' 条';
+  }
+  function markBooks(){
+    const visible=books.size>0;
+    track.toggleAttribute('data-books',visible);
+    get('track-key').hidden=!visible;
+    let n=0;
+    for(let i=0;i<days.length;i++){
+      const node=track.children[i],status=books.get(days[i][0])?.status;
+      if(status==='complete')n++;
+      if(status&&node.dataset.minute!==status)node.dataset.minute=status;
+      if(!status&&node.dataset.minute)delete node.dataset.minute;
+    }
+    if(visible)text('book-key','下排分时已完整归档 '+n+' 天');
+  }
   function dayProof(i){
     const row=proof[i];
     get('day-proof').hidden=!row;
     if(!row)return;
     const [rows,matched,closed]=row;
     text('focus-day',days[i][0]);
+    get('minute-day').hidden=!books.size;
+    if(books.size)text('day-detail',minuteText(days[i][0]));
     text('day-rows',rows==null?'待核验':fmt(rows)+' 条');
     text('day-verified',matched==null?'待核验':fmt(matched)+' 只');
     text('day-south',closed==null?'待核验':closed?'休市':'已核验');
@@ -98,7 +141,8 @@
     text('sample',s);
     dayProof(i);
   }
-  function showTimeline(history){
+  function showTimeline(history,archive){
+    books=readBooks(archive);
     const s=history.stocks;
     text('fund-verified',fmt(s.verified));
     text('fund-goal','/ '+history.goal+' 个交易日已核验');
@@ -108,6 +152,7 @@
     text('end',history.target.slice(5));
     proof=readDays(s);
     if(days.length===s.sessions.length&&days.every(([d,k],i)=>d===s.sessions[i][0]&&k===s.sessions[i][1])){
+      markBooks();
       dayProof(pointer);
       return;
     }
@@ -119,6 +164,7 @@
       node.setAttribute('aria-hidden','true');
       return node;
     }));
+    markBooks();
     const counters=[];
     for(const [status,label] of Object.entries(labels)){
       const n=days.filter(d=>d[1]===status).length;
@@ -168,7 +214,7 @@
       const span=h.start+' 至 '+h.target;
       text('fund-range',span);
       get('stock-view').hidden=!h.stocks;
-      if(h.stocks)showTimeline(h);
+      if(h.stocks)showTimeline(h,m?.archive);
       text('a',h.domestic+' / '+h.goal+' 天');
       text('a-text',span+' 按沪深交易日核对');
       text('south',h.south+' / '+h.goal+' 天');
@@ -194,6 +240,11 @@
       Home:0,End:days.length-1,PageDown:pointer-5,PageUp:pointer+5};
     if(!Object.hasOwn(next,e.key))return;
     e.preventDefault();select(next[e.key]);
+  });
+  get('day-ask').addEventListener('click',()=>{
+    const d=days[pointer]?.[0];
+    if(day(d))window.dispatchEvent(new CustomEvent('guanlan:ask',
+      {detail:{question:d+' 的股票分钟和个股资金数据补齐了吗？'}}));
   });
   get('ask').addEventListener('click',()=>window.dispatchEvent(new CustomEvent('guanlan:ask',
     {detail:{question:'股票分钟行情和个股资金历史补齐了吗？还有多少天待发布？'}})));

@@ -155,6 +155,83 @@ def history(book,progress,public,header,now):
     return result
 
 
+def sealed_dates(all_dates,now):
+    """Return aggregate public books keyed by session, excluding unfinished jobs."""
+    rows=[]
+    for d,book in sorted(all_dates.items()):
+        count,total=book.get("stocks"),book.get("eligible")
+        pair=book.get("venues")==["SH","SZ"]
+        if (not session(d,now) or not natural(total) or not natural(count,total) or not count
+                or book.get("minutes")!=count*240
+                or not (pair and count<total or "venues" not in book and total==count)):
+            continue
+        rows.append([d,count,total])
+    return rows if 0<len(rows)<=SPAN else []
+
+
+def date_receipt(archive,d,now):
+    """Published books always take precedence over a worker's older progress snapshot."""
+    rows=archive.get("sessions")
+    if isinstance(rows,list) and len(rows)<=SPAN:
+        for row in rows:
+            if isinstance(row,list) and len(row)==3 and row[0]==d:
+                count,total=row[1:]
+                if natural(total) and natural(count,total) and count:
+                    if count==total:
+                        return f"全市场 {count:,} 只已归档，每只 240 个交易分钟，共 {count*240:,} 条，可回看。"
+                    return f"沪深 {count:,} 只已归档，共 {count*240:,} 条。北交所仍在复核，尚未完整开放。"
+    progress=archive.get("progress")
+    if isinstance(progress,dict) and progress.get("day")==d:
+        n,total=progress.get("verified"),progress.get("eligible")
+        if (natural(total) and natural(n,total) and n<total
+                and (when:=timestamp(progress.get("checked_at"),now)) and when[:10]>=d):
+            return f"截至 {when[5:10]} {when[11:16]}，已核验 {n:,} / {total:,} 只，还差 {total-n:,} 只。整日尚未开放。"
+    return "暂未找到这一天的完整归档回执。"
+
+
+_DAY=re.compile(r"(?<!\d)(?:(20\d{2})[-年/])?(\d{1,2})[-月/](\d{1,2})(?:日|号)?(?!\d)")
+
+
+def day_answer(store,text,m,h,want_minutes,want_flows):
+    matches=[m for m in _DAY.finditer(text) if m[1] or "月" in m[0] or m[0].endswith(("日","号"))]
+    if not matches:
+        return
+    if len(matches)!=1:
+        return "请指定一个交易日，以便同时核对资金和历史分时。",[],None
+    year,month,num=matches[0].groups()
+    suffix=f"{int(month):02d}-{int(num):02d}"
+    stocks=h.get("stocks") or {}
+    days,daily=stocks.get("sessions"),stocks.get("daily")
+    if not isinstance(days,list) or len(days)!=SPAN or not isinstance(daily,list) or len(daily)!=SPAN:
+        return "逐日采集回执暂不可用，请稍后再查。",[],None
+    found=[(i,r[0],r[1]) for i,r in enumerate(days) if isinstance(r,list) and len(r)==2
+           and session(r[0],store.now) and r[0][5:]==suffix and (not year or r[0][:4]==year)]
+    if len(found)!=1:
+        return "这一天不在当前 60 个交易日的逐日核验范围内，请核对日期。",[],None
+    i,d,status=found[0]
+    lines=[f"**{d} 采集记录**"]
+    if want_minutes or not want_flows:
+        archive=m.get("archive") or {}
+        if isinstance(archive,dict):
+            lines.append("**历史分时** "+date_receipt(archive,d,store.now))
+    if want_flows or not want_minutes:
+        row=daily[i]
+        labels={"published":"已发布","verified":"已核验，待发布","retry":"待重试","pending":"待补采"}
+        if isinstance(row,list) and len(row)==3 and isinstance(status,str) and status in labels:
+            n,matched,closed=row
+            trusted=status in ("published","verified") and natural(n) and n
+            if trusted or status in ("pending","retry"):
+                line="**个股资金** "+(f"{n:,} 条记录" if trusted else "")+labels[status]+"。"
+                if natural(matched) and matched and (not trusted or matched<=n):
+                    line+=f"沪深核对 {matched:,} 只。"
+                line+="南向资金"+("休市" if closed is True else "已核验" if closed is False else "待核验")+"。"
+                lines.append(line)
+    if len(lines)==1:
+        return "暂时没有可核对的逐日记录。",[],None
+    lines.append("时间均为北京时间。查看逐日核验记录 [1]")
+    return "\n\n".join(lines),[dict(ref=1,label="数据采集进度",href="/training-progress/",date=d,count=1)],None
+
+
 def catchup(info,idx,now):
     """Only the aggregate counters for an unfinished session can leave the staging area."""
     if not isinstance(info,dict) or info.get("version")!=1:
@@ -163,7 +240,8 @@ def catchup(info,idx,now):
     checked=timestamp(info.get("checked_at"),now)
     if not checked or not isinstance(rows,list) or not 1<=len(rows)<=3:
         return
-    for row in rows:
+    # A day awaiting the second closing review must not obscure a fresh day.
+    for row in sorted(rows,key=lambda r:not isinstance(r,dict) or r.get("reason")!="reading"):
         if not isinstance(row,dict):
             continue
         d,n,total=row.get("day"),row.get("verified"),row.get("eligible")
@@ -252,6 +330,8 @@ def project(state,now):
         idx={d:v for d,v in all_dates.items() if "venues" not in v and v.get("stocks")==v.get("eligible")}
         if idx:
             m["archive"]=dict(days=len(idx),first=min(idx),last=max(idx),capacity=archive.N)
+            if rows:=sealed_dates(all_dates,now):
+                m["archive"]["sessions"]=rows
             if paired and len(idx)+len(paired)<=archive.N:
                 m["archive"]["sh_sz_only"]=len(paired)
             pending=load(private/archive.FOLDER/"catchup.json")
@@ -301,6 +381,8 @@ def answer(store,text):
     asof=[]
     want_minutes=bool(re.search("分时|分钟",text))
     want_flows=bool(re.search("资金|南向",text))
+    if result:=day_answer(store,text,m,h,want_minutes,want_flows):
+        return result
     if (want_minutes or not want_flows) and session(m.get("day"),store.now):
         day=m["day"]
         n=m.get("complete")

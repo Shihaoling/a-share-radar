@@ -139,6 +139,49 @@ class PublicReceipts(unittest.TestCase):
         self.assertEqual(charts,[])
         self.assertNotIn("8,880",coverage.activity_text(dict(activity,minutes=[8880]),NOW))
 
+    def test_single_date_receipt_joins_verified_books_and_funds_without_substitution(self):
+        from unittest.mock import patch
+        first,ready,venue,active,old=self.days[0],DAY,self.days[-2],self.days[-3],self.days[-5]
+        idx={ready:dict(stocks=250,eligible=250,minutes=60000,signature="private"),
+             venue:dict(stocks=240,eligible=250,minutes=57600,venues=["SH","SZ"]),
+             first:dict(stocks=250,eligible=250,minutes=239)}
+        path=self.root/"asset-research/minute-books/catchup.json"
+        rows=[dict(day=old,verified=249,eligible=250,reason="close_review",codes=["000001.SZ"]),
+              dict(day=active,verified=160,eligible=250,reason="reading",secret="do_not_show")]
+        write_snapshot(path,dict(version=1,checked_at=STAMP,in_progress=rows))
+        with patch("stock_minute_books.books",return_value=idx):
+            a=self.show()["minutes"]["archive"]
+        self.assertEqual(a["sessions"],[[venue,240,250],[ready,250,250]])
+        self.assertEqual(a["progress"]["day"],active)
+        for secret in ("private","secret","close_review","do_not_show","000001.SZ","signature"):
+            self.assertNotIn(secret,self.dest.read_text())
+        def ask(q):
+            payload=parse_request(json.dumps(dict(question=q,page_context={"page":"training-progress"})))
+            def disabled(*a,**kw):
+                self.fail("published date receipt should not invoke the model")
+            calls=[]
+            chat(payload,None,lambda k,**kw:calls.append((k,kw)),now=NOW,model=disabled,read_console=disabled,
+                 snapshots=lambda now:Published(now,self.root,self.root/"site"))
+            self.assertEqual(calls[-1][0],"answer")
+            return calls[-1][1]
+        result=ask(ready+" 的股票分钟和个股资金数据补齐了吗？")
+        self.assertIn("60,000 条",result["answer"])
+        self.assertIn("270 条记录已发布",result["answer"])
+        self.assertEqual(result["sources"][0]["date"],ready)
+        result=ask(active+" 的股票分钟和个股资金数据补齐了吗？")
+        self.assertIn("还差 90 只",result["answer"])
+        self.assertNotIn("60,000 条",result["answer"])
+        result=ask("12月30日的股票分时补齐了吗")
+        self.assertIn("沪深 240 只",result["answer"])
+        self.assertIn("北交所仍在复核",result["answer"])
+        self.assertNotIn("个股资金",result["answer"])
+        result=ask(first+" 的股票分钟和个股资金数据补齐了吗？")
+        self.assertIn("未找到",result["answer"])
+        self.assertIn("南向资金休市",result["answer"])
+        self.assertIn("待重试",result["answer"])
+        self.assertIn("不在当前",ask("2026-12-32 的股票分钟补齐了吗")["answer"])
+        self.assertIn("指定一个",ask("2026-12-31 和 2026-12-30 的股票分钟补齐了吗")["answer"])
+
     def test_activity_window_and_validation(self):
         now=shanghai_now(datetime(2027,1,1,0,3,45))
         t=int(now.timestamp())

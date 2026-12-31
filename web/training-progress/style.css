@@ -199,6 +199,17 @@ main #metrics {margin-top:13px}
 [data-mk-state=retry] {--mk-color:var(--mk-retry)}
 [data-mk-state=pending] {--mk-color:var(--mk-wait)}
 .mk-card .mk-axis {font-size:.73rem}
+.mk-dates[data-books] {padding-bottom:18px}
+.mk-dates[data-books] i::before {content:"";position:absolute;top:26px;left:0;width:100%;height:8px;background:var(--mk-wait);border-radius:2px}
+.mk-dates i[data-minute=complete]::before {background:var(--market-link)}
+.mk-dates i[data-minute=venues]::before {background:linear-gradient(135deg,var(--mk-check) 62%,var(--mk-wait) 62%)}
+.mk-dates i[data-minute=partial]::before {background:linear-gradient(to top,var(--mk-check) 50%,var(--mk-wait) 50%)}
+#mk-track-key {font-size:.75rem;margin:-7px 0 12px}
+#mk-book-key::before {content:"";display:inline-block;width:10px;height:7px;background:var(--market-link);border-radius:2px;margin-right:.38rem}
+#mk-minute-day {margin-top:14px;padding:7px 10px 7px 12px;border-radius:11px;background:color-mix(in srgb,var(--market-link) 7%,transparent)}
+#mk-day-detail {flex:1 1 145px;color:var(--ink);font-size:.8rem;line-height:1.65}
+#mk-day-ask {font:inherit;font-weight:630;cursor:pointer;border:0;background:none;color:var(--market-link);padding:8px 1px 8px 5px}
+#mk-day-ask:hover {text-decoration:underline}
 #mk-sample {color:var(--ink);font-weight:600}
 .mk-legend {list-style:none;flex-wrap:wrap;gap:5px 14px;margin:11px 0 15px;padding:0;font-size:.76rem}
 .mk-legend li {gap:6px}
