@@ -778,18 +778,36 @@ def cached_nav(db, now, folder=None, *, limit=2):
         if not receipt.is_file():
             continue
         def snapshot_version():
-            if verified:
-                return receipt.stat().st_mtime_ns
-            return max([receipt.stat().st_mtime_ns]+[f.stat().st_mtime_ns for f in path.glob("[0-9]*.json")])
-        version = snapshot_version()
-        if seen.get(marker,0)>=version:
+            # Multiple pages can be created during one filesystem clock tick.
+            # Preserve chronological ordering but distinguish atomic replacements,
+            # a new terminal page and a validated receipt with the same mtime.
+            from hashlib import blake2b
+            current = (path/nav.PART).is_file()
+            files = ([path/nav.PART] if current else
+                     [path/"complete.json", *sorted(path.glob("[0-9]*.json"))])
+            stamps = []
+            for f in files:
+                info = f.stat()
+                stamps.append((f.name,info.st_mtime_ns,info.st_ino,info.st_size,info.st_ctime_ns))
+            tag = blake2b(repr(stamps).encode(),digest_size=8).digest()
+            return max(s[1] for s in stamps), int.from_bytes(tag,"big",signed=True), current
+        try:
+            version, generation, current = snapshot_version()
+        except OSError:
+            continue
+        if verified != current:
+            continue
+        previous = seen.get(marker,0)
+        if previous>version or (previous==version and seen.get(marker+"/generation",generation)==generation):
             continue
         retry = marker+"/retry"
-        if seen.get(retry,0) > int(now.timestamp()) and seen.get(marker+"/failed")==version:
+        if (seen.get(retry,0) > int(now.timestamp()) and seen.get(marker+"/failed")==version
+                and seen.get(marker+"/failed-generation")==generation):
             continue
         with db:
             db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)",
-                           [(retry,int(now.timestamp()+3600)),(marker+"/failed",version)])
+                           [(retry,int(now.timestamp()+3600)),(marker+"/failed",version),
+                            (marker+"/failed-generation",generation)])
         tried += 1
         try:
             if verified:
@@ -805,7 +823,7 @@ def cached_nav(db, now, folder=None, *, limit=2):
             # disclosures. A fund's different share classes stay independent.
             rows = nav.normalize(raw,day,now.date(),ambiguous=set())
             values = normalize("fund_nav",rows.values(),day,day,today=today)
-            if not values or snapshot_version()!=version:
+            if not values or snapshot_version()!=(version,generation,verified):
                 continue
         except (OSError,ValueError,TypeError,KeyError,AttributeError,_Failure,NavFailure):
             continue
@@ -816,8 +834,10 @@ def cached_nav(db, now, folder=None, *, limit=2):
         with db:
             pending(db,j.feed,j.key(),int(now.timestamp()),values)
             db.execute("DELETE FROM pages WHERE tag=?",(j.key(),))
-            db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)",(marker,version))
-            db.execute("DELETE FROM metadata WHERE name IN (?,?)",(retry,marker+"/failed"))
+            db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)",
+                           [(marker,version),(marker+"/generation",generation)])
+            db.execute("DELETE FROM metadata WHERE name IN (?,?,?)",
+                       (retry,marker+"/failed",marker+"/failed-generation"))
             enqueue_receipt(db,j,now,"ok",len(values),DONE)
         count += len(values)
         del raw, rows, values

@@ -217,6 +217,35 @@ class CycleTest(unittest.TestCase):
             self.assertFalse(history.read_series(db,"fund","000001.SH")[0])
             self.assertEqual(db.execute("select count(*) from receipts").fetchone()[0],1)
 
+    def test_nav_replacement_with_equal_timestamps_retries_then_stays_quiet(self):
+        import os
+        with TemporaryDirectory() as root, closing(sqlite3.connect(":memory:")) as db:
+            c.setup(db)
+            folder = Path(root)
+            path = folder/("fund_nav-"+DAY)
+            path.mkdir()
+            stamp = 1_750_000_000_000_000_000
+            def put(name, value):
+                dest = path/name
+                c.publish(dest,value)
+                os.utime(dest,ns=(stamp,stamp))
+            a = dict(ts_code="000001.OF",nav_date="20150105",ann_date="20150106",unit_nav=.995)
+            b = dict(a,ts_code="000011.OF")
+            put("complete.json",{"rows":2})
+            put("0000000.json",{"rows":[a]})
+            self.assertEqual(c.cached_nav(db,STAMP,folder),0)
+            put("0000001.json",{"rows":[b]})
+            self.assertEqual(c.cached_nav(db,STAMP,folder),2)
+            self.assertEqual(c.cached_nav(db,STAMP,folder),0)
+            for value in (1.23,1.24):
+                put("validated-nav.json",dict(schema_version=1,nav_date=DAY,count=2,
+                    checked_at=STAMP.isoformat(),rows=[dict(a,accum_nav=value),b]))
+                self.assertEqual(c.cached_nav(db,STAMP,folder),2)
+                self.assertEqual(c.cached_nav(db,STAMP,folder),0)
+            c.flush_due(db,STAMP,force=True)
+            rows,_=history.read_series(db,"fund","000001.OF")
+            self.assertEqual(rows[DAY]["accum_nav"],1.24)
+
     def test_local_nav_ignores_wrong_dates_conflicted_shares_and_future_filings(self):
         with TemporaryDirectory() as root, closing(sqlite3.connect(":memory:")) as db:
             c.setup(db)
