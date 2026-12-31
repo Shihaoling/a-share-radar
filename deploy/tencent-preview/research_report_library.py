@@ -36,6 +36,9 @@ PAGE_SIZE, SOURCE_LIMIT, BATCH_SIZE = 24, 1000, 4
 MISSING_SOURCE_DELAY = 3600
 MAX_PDF_BYTES = 12_000_000
 MAX_EVIDENCE_PDF_BYTES = 50_000_000
+# Page indexing may extend an existing document. This does not change the
+# opening-page cache returned to summary workers or their 12-page input.
+MAX_INDEXED_PAGE = 260
 PDF_HOST = "pdf.dfcfw.com"
 OUTPUT = Path("/srv/ashare-radar-preview/public/data/reports")
 SCHEMA = """
@@ -393,12 +396,14 @@ def cached_pages(report, private=None):
         total=packet.get("total_pages",60)
         if type(total) is not int or not 1<=total<=10000:
             return []
-        if (not isinstance(pages,list) or len(pages)>60 or not all(
-                isinstance(row,dict) and type(row.get("page")) is int and 1<=row["page"]<=min(60,total) and
+        if (not isinstance(pages,list) or len(pages)>MAX_INDEXED_PAGE or not all(
+                isinstance(row,dict) and type(row.get("page")) is int and 1<=row["page"]<=min(MAX_INDEXED_PAGE,total) and
                 isinstance(row.get("text"),str) for row in pages) or
                 len({row["page"] for row in pages})!=len(pages)):
             return []
-        return sorted(pages,key=lambda row:row["page"])
+        # Validate even the tail before slicing. A malformed or duplicate
+        # late page makes the entire cache ineligible.
+        return sorted((row for row in pages if row["page"]<=60),key=lambda row:row["page"])
     except (OSError,KeyError,ValueError,TypeError,AttributeError,RecursionError):
         return []
 

@@ -175,6 +175,55 @@ class ReportLibraryTests(unittest.TestCase):
                 self.assertEqual(result[ident]["basis"],"pdf_excerpt")
                 self.assertEqual(model.call_args.args[0]["digest_articles"][0]["text"],text)
 
+    def test_extended_index_reuses_opening_without_redownload_or_late_page_leak(self):
+        ident="a"*24
+        report={"id":ident,"url":"https://pdf.dfcfw.com/pdf/source.pdf","date":"2026-12-10",
+                "source_abstract":"","title":"研究报告","broker":"机构"}
+        text="报告可核实的经营数据。"*15
+        pages=[{"page":i,"text":text if i==1 else "风险提示 尾页" if i>12 else "短标题"}
+               for i in range(1,261)]
+        data=dict(id=ident,url=report["url"],pages=pages[::-1],total_pages=310)
+        with TemporaryDirectory() as folder,closing(sqlite3.connect(":memory:")) as db:
+            root=Path(folder)
+            private=root/"research-reports"
+            path=private/"evidence"/(ident+".json")
+            library.publish(path,data)
+            saved=path.read_bytes()
+            db.executescript(library.SCHEMA)
+            db.execute("INSERT INTO reports(id,day,payload) VALUES(?,?,?)",(ident,report["date"],json.dumps(report)))
+            with patch.object(library,"STATE",root),patch.object(library,"pdf_text",side_effect=AssertionError), \
+                 patch.object(library,"infer_article",return_value={"summaries":{ident:"按原文总结可核实的经营数据。"}}) as model:
+                self.assertEqual(library.cached_pages(report),pages[:60])
+                library.prepare_evidence(db,private,ident)
+                self.assertEqual(path.read_bytes(),saved)
+                result,_=library.summarize_batch([report],"local-test")
+                self.assertEqual(result[ident]["basis"],"pdf_excerpt")
+                self.assertEqual(model.call_args.args[0]["digest_articles"][0]["text"],text)
+                self.assertFalse(library.cached_pages({**report,"_revised":True}))
+                library.publish(path,{**data,"version":library.evidence_version(report)})
+                self.assertEqual(library.cached_pages({**report,"_revised":True}),pages[:60])
+                self.assertFalse(library.cached_pages({**report,"title":"修订标题"}))
+
+    def test_extended_index_validates_the_whole_document_before_slicing(self):
+        ident="b"*24
+        report={"id":ident,"url":"https://pdf.dfcfw.com/pdf/source.pdf"}
+        front={"page":1,"text":"有效首页"}
+        tail={"page":68,"text":"有效尾页"}
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            path=root/"evidence"/(ident+".json")
+            def read(pages,total=301):
+                library.publish(path,dict(**report,pages=pages,total_pages=total))
+                return library.cached_pages(report,root)
+            self.assertEqual(read([tail,front]),[front])
+            self.assertFalse(read([tail]))
+            self.assertFalse(read([front,tail],67))
+            self.assertFalse(read([front,tail,tail]))
+            self.assertFalse(read([front,{**tail,"page":261}]))
+            self.assertFalse(read([front,{**tail,"text":None}]))
+            self.assertFalse(read([front,{**tail,"page":True}]))
+            self.assertFalse(read([front,{**tail,"text":"x"*2000000}]))
+
     def test_completed_batch_is_visible_before_slow_sibling_without_republishing_all_pages(self):
         from threading import Event
         with TemporaryDirectory() as folder, closing(sqlite3.connect(":memory:")) as db:

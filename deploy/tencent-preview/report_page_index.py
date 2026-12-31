@@ -13,7 +13,7 @@ import time
 from pipeline.calendar import shanghai_now, market_session
 from relay_common import STATE
 from relay_quotes import publish
-from research_report_library import OUTPUT, MAX_EVIDENCE_PDF_BYTES, pdf_text, source_pdf_url
+from research_report_library import OUTPUT, MAX_EVIDENCE_PDF_BYTES, MAX_INDEXED_PAGE, pdf_text, source_pdf_url
 
 from report_reading import TOPICS, is_contents
 from report_text_search import build as build_text_index
@@ -204,7 +204,7 @@ def refresh(db,private,out,now,*,limit,seconds,fetch=pdf_text,monotonic=time.mon
             entry["tail_retry"]=(now+timedelta(hours=6)).timestamp()
             publish(manifest,{"version":VERSION,"entries":entries})
             try:
-                tail,total=fetch(url,first_page=last,page_limit=min(entry["total"],260),
+                tail,total=fetch(url,first_page=last,page_limit=min(entry["total"],MAX_INDEXED_PAGE),
                                  char_limit=280000,max_bytes=MAX_EVIDENCE_PDF_BYTES)
                 # Re-read the boundary page to detect a replacement under the same URL.
                 if (total!=entry["total"] or len(tail)<2 or tail[0]["page"]!=last or
