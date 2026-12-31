@@ -1,7 +1,7 @@
 // 岁时 is an optional layer. No market feed, account, navigation or trading
 // calendar is read or written. A blocked storage API only affects persistence.
 import {calendar} from './festival-calendar.js?v=5541748916eb6a83';
-import {DAY,beijingDate,almanac,themeForDay,snowySearch,categories,festivals,byId} from './festival-days.js?v=d8aa2446cd701b9f';
+import {DAY,beijingDate,almanac,themeForDay,tone,snowySearch,categories,festivals,byId} from './festival-days.js?v=03839f07ff05a13e';
 
 const root=document.documentElement, app=document.getElementById('app');
 const optOut='guanlan.seasons.off', preview='guanlan.seasons.preview';
@@ -18,12 +18,12 @@ const daylight=()=>['day','dawn'].includes(root.dataset.marketTheme);
 let today,year,book,todays,active,day,showingSample,shell,rollover,album;
 let disabled=read('localStorage',optOut)==='1', sample=read('sessionStorage',preview);
 let still=read('localStorage',stillKey)==='1',stopAir,burstTimer;
-let artRequest,styleRequest,revision=0,tone,palette,badge,illustration,animation,atmosphere,motionName;
+let artRequest,styleRequest,revision=0,palette,badge,illustration,animation,atmosphere,motionName;
 
 // On ordinary days the pavilion uses the season's colours without loading artwork.
 function graphics(){
-  return artRequest??=import('./festival-scenes.js?v=980e82cacc99bded').then(module=>{
-    ({tone,palette,badge,illustration,animation,atmosphere,motionName}=module);
+  return artRequest??=import('./festival-scenes.js?v=7862f1ed62bae3bc').then(module=>{
+    ({palette,badge,illustration,animation,atmosphere,motionName}=module);
   });
 }
 function styles(){
@@ -200,13 +200,21 @@ function syncFrame(fest){
   if(value&&value!==browserTint.content)browserTint.content=value;
   paintedTint=value;
 }
-let framePainted=false;
-function show(fest){
-  if(!framePainted){
-    framePainted=true;
-    root.setAttribute('data-frame-start','');
-    setTimeout(()=>root.removeAttribute('data-frame-start'),540);
+// A late illustration must never hold up the first palette. Let the
+// controls finish installing before enabling user colour transitions.
+function firstFrame(){
+  root.setAttribute('data-frame-start','');
+  const end=()=>root.removeAttribute('data-frame-start');
+  if(!isWorkbench||document.readyState==='complete'){
+    setTimeout(end,540);
+    return;
   }
+  // Bounded even if loading an optional resource stalls or the tab sleeps.
+  const limit=setTimeout(()=>{window.removeEventListener('load',ready);end();},2400);
+  function ready(){clearTimeout(limit);setTimeout(end,540);}
+  window.addEventListener('load',ready,{once:true});
+}
+function show(fest){
   const was=active;
   active=fest;day=daylight();showingSample=!!sample;
   syncFrame(fest);
@@ -287,6 +295,9 @@ async function refresh(){
     return;
   }
   try{
+    // Only pre-colour a fresh page. Preview changes are committed together
+    // with their artwork, after the revision check below.
+    if(active===undefined)syncFrame(fest);
     await Promise.all([styles(),fest&&graphics()]);
   }catch{
     // An unavailable decorative resource must not block the workbench.
@@ -399,6 +410,7 @@ async function openAlbum(ev){
 }
 
 function install(){
+  firstFrame();
   refresh();
   if(isWorkbench){
     // App replaces its shell on publication; move the same decoded images.

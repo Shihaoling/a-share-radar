@@ -19,7 +19,10 @@ def js(program):
         raise unittest.SkipTest('Node is needed for browser module checks')
     prefix = """
 import fs from 'node:fs';
-const load=file=>import('data:text/javascript;base64,'+fs.readFileSync(file).toString('base64'));
+const moduleURL=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
+const daysURL=moduleURL(fs.readFileSync('festival-days.js'));
+const load=file=>import(moduleURL(fs.readFileSync(file,'utf8').replace(
+  /[.][/]festival-days[.]js[?]v=[a-f0-9]+/g,daysURL)));
 const {calendar}=await load('festival-calendar.js');
 const {festivals,byId,beijingDate,DAY,almanac,themeForDay,snowySearch}=await load('festival-days.js');
 const {badge,illustration,skyArt,motionName,atmosphere,tone,palette}=await load('festival-scenes.js');
@@ -244,6 +247,9 @@ console.log(JSON.stringify({peaks,times}));
             self.assertIn(dep+'?v='+digest, (WEB/src).read_text(encoding='utf8'))
         for dep in ('festival-scenes.js','festival-days.js','festival-calendar.js','festivals.css'):
             check('festivals.js', dep)
+        check('festival-scenes.js', 'festival-days.js')
+        self.assertIn("export function tone(",(WEB/'festival-days.js').read_text())
+        self.assertNotIn("const family = ",(WEB/'festival-scenes.js').read_text())
         check('index.html', 'tide.js')
         check('tide.js', 'festivals.js')
         self.assertNotIn('festivals.js', (WEB/'index.html').read_text())

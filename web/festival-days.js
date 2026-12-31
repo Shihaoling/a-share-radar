@@ -143,3 +143,17 @@ export function themeForDay({dates,events},day){
   // In particular, the usual Spring Festival theme runs through day seven.
   return actual;
 }
+
+// Colour key shared by the first frame and its optional illustrations.
+const family = {
+  snow:'ice',pine:'fir',tree:'fir',lantern:'red',crimson:'red',lights:'dusk',
+  fireworks:'ruby',city:'red',rose:'orchid',heart:'orchid',plum:'ice',
+  willow:'jade',lotus:'jade',dragon:'jade',meadow:'jade',river:'rain',mist:'rain',
+  kite:'sea',harbour:'sea',balloon:'sea',bridge:'indigo',rabbit:'gold',
+  maple:'amber',wheat:'gold',sunrise:'red',pumpkin:'squash'
+};
+
+// The same snow scene also appears at the winter terms, in its ice colours.
+export function tone(art,id){
+  return id==='yearend'?'ruby':family[art];
+}

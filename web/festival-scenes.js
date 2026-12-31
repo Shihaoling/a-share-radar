@@ -18,18 +18,8 @@ const palettes = {
   gold:   '172642 684668 f8b465 714760 5a4f6f ffe89e ffab40 818eba',
   squash: '241938 573364 ef985a 6c405e 64305b ffc469 ff872f 9b6482'
 };
-const family = {
-  snow:'ice',pine:'fir',tree:'fir',lantern:'red',crimson:'red',lights:'dusk',
-  fireworks:'ruby',city:'red',rose:'orchid',heart:'orchid',plum:'ice',
-  willow:'jade',lotus:'jade',dragon:'jade',meadow:'jade',river:'rain',mist:'rain',
-  kite:'sea',harbour:'sea',balloon:'sea',bridge:'indigo',rabbit:'gold',
-  maple:'amber',wheat:'gold',sunrise:'red',pumpkin:'squash'
-};
-
-// The same snow scene also appears at the winter terms, in its ice colours.
-export function tone(art,id){
-  return id==='yearend'?'ruby':family[art];
-}
+import {tone} from './festival-days.js?v=03839f07ff05a13e';
+export {tone};
 export function palette(art,id){
   const [ink,sky,mist,hill,bay,gilt,accent,day]=palettes[tone(art,id)].split(' ').map(h=>'#'+h);
   return {ink,sky,mist,hill,bay,gilt,accent,day};
@@ -55,7 +45,7 @@ export function badge(art,id){
     detail=line(gilt,1.3,'M21 0V14')+dot(21,7,5,accent)+line(gilt,1.6,'M19 2H23M19 12H23');
   if(['tree','balloon','fireworks'].includes(art))detail=star(17,8,.6,gilt);
   if(['rose','heart','lotus','maple','meadow'].includes(art))detail=flower(17,8,.62,art==='maple'?accent:'#ffc0cb',gilt);
-  if(['jade','rain'].includes(family[art]))detail=p(gilt,'M10 4Q20 3 17 13Q10 12 10 4M17 13Q17 5 25 5Q24 12 17 13');
+  if(['jade','rain'].includes(tone(art)))detail=p(gilt,'M10 4Q20 3 17 13Q10 12 10 4M17 13Q17 5 25 5Q24 12 17 13');
   return imageURL(svg('0 0 32 32',`<rect width="32" height="32" rx="10" fill="${ink}"/>`+
     `<rect x=".6" y=".6" width="30.8" height="30.8" rx="9.4" fill="${sky}" stroke="${gilt}" stroke-opacity=".65"/>`+
     detail+line('#fff6dc',2,'M5 18Q8 18 11 15.5Q15.5 12.2 21 16Q24 18 27 18M5 23.6Q8 23.6 11 21Q15.5 17.7 21 21.6Q24 23.6 27 23.6')));
