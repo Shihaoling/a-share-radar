@@ -146,6 +146,44 @@ class Backfill(unittest.TestCase):
                 self.assertLessEqual(second+policy["budget_seconds"],51)
                 self.assertEqual(get.call_args.args[0],f.API)
             self.assertEqual(get.call_count,4)
+    def test_protected_seconds_are_honored_then_rechecked_once(self):
+        with patch.dict("os.environ",RADAR_SERVICE_GATE_FILE=str(self.root/"rate-gate.json")), \
+             patch.object(worker,"archive_blocked",return_value=False), \
+             patch.object(worker,"flow_waiting",return_value=False), \
+             patch.object(worker,"gate_state",return_value=(0,0,None)), \
+             patch.object(f,"run") as run:
+            for hour,minute,second,end in [(0,1,14,21),(1,19,15,25),(23,19,4,25),(22,4,3,21),(6,59,24,25)]:
+                now=NOW.replace(hour=hour,minute=minute,second=second,microsecond=250000)
+                when=now.replace(second=end,microsecond=0)
+                self.assertFalse(f.slot(now))
+                self.assertEqual(f.after_reserved(now),when)
+                waits=[]
+                worker.spare_stock_minutes(self.root,now,pause=waits.append,clock=lambda:when)
+                self.assertEqual(waits,[end-second-.25])
+                self.assertEqual(run.call_args.args[1],when)
+                self.assertFalse((self.root/"relay/night-history-turn.json").exists())
+            self.assertEqual(run.call_count,5)
+    def test_recheck_yields_to_repair_clock_change_and_empty_queue(self):
+        start=NOW.replace(hour=1,minute=19,second=9)
+        when=start.replace(second=25)
+        with patch.dict("os.environ",RADAR_SERVICE_GATE_FILE=str(self.root/"rate-gate.json")), \
+             patch.object(worker,"archive_blocked",return_value=False), \
+             patch.object(worker,"flow_waiting",return_value=False) as flow, \
+             patch.object(worker,"gate_state",return_value=(0,0,None)), \
+             patch.object(f,"run") as run:
+            waits=[]
+            for actual in (start,when.replace(second=40),when+timedelta(minutes=1)):
+                worker.spare_stock_minutes(self.root,start,pause=waits.append,clock=lambda:actual)
+            flow.side_effect=[False,True,True]
+            for _ in range(2):
+                worker.spare_stock_minutes(self.root,start,pause=waits.append,clock=lambda:when)
+            flow.side_effect=None
+            with patch.object(f,"candidates",return_value=[]):
+                worker.spare_stock_minutes(self.root,start,pause=waits.append,clock=lambda:when)
+            for blocked in (start.replace(hour=7),start.replace(second=41),start.replace(second=0)):
+                worker.spare_stock_minutes(self.root,blocked,pause=waits.append,clock=lambda:when)
+            self.assertEqual(waits,[16]*4)
+            run.assert_not_called()
     def test_exact_gate_integration(self):
         with patch.dict("os.environ",RADAR_SERVICE_GATE_FILE=str(self.root/"rate-gate.json")),\
              patch.object(worker,"archive_blocked",return_value=True),\
@@ -267,6 +305,102 @@ class Backfill(unittest.TestCase):
         self.assertFalse(books.books(self.root,NOW))
         f.seed(self.db,self.src,self.out,d,future)
         self.assertEqual(f.counts(self.db,d),(26,25))
+
+    def prepare_bj(self):
+        code="920000.BJ"
+        with self.source:
+            self.source.execute("UPDATE bars SET code=? WHERE code=?",(code,self.codes[-1]))
+            self.source.execute("CREATE TABLE chart_points(kind TEXT,code TEXT,day TEXT,minute TEXT,stamp TEXT,price REAL)")
+            self.source.executemany("INSERT INTO chart_points VALUES('stock',?,?,?,?,?)",(
+                (code,DAY,DAY+"T"+t,DAY+"T"+t+":00+08:00",v)
+                for t,v in zip(("14:58","14:59","15:00"),(8.1,8.13,8))))
+        return code
+
+    def test_corroboration_rechecks_persisted_evidence_and_hides_rejected_print(self):
+        import zlib
+        code=self.prepare_bj()
+        def fetch(t,params):
+            rows=self.request(t,params)
+            if code in params["ts_code"]:
+                for row,v in zip(rows[-3:],(8.1,8.13,8.13)):
+                    row["close"]=v
+            return rows
+        self.sweep(request=fetch)
+        record=books.response(self.root,code,"view=minutes&day="+DAY,NOW)
+        self.assertEqual(record["close_source"],"session_observation")
+        self.assertEqual(record["close_at"],DAY+"T15:00:00+08:00")
+        self.assertEqual(record["prices"][-3:],[8.1,8.13,8])
+        self.assertNotIn("reported",record)
+        self.assertNotIn("ticks",record)
+        self.assertEqual(self.db.execute("SELECT sum(added) FROM verified_batches").fetchone(),(26,))
+        self.assertNotIn("close_source",books.read(self.root,self.codes[0],DAY,books.books(self.root,NOW)))
+        with closing(books.read_only(self.out/(DAY+".sqlite3"))) as db:
+            raw=db.execute("SELECT body FROM instrument WHERE code=?",(code,)).fetchone()[0]
+        for defect in range(9):
+            data=json.loads(zlib.decompress(raw))
+            self.assertEqual(data["reported"],8.13)
+            if defect==0: data["ticks"][1][0]="920001.BJ"
+            if defect==1: data["ticks"][0][1]="2026-12-22T14:58"
+            if defect==2: data["ticks"][-1][2]=DAY+"T15:00:01+08:00"
+            if defect==3: data["ticks"][-1][3]=8.01
+            if defect==4: data["reported"]=8.12
+            if defect==5: data["ticks"].pop()
+            if defect==6: data["ticks"][0][3]=True
+            if defect==7: data["source"]="daily"
+            if defect==8: data["values"][-1]=8.00001
+            bogus=zlib.compress(json.dumps(data).encode())
+            with self.assertRaises(ValueError):
+                books.decode(code,DAY,bogus,books.digest(code,DAY,bogus))
+
+    def test_disagreement_with_any_anchor_stays_private_and_can_retry(self):
+        code=self.prepare_bj()
+        self.assertTrue(f.seed(self.db,self.src,self.out,DAY,self.stamp))
+        batch=[(code,8,7,0)]
+        def prices(tail):
+            data=self.rows([code])
+            for row,v in zip(data[-3:],tail):
+                row["close"]=v
+            return data
+        original=prices((8.1,8.13,8.13))
+        seen=f.close_observations(self.src,DAY,batch)
+        for rows,ticks in [(original,{}),(original,{code:seen[code][:2]}),
+                            (prices((8.11,8.13,8.13)),seen),(prices((8.1,8.13,8.12)),seen),
+                            (prices((8.1,8.1,8.1)),seen)]:
+            result=f.accept(self.db,DAY,batch,rows,self.stamp,observations=ticks)
+            self.assertEqual(result["close_mismatch"],1)
+            self.assertFalse(result["verified"])
+        self.assertTrue(self.db.execute("SELECT 1 FROM close_issues").fetchone())
+        self.assertFalse(self.db.execute("SELECT 1 FROM verified_batches").fetchone())
+        self.assertEqual(f.counts(self.db,DAY),(26,0))
+        batch=[(code,8,7,5)]
+        result=f.accept(self.db,DAY,batch,original,self.stamp,observations=seen)
+        self.assertEqual((result["verified"],result["observed_close"]),(1,1))
+        self.assertFalse(self.db.execute("SELECT 1 FROM close_issues").fetchone())
+        self.assertEqual(f.counts(self.db,DAY),(26,1))
+        self.assertFalse(books.books(self.root,NOW))
+        self.assertFalse(f.close_observations(self.src,"2026-12-22",batch)[code])
+        with self.source:
+            self.source.execute("DROP TABLE chart_points")
+        self.assertFalse(f.close_observations(self.src,DAY,batch))
+
+    def test_isolated_exchange_disagreement_does_not_delay_other_sessions(self):
+        with self.source:
+            self.source.execute("UPDATE coverage SET rows=60")
+            self.source.executemany("INSERT INTO bars VALUES('stock',?,?,'equity_cache',8,7)",
+                 [(f"601{i:03}.SH",DAY) for i in range(28)]+[(f"920{i:03}.BJ",DAY) for i in range(6)])
+        def response(t,params):
+            return [{**r,"close":8.1} if r["ts_code"].endswith(".BJ") else r for r in self.request(t,params)]
+        self.sweep(request=response)
+        self.assertEqual(f.counts(self.db,DAY),(60,54))
+        start=NOW+timedelta(hours=1)
+        self.sweep(request=response,now=start)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM pauses").fetchone(),(0,))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM close_issues").fetchone(),(6,))
+        self.assertEqual(self.db.execute("SELECT after,reason FROM sessions").fetchone(),
+                         (int(start.timestamp())+2100,"close_review"))
+        self.assertIsNone(self.plan(int(start.timestamp())+100))
+        self.assertFalse(books.books(self.root,NOW))
+
     def test_corruption_never_escapes(self):
         for _ in range(2):
             d,batch=self.plan()

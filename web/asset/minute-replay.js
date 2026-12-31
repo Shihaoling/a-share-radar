@@ -21,11 +21,16 @@ export function minuteChart(d,code,day){
     ||d.previous_close!==null&&!price(d.previous_close)||!price(d.close)
     ||!Array.isArray(d.prices)||d.prices.length!==240||!d.prices.every(price)
     ||Math.abs(d.prices.at(-1)-d.close)>=.0001)throw Error('incomplete minute data');
+  const observed=d.close_source==='session_observation';
+  if((d.close_source!==undefined||d.close_at!==undefined)&&
+    (!observed||!code.endsWith('.BJ')||d.close_at!==day+'T15:00:00+08:00'))
+    throw Error('unexpected close source');
   const pair=(m,p)=>[day+'T'+String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')+':00+08:00',p];
   const points=d.prices.map((v,i)=>pair(i<120?571+i:781+(i-120),v));
   if(d.opening!==null)points.unshift(pair(570,d.opening));
   return {intraday:{measure:'price',day,points,previous_close:d.previous_close,
-    basis_label:'盘后核验 240 个交易分钟'+(d.opening!==null?'，另含 09:30 记录':'')+' 原始价格未复权'}};
+    basis_label:'盘后核验 240 个交易分钟'+(d.opening!==null?'，另含 09:30 记录':'')+' 原始价格未复权'+
+      (observed?' 15:00 取自当日留存的收盘报价':'')}};
 }
 function button(label,cls,action,description){
   const n=document.createElement('button');

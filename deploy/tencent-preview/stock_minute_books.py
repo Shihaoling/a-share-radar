@@ -81,6 +81,28 @@ def digest(code,day,blob):
     return hashlib.sha256((day+"/"+code).encode("ascii")+blob).hexdigest()
 
 
+CLOSE_ANCHORS=("14:58","14:59","15:00")
+OBSERVED="session_observation"
+
+
+def close_witness(code,day,prices,settled,ticks,reported):
+    """A carried-forward BJ minute may omit the closing print. Never infer it.
+
+    Require three separately retained exact-time records, two matched preceding
+    minute bars, and the actual 15:00 observation matching the daily close.
+    Retain the conflicting print with its evidence inside the checksummed book.
+    """
+    if (not code.endswith(".BJ") or not positive(reported) or reported!=prices[-2]
+            or abs(reported-settled)<.0001 or not isinstance(ticks,list) or len(ticks)!=3):
+        return False
+    for point,hm,value in zip(ticks,CLOSE_ANCHORS,(*prices[-3:-1],settled)):
+        if (not isinstance(point,list) or len(point)!=4 or point[0]!=code
+                or point[1]!=day+"T"+hm or point[2]!=day+"T"+hm+":00+08:00"
+                or not positive(point[3]) or point[3]!=value):
+            return False
+    return True
+
+
 def decode(code,day,blob,stamp):
     if not isinstance(blob,bytes) or len(blob)>16384 or digest(code,day,blob)!=stamp:
         raise ValueError("price checksum mismatch")
@@ -89,6 +111,12 @@ def decode(code,day,blob,stamp):
     if len(plain)>16384 or not inflater.eof or inflater.unused_data:
         raise ValueError("unexpected compressed size")
     values=json.loads(plain)
+    proof=None
+    if isinstance(values,dict):
+        if set(values)!={"source","ticks","reported","values"} or values["source"]!=OBSERVED:
+            raise ValueError("bad minute evidence")
+        proof=values
+        values=proof["values"]
     if not isinstance(values,list) or len(values)!=len(EXPECTED)+3:
         raise ValueError("bad slot count")
     previous,opening,settled,*prices=values
@@ -97,7 +125,12 @@ def decode(code,day,blob,stamp):
             or not positive(settled) or not all(map(positive,prices))
             or abs(settled-prices[-1])>=.0001):
         raise ValueError("invalid minute prices")
-    return dict(previous_close=previous,opening=opening,close=settled,prices=prices)
+    result=dict(previous_close=previous,opening=opening,close=settled,prices=prices)
+    if proof is not None:
+        if (prices[-1]!=settled or not close_witness(code,day,prices,settled,proof["ticks"],proof["reported"])):
+            raise ValueError("unverified closing observation")
+        result.update(close_source=OBSERVED,close_at=proof["ticks"][-1][2])
+    return result
 
 
 def receipt(path,day):

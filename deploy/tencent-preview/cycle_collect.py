@@ -1045,13 +1045,13 @@ def collect(db,seconds=52,*,announce=None):
         identify(db,shanghai_now())
 
 
-def spare_stock_minutes(state,now):
+def spare_stock_minutes(state,now,*,clock=shanghai_now,pause=sleep):
     """Share existing night worker, priority ledger, ordinary gate and admission locks."""
     if not (now.hour>=22 or now.hour<7):
         return
     import stock_minute_backfill as backfill
     path=os.environ.get("RADAR_SERVICE_GATE_FILE","")
-    if not path or not backfill.slot(now):
+    if not path:
         return
     def gate(instant):
         if archive_blocked(instant,state/"recovery/gaps.sqlite3") or flow_waiting(instant,Path(path)):
@@ -1067,6 +1067,16 @@ def spare_stock_minutes(state,now):
         client=MinuteClient("",{"max_requests":1,"timeout_seconds":timeout,"budget_seconds":timeout+3,
                              "min_interval_seconds":archive_interval(instant)},instant)
         return client.request_primary(backfill.API,args,bulk=True)
+    if not backfill.slot(now):
+        # Wait once, without reserving the relay or announcing a turn. An
+        # active foreground repair keeps priority even after its fixed slot.
+        target=backfill.after_reserved(now)
+        if target is None or gate(now)[0] or not backfill.candidates(state,now):
+            return
+        pause((target-now).total_seconds())
+        now=clock()
+        if not target<=now<target.replace(second=40) or not backfill.slot(now) or gate(now)[0]:
+            return
     backfill.run(state,now,request,gate)
 
 

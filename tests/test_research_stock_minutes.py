@@ -49,6 +49,11 @@ class MinuteHistory(unittest.TestCase):
         self.assertEqual(events[-1][0],"answer")
         return events[-1][1]
 
+    def test_close_observation_disclosure_only_when_queried(self):
+        self.data["2026-12-31"]["close_source"]=minutes.archive.OBSERVED
+        self.assertNotIn("当日留存",self.ask(QUERY)["answer"])
+        self.assertIn("12-31 的 15:00 采用当日留存",self.ask(QUERY.replace("09:31","15:00"))["answer"])
+
     def test_selected_minute_has_an_independent_baseline(self):
         item=self.ask(QUERY)
         self.assertIn("15.00 元",item["answer"])

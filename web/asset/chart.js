@@ -327,7 +327,7 @@ window.AssetChart = (() => {
       this.archiveMessage='正在读取历史分时…';
       this.draw();
       try{
-        const module=await import('/asset/minute-replay.js?v=909dd2a842fa3e26');
+        const module=await import('/asset/minute-replay.js?v=a639b71eeb76c7a0');
         if(this.mode!=='archive'||epoch!==this.archiveId||instances.get(this.host)!==this)return;
         if(!this.replayReader)this.replayReader=module.controls(this.replayPanel,this.key.slice(6),
           (data,message,hm)=>{

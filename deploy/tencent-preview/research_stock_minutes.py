@@ -204,6 +204,13 @@ def answer(store,question,context,recent,emit):
             parts.append("缺少 "+"、".join(missing[:4])+(" 等日期" if len(missing)>4 else "")+" 的有效样本，未纳入均值。")
     elif count:
         parts.append(f"前 {count} 个交易日均缺少同刻样本，暂时不能判断变化。")
+    if hm=="15:00":
+        observed=[d for d in points if (store.cache.get(("stock_price_book",d,code)) or {}).get("close_source")==archive.OBSERVED]
+        if observed:
+            dates="、".join(d[5:] for d in observed[:4])
+            if len(observed)>4:
+                dates+=f" 等 {len(observed)} 日"
+            parts.append(dates+" 的 15:00 采用当日留存的收盘报价，已核对前两分钟和当日收盘价。")
     if not change:
         parts.append("采用未复权价格，跨除权除息日的变化不等同于持有收益。")
     ref=dict(ref=1,label=name+" 历史分时 "+hm,href=link(code,day,hm),date=day,count=len(points))

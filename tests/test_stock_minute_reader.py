@@ -19,6 +19,10 @@ const code='000001.SZ',day='2026-12-31',d2='2026-12-30';
 const head={schema_version:1,source:'stock_minute_close',code,sessions:[day,d2]};
 const data={...head,day,status:'verified',previous_close:7.93,opening:7.91,close:8,prices:Array(240).fill(8)};
 assert.deepEqual(dates(head,code),[day,d2]);
+const bj={...data,code:'920000.BJ',close_source:'session_observation',close_at:day+'T15:00:00+08:00'};
+assert.match(minuteChart(bj,bj.code,day).intraday.basis_label,/15:00 取自当日/);
+for(const bad of [{close_source:'previous'},{close_at:d2+'T15:00:00+08:00'},{close_at:day+'T14:59:00+08:00'},{code}])
+  assert.throws(()=>minuteChart({...bj,...bad},bad.code||bj.code,day));
 for(const sessions of [[day,day],[d2,day],['2026-02-29'],false])
   assert.throws(()=>dates({...head,sessions},code));
 const points=minuteChart(data,code,day).intraday.points;

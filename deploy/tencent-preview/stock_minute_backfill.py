@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS pauses(
     name TEXT PRIMARY KEY,until INTEGER,reason TEXT
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS starts(at REAL PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS close_issues(
+    day TEXT,code TEXT,at INTEGER,previous REAL,reported REAL,
+    PRIMARY KEY(day,code)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS verified_batches(
     at INTEGER PRIMARY KEY,added INTEGER NOT NULL
 ) WITHOUT ROWID;
@@ -62,6 +66,24 @@ def slot(now):
     if now.minute%cadence==1 and now.second<21:
         return False
     return True
+
+
+def after_reserved(now):
+    """End of a fixed background reservation in this minute, never a permit."""
+    if not (now.hour>=22 or now.hour<7) or not 2<=now.second<25:
+        return
+    end=0
+    if now.minute%10==9 and 6<=now.second<25:
+        end=25
+    if now.minute%(10 if now.hour<7 else 3)==1 and now.second<21:
+        end=max(end,21)
+    if end:
+        when=now.replace(second=end,microsecond=0)
+        # Reservation windows can overlap (e.g. 23:19:05).
+        if not slot(when) and when.minute%10==9:
+            when=when.replace(second=25)
+        if slot(when):
+            return when
 
 
 def candidates(state,now):
@@ -98,6 +120,7 @@ def reference(src,day):
 
 
 def drop(db,day):
+    db.execute("DELETE FROM close_issues WHERE day=?",(day,))
     db.execute("DELETE FROM jobs WHERE day=?",(day,))
     db.execute("DELETE FROM sessions WHERE day=?",(day,))
 
@@ -163,7 +186,23 @@ def plan(db,src,folder,days,stamp):
 
 
 
-def accept(db,day,batch,rows,stamp,*,completed=None):
+def close_observations(src,day,batch):
+    """Read only the three exact, dated observations kept by the on-day collector."""
+    codes=[code for code,*_ in batch if code.endswith(".BJ")]
+    if not codes or not src.is_file():
+        return {}
+    try:
+        with closing(books.read_only(src)) as series:
+            series.execute("BEGIN")
+            return {code:[list(r) for r in series.execute(
+                """SELECT code,minute,stamp,price FROM chart_points WHERE kind='stock'
+                   AND code=? AND day=? AND minute BETWEEN ? AND ? ORDER BY minute""",
+                (code,day,day+"T14:58",day+"T15:00"))] for code in codes}
+    except sqlite3.Error:
+        return {}
+
+
+def accept(db,day,batch,rows,stamp,*,completed=None,observations=None):
     codes={r[0] for r in batch}
     if not isinstance(rows,list) or len(rows)>len(codes)*245:
         raise ValueError("invalid_packet_size")
@@ -173,19 +212,33 @@ def accept(db,day,batch,rows,stamp,*,completed=None):
         for code,settled,prior,attempt in batch:
             prices=[bars.get((code,hm)) for hm in books.EXPECTED]
             opening=bars.get((code,"09:30"))
+            ticks=(observations or {}).get(code)
+            reported=prices[-1]
             if not all(map(books.positive,prices)):
                 reason="incomplete"
-            elif abs(prices[-1]-settled)>=.0001:
+            elif abs(reported-settled)>=.0001 and not books.close_witness(code,day,prices,settled,ticks,reported):
                 reason="close_mismatch"
+                db.execute("""INSERT OR REPLACE INTO close_issues SELECT day,code,?,?,? FROM jobs
+                    WHERE day=? AND code=? AND body IS NULL""",(stamp,prices[-2],reported,day,code))
             else:
                 if not books.positive(opening):
                     opening=None
-                blob=zlib.compress(json.dumps([prior,opening,settled,*prices],
-                                             separators=(",",":"),allow_nan=False).encode(),2)
+                reviewed=abs(reported-settled)>=.0001
+                if reviewed:
+                    prices[-1]=ticks[-1][3]
+                payload=[prior,opening,settled,*prices]
+                if reviewed:
+                    payload=dict(values=payload,ticks=ticks,source=books.OBSERVED,reported=reported)
+                blob=zlib.compress(json.dumps(payload,separators=(",",":"),allow_nan=False).encode(),2)
                 changed=db.execute("""UPDATE jobs SET attempt=attempt+1,retry=0,body=?,checksum=?
                                       WHERE day=? AND code=? AND body IS NULL""",
                                    (blob,books.digest(code,day,blob),day,code))
                 totals["verified"]+=changed.rowcount
+                if changed.rowcount:
+                    if reviewed:
+                        totals["observed_close"]+=1
+                    if attempt:
+                        db.execute("DELETE FROM close_issues WHERE day=? AND code=?",(day,code))
                 continue
             totals[reason]+=1
             delay=(2100,21600,86400,259200)[min(attempt,3)]
@@ -327,7 +380,8 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
                     defer(db,clock(),exc.code,max(base,int(exc.retry_seconds or 0)))
                 return
             try:
-                result=accept(db,day,batch,rows,int(stamp.timestamp()),completed=clock)
+                result=accept(db,day,batch,rows,int(stamp.timestamp()),completed=clock,
+                              observations=close_observations(src,day,batch))
             except ValueError:
                 defer(db,clock(),"malformed_batch",3600)
                 return
@@ -335,6 +389,15 @@ def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep
             n,done=counts(db,day)
             print("minute archive",day,done,n,dict(result),flush=True)
             if not result["verified"] and len(batch)>=5:
+                if (done*10>=n*9 and result["close_mismatch"]==len(batch)
+                        and all(code.endswith(".BJ") for code,*_ in batch)):
+                    # An intact packet with an isolated exchange discrepancy
+                    # should not suspend checks for every other trading date.
+                    with db:
+                        db.execute("UPDATE sessions SET after=?,reason='close_review' WHERE day=?",
+                                   (int(clock().timestamp())+2100,day))
+                    print("minute archive closing review",day,len(batch),flush=True)
+                    return
                 defer(db,clock(),"empty_or_inconsistent",2100)
                 return
             if done<n:
