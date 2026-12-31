@@ -214,6 +214,13 @@ main #metrics {margin-top:13px}
 @media(min-width:801px){
  #mk-bins {height:53px;margin-top:12px}
 }
+@media(min-width:561px) and (max-width:1160px){
+ #mk-minute-day {padding-right:40px}
+ #mk-day-ask {min-height:40px}
+}
+@media(max-width:800px) {
+ #mk-minutes .mk-bottom a {margin-right:30px}
+}
 @media(max-width:560px){
  #mk-day-detail {flex-basis:100%}
  #mk-minute-day {gap:0}
