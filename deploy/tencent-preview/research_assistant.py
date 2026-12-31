@@ -299,7 +299,7 @@ REPORT_EXTRA = re.compile(r"(?:结合|对照|对比|比较|查|找|看看|引用
 PAGE_DESCRIPTIONS = {
     "settings":"数据设置页展示数据来源和服务状态，并提供显示与刷新偏好。",
     "account":"账户页用于查看登录状态、注册、登录和退出。登录后可以找回自己保存的研究对话。",
-    "training-progress":"采集进度页按日期展示历史快讯的采集和标注状态，可以展开查看每天的记录。",
+    "training-progress":"采集进度页展示股票分钟行情、逐股资金历史和沪深及南向资金汇总。资金时间轴按交易日区分已发布、待发布和待补采。下方可以按天查看历史快讯的采集与标注。",
     "training-monitor":"训练进度页用于查看当前训练任务及运行状态。",
 }
 
@@ -1330,6 +1330,15 @@ def chat(question, key, emit, *, now=None, model=ask, snapshots=Published, save=
             emit("step",label="按当前列表顺序核对基金份额",detail=code)
             packet["question"]=question
             packet["page_context"]=context={**context,"fund_code":code}
+    if (not summary and page not in ("account","admin","training-monitor","settings")
+            and packet.get("web_mode")!="on" and not packet.get("suggested_skill")):
+        import collection_coverage
+        if collection_coverage.interested(packet["question"]):
+            if store is None:
+                store=snapshots(now)
+            if public_read:=collection_coverage.answer(store,packet["question"]):
+                emit("step",label="读取按交易日核验的公开采集进度")
+                return finish(public_read[0],public_read[1],view=None,tour=None)
     operational=console_topics(packet["question"]) if page=="admin" and not summary else ()
     cost=usage_request(packet["question"]) if page=="admin" and not summary else None
     if page=="admin" and (summary or operational or cost or quota_question(packet["question"])):

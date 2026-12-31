@@ -182,6 +182,11 @@ def crossed(feed, raw, day):
             market_rows.append(row)
     if counts["SH"]<sh or counts["SZ"]<sz:
         raise _Failure("incomplete_cross_section")
+    return _market_totals(feed,raw,day,market_rows,counts,sh,sz)
+
+
+def _market_totals(feed,raw,day,market_rows,counts,sh,sz):
+    """Called after either the usual count gate or paired exchange reconciliation."""
     if feed=="daily_basic":
         summary=daily_totals(raw,day)
         if summary["stock_counts"]["SH"]<sh or summary["stock_counts"]["SZ"]<sz:

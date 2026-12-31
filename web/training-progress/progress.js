@@ -270,7 +270,9 @@ let fetchTimer, clockTimer;
 function scheduleRefresh() {
   clearTimeout(fetchTimer);
   if (!document.hidden) {
-    fetchTimer = setTimeout(refresh, Math.min(2147483647, Math.max(15000, retryAt - Date.now())));
+    const archived = snapshot?.final_archived_at && snapshot.audited_days === snapshot.total_days
+      && snapshot.collected === snapshot.labelled && !snapshot.pending_late_checks && !failures;
+    fetchTimer = setTimeout(refresh, Math.min(2147483647, Math.max(archived ? 900000 : 15000, retryAt - Date.now())));
   }
 }
 

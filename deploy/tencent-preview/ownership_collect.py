@@ -8,7 +8,9 @@ from company_announcements import normalized
 from institutional_holdings import FIELDS_USED, read_pages, recent_periods, valid_day
 from ownership_feeds import read
 from pipeline.stock_api import FIELDS, _Failure
-from relay_common import relay_client
+from relay_common import STATE, relay_client
+from pipeline.calendar import shanghai_now
+from history_cadence import share_night_slot
 from relay_quotes import publish
 from valuation_index_members import ALIASES, complete_weights
 
@@ -32,6 +34,7 @@ def request(api, params):
                   anns_d="ann_date,ts_code,name,title,url,rec_time")
     for attempt in range(3):
         try:
+            share_night_slot(STATE/"relay/rate-gate.json",shanghai_now,time.sleep)
             with relay_client("", timeout=25) as client:
                 return client.request_primary(api, params, bulk=True)
         except _Failure as error:

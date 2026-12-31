@@ -264,6 +264,7 @@ def project(quotes, cache, *, clock=shanghai_now, force=False):
                 path.chmod(0o644)
         publish(folder/"public.json", {"id":fingerprint, "at":now.timestamp(),
                "target":dates[-1],"latest":dates[-1] in records,
+               "published_sessions":[d for d in dates if d in records],
                "count":len(records),"codes":len(by_code),"shards":len(packets)})
         # Only prune this module's own sealed cache after a full replacement.
         if len(records) == LIMIT:

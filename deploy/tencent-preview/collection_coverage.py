@@ -1,0 +1,245 @@
+"""Small, allowlisted collection receipts for the public reader and assistant.
+
+No credentials, retry timestamps, individual job details, paths, holdings,
+provider messages or private dashboard dictionaries are projected.
+"""
+from datetime import date,datetime
+import json
+from pathlib import Path
+import re
+
+from pipeline.calendar import is_trading_day, previous_trading_day, shanghai_now
+
+NAME="public-market-coverage.json"
+STOCK=re.compile(r"\d{6}\.(?:SH|SZ|BJ)")
+SPAN=60
+
+
+def load(path):
+    try:
+        with path.open("rb") as fp:
+            raw=fp.read(500001)
+        value=json.loads(raw) if len(raw)<=500000 else {}
+        return value if isinstance(value,dict) else {}
+    except (OSError,ValueError):
+        return {}
+
+
+def natural(n,limit=100000):
+    return type(n) is int and 0<=n<=limit
+
+
+def session(day,now):
+    try:
+        return (isinstance(day,str) and day==date.fromisoformat(day).isoformat()
+                and day<=now.date().isoformat() and is_trading_day(day) is True)
+    except ValueError:
+        return False
+
+
+def timestamp(value,now):
+    try:
+        t=datetime.fromisoformat(value)
+        if t.utcoffset() is not None and t<=now:
+            return shanghai_now(t).isoformat(timespec="seconds")
+    except (ValueError,TypeError,OverflowError):
+        pass
+
+
+def minutes(report,review,now):
+    day=report.get("trade_date")
+    attempted=report.get("stock_codes_attempted")
+    complete=report.get("complete_stock_minutes")
+    checked=timestamp(report.get("checked_at"),now)
+    if (not session(day,now) or not checked or checked[:10]<day
+            or not natural(attempted) or not natural(complete,attempted) or not attempted):
+        return
+    result=dict(day=day,checked_at=checked,attempted=attempted,complete=complete,per_day=240)
+    if (review.get("trade_date")!=day or review.get("undated_stock_universe") is not False
+            or not timestamp(review.get("checked_at"),now)):
+        return result
+    daily=review.get("daily")
+    if not isinstance(daily,dict) or not isinstance(daily.get("stock"),dict):
+        return result
+    stock=daily["stock"]
+    total=stock.get("expected")
+    halted=review.get("stock_full_session_suspensions")
+    if (natural(total) and isinstance(halted,list)
+            and all(isinstance(c,str) and STOCK.fullmatch(c) for c in halted)
+            and len(halted)==len(set(halted)) and total-len(halted)>=attempted
+            and stock.get("missing")==[]):
+        result.update(eligible=total-len(halted),suspended=len(halted))
+    return result
+
+
+def code_day(item,day,currency):
+    if not isinstance(item,dict) or item.get("date")!=day:
+        return False
+    if currency=="HKD" and item.get("closed") is True:
+        return True
+    legs=item if currency=="HKD" else item.get("main")
+    if currency=="CNY" and not (natural(item.get("matched")) and item["matched"]>0
+                                and item.get("reported")==item["matched"]):
+        return False
+    return (item.get("currency")==currency and isinstance(legs,dict)
+            and all(type(legs.get(k)) is int for k in ("buy","sell","net"))
+            and min(legs["buy"],legs["sell"])>=0 and legs["buy"]-legs["sell"]==legs["net"])
+
+
+def history(book,progress,public,header,now):
+    last=book.get("target_session")
+    if not session(last,now):
+        return
+    day=date.fromisoformat(last)
+    days=[]
+    while day and len(days)<SPAN:
+        days.append(day.isoformat())
+        day=previous_trading_day(day)
+    if len(days)!=SPAN:
+        return
+    days.reverse()
+    records=book.get("history",[])
+    if not isinstance(records,list):
+        return
+    indexed={}
+    for row in records:
+        if not isinstance(row,dict) or row.get("date") not in days:
+            continue
+        if row["date"] in indexed:
+            return
+        indexed[row["date"]]=row
+    local=[d for d in days if code_day(indexed.get(d,{}).get("a"),d,"CNY")]
+    south=[d for d in days if code_day(indexed.get(d,{}).get("south"),d,"HKD")]
+    closed=sum(indexed[d]["south"].get("closed") is True for d in south)
+    result=dict(start=days[0],target=last,goal=SPAN,domestic=len(local),south=len(south),closed=closed)
+    if (progress.get("target_session")!=last or progress.get("goal")!=SPAN
+            or not timestamp(progress.get("updated_at"),now)):
+        return result
+    verified=progress.get("verified")
+    deferred=progress.get("retry")
+    if not isinstance(verified,dict) or not isinstance(deferred,dict):
+        return result
+    codes={d:v["total"] for d,v in verified.items() if d in local and isinstance(v,dict)
+           and natural(v.get("total")) and v["total"]>=indexed[d]["a"]["matched"]}
+    published=set()
+    bits=header.get("verified")
+    done=public.get("published_sessions")
+    if (public.get("target")==last and isinstance(done,list)
+            and natural(public.get("count"),SPAN) and len(done)==public["count"]
+            and all(d in days for d in done) and len(set(done))==len(done)):
+        published=set(done).intersection(codes)
+    elif (public.get("target")==last and header.get("target_session")==last
+            and header.get("schema_version")==1 and header.get("source")=="moneyflow"
+            and header.get("sessions")==days and isinstance(bits,list) and len(bits)==SPAN
+            and all(type(b) is bool for b in bits) and natural(public.get("count"),SPAN)
+            and sum(bits)==public["count"]):
+        published={d for d,b in zip(days,bits) if b and d in codes}
+    elif codes and public.get("target")==last and public.get("count"):
+        # An atomic shard replacement may be in progress. Keep the last
+        # consistent receipt and check again on the next projection.
+        raise ValueError("publishing")
+    def stage(d):
+        if d in published:
+            return "published"
+        if d in codes:
+            return "verified"
+        if d in deferred:
+            return "retry"
+        return "pending"
+    result["stocks"]=dict(checked_at=timestamp(progress["updated_at"],now),records=sum(codes.values()),
+                          verified=len(codes),published=len(published),
+                          sessions=[[d,stage(d)] for d in days])
+    return result
+
+
+def project(state,now):
+    state=Path(state)
+    private=state/"asset-research"
+    cache=state/"relay/capital-flows/stock-history"
+    site=state/"quote-output/capital-flows"
+    data={"schema_version":1}
+    m=minutes(load(private/"stock-minute-recovery-report.json"),load(private/"evening-gap-report.json"),now)
+    if m:
+        data["minutes"]=m
+    public=load(cache/"public.json")
+    # Older publishers recorded only the count. All shards carry the same
+    # session flags. During rollout any one complete header confirms the set.
+    header={}
+    if "published_sessions" not in public:
+        first=next(site.glob("stock-history-[0-9][0-9][0-9].json"),None)
+        if first:
+            header=load(first)
+    h=history(load(site/"overview.json"),load(cache/"progress.json"),public,header,now)
+    if h:
+        data["history"]=h
+    return data
+
+
+def publish(state,write,now):
+    dest=Path(state)/"request-usage"/NAME
+    new=project(state,now)
+    if len(new)>1 and new!=load(dest):
+        write(dest,new)
+
+
+def interested(text):
+    if len(text)>128 or re.search(r"\d{6}|股票代码|这一只|这只股|该股|额度|限流|日志|令牌|后台|接口|服务器|密码|指数|板块|行业|模型|研报|公告|资讯|训练|日线|排名|相比|往日此刻|具体.*股票|哪些股",text):
+        return False
+    return (bool(re.search(r"补采|采集进度|数据采集|补齐|补全|缺多少|还缺|覆盖率|数据进度|漏采",text))
+            and bool(re.search(r"资金|股票|个股|分时|分钟|南向|两市|行情|数据采集进度|盘后补采进度|^采集进度",text)))
+
+
+def answer(store,text):
+    if not hasattr(store,"state") or not hasattr(store,"load"):
+        return
+    info=store.load(store.state/"request-usage",NAME)
+    if not isinstance(info,dict) or info.get("schema_version")!=1:
+        return
+    m=info.get("minutes") or {}
+    h=info.get("history") or {}
+    lines=[]
+    asof=[]
+    want_minutes=bool(re.search("分时|分钟",text))
+    want_flows=bool(re.search("资金|南向",text))
+    if (want_minutes or not want_flows) and session(m.get("day"),store.now):
+        day=m["day"]
+        n=m.get("complete")
+        attempted=m.get("attempted")
+        goal=m.get("eligible")
+        if (natural(attempted) and attempted>0 and natural(n,attempted) and m.get("per_day")==240
+                and (checked:=timestamp(m.get("checked_at"),store.now))):
+            if natural(goal) and goal>=attempted and natural(m.get("suspended")):
+                line=f"{day} 的股票分钟行情已补齐 {n:,} / {goal:,} 只，每只 240 个交易分钟。"
+                if n<goal:
+                    line+=f"还有 {goal-n:,} 只待核对。"
+                if m["suspended"]:
+                    line+=f"全天停牌的 {m['suspended']} 只单列。"
+            else:
+                line=f"{day} 已检查 {attempted:,} 只股票，其中 {n:,} 只具备 240 个交易分钟。全部应采股票数还在核对。"
+            lines.append(line+f"核对时间为 {checked[5:10]} {checked[11:16]}。")
+            asof.append(day)
+    if ((want_flows or not want_minutes) and session(h.get("target"),store.now)
+            and session(h.get("start"),store.now) and h.get("goal")==SPAN):
+        s=h.get("stocks") or {}
+        latest=h["target"]
+        start=h["start"]
+        if (natural(s.get("verified"),SPAN) and natural(s.get("published"),s["verified"])
+                and natural(s.get("records"),SPAN*100000) and timestamp(s.get("checked_at"),store.now)):
+            verified=s["verified"]
+            published=s["published"]
+            line=(f"{start} 至 {latest} 的逐股资金历史已核验 {verified}/{SPAN} 个交易日，共 {s['records']:,} 条记录。"
+                  f"网页已发布 {published} 天。")
+            if verified<SPAN:
+                line+=f"还需核验 {SPAN-verified} 天，盘后空闲时按缺口续采。"
+            if published<verified:
+                line+=f"另有 {verified-published} 天已核验，等待分批发布。"
+            lines.append(line)
+            asof.append(latest)
+        if (natural(h.get("domestic"),SPAN) and natural(h.get("south"),SPAN)
+                and natural(h.get("closed"),h["south"])):
+            lines.append(f"截至 {latest}，沪深资金汇总已核对 {h['domestic']}/{SPAN} 天，南向资金已核对 {h['south']}/{SPAN} 天，其中 {h['closed']} 天为休市。")
+            asof.append(latest)
+    if not lines:
+        return
+    lines.append("时间均为北京时间。盘后会复核数据，优先补齐新增和缺失的日期。[1]")
+    return "\n\n".join(lines),[dict(ref=1,label="数据采集进度",href="/training-progress/",date=max(asof),count=1)]

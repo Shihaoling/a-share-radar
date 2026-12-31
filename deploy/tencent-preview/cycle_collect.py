@@ -728,7 +728,27 @@ def store(db,job,rows,now):
             values=normalize(feed,rows,job.first,job.last,symbol=job.symbol,today=now.date().isoformat())
         count=sum(map(len,values.values()))
         if feed in ("daily","daily_basic") and not job.symbol and rows:
-            save_market(db,feed,{job.first:crossed(feed,rows,job.first)})
+            try:
+                market=crossed(feed,rows,job.first)
+            except _Failure as exc:
+                if exc.code!="incomplete_cross_section":
+                    raise
+                from cycle_sparse import observe
+                pair=observe(db,job,rows,now)
+                if pair is None:
+                    raise
+                if not pair:
+                    retry_job(db,job,now,exc)
+                    return "awaiting_verified_pair"
+                # Both samples and their receipts enter the same transaction.
+                for source,(total,parts) in pair.items():
+                    original=Job(source,job.first,job.last)
+                    save_market(db,source,{job.first:total})
+                    pending(db,source,original.key(),stamp,parts)
+                    db.execute("DELETE FROM pages WHERE tag=?",(original.key(),))
+                    enqueue_receipt(db,original,now,"ok",sum(map(len,parts.values())),original.retry)
+                return count
+            save_market(db,feed,{job.first:market})
         if job.symbol or feed=="index_dailybasic":
             save_parts(db,"index_csi_alias" if alias else feed,stamp,values)
         elif values:

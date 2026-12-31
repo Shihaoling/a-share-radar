@@ -12,6 +12,7 @@ from pipeline.calendar import previous_trading_day, shanghai_now
 from pipeline.stock_api import FIELDS, _Failure
 from company_announcements import HOSTS, normalized
 from relay_common import STATE, relay_client
+from history_cadence import share_night_slot
 from relay_quotes import publish
 
 TABLES = {"top10_holders": "shareholders", "top10_floatholders": "tradable"}
@@ -360,6 +361,7 @@ def main():
     def request(api, params):
         for attempt in range(3):
             try:
+                share_night_slot(STATE/"relay/rate-gate.json",shanghai_now,time.sleep)
                 with relay_client("", timeout=30) as client:
                     return client.request_primary(api, params, bulk=True)
             except _Failure as error:

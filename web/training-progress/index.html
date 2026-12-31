@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>历史新闻数据集进度 观澜</title>
-<link rel="stylesheet" href="./style.css?v=5">
-<script src="./progress.js?v=3bce403821bd2c5c" defer></script>
+<title>数据采集进度 观澜</title>
+<link rel="stylesheet" href="./style.css?v=b67c9b4a1c540464">
+<script src="./market-coverage.js?v=95a855bdeb056aae" defer></script>
+<script src="./progress.js?v=491ef5b041a5534f" defer></script>
   <link rel="stylesheet" href="../market-theme.css?v=f1bb0df1b027023d">
   <script src="../market-theme.js?v=fc2a05116f84fdb4"></script>
   <link rel="stylesheet" href="/list-scroll.css?v=window-scroll-20261202">
@@ -17,10 +18,39 @@
 </head>
 <body>
 <main>
-  <header>
+  <header class="mk-header">
     <a href="/#overview" data-go-back aria-label="返回上一页">返回</a>
-    <h1>历史新闻数据集进度</h1>
-    <p id="scope">正在读取采集进度…</p>
+    <div class="mk-heading"><h1>数据采集进度</h1><button type="button" id="mk-ask">问研究助手 ↗</button></div>
+    <p id="mk-note" role="status">正在核对行情与资金记录…</p>
+  </header>
+  <section class="mk-grid" aria-label="盘后行情与资金" id="mk-grid" hidden>
+    <article id="mk-minutes" class="mk-card" hidden>
+      <div class="mk-row"><h2>股票分钟行情</h2><span id="mk-min-day"></span></div>
+      <div class="mk-measure"><b id="mk-min-count">—</b><span id="mk-min-total"></span></div>
+      <p id="mk-min-info"></p>
+      <div aria-hidden="true" class="mk-rail"><i id="mk-min-fill"></i></div>
+      <p class="mk-secondary" id="mk-min-detail"></p>
+      <div class="mk-bottom"><span id="mk-min-check"></span><a href="/#stocks">查看股票 →</a></div>
+    </article>
+    <article id="mk-funds" class="mk-card" hidden>
+      <div class="mk-row"><h2>逐股资金历史</h2><span id="mk-fund-range"></span></div>
+      <div id="mk-stock-view" hidden>
+        <div class="mk-measure"><b id="mk-fund-verified">—</b><span id="mk-fund-goal"></span></div>
+        <p id="mk-fund-info"></p>
+        <div class="mk-dates" id="mk-dates" role="slider" tabindex="0" aria-label="逐日资金核验记录" aria-valuemin="1" aria-valuemax="60" aria-describedby="mk-sample" aria-orientation="horizontal"></div>
+        <div class="mk-row mk-axis"><span id="mk-start"></span><span id="mk-sample"></span><span id="mk-end"></span></div>
+        <ul class="mk-legend" id="mk-legend" aria-label="逐股资金采集状态"></ul>
+      </div>
+      <div class="mk-bottom"><span id="mk-fund-check"></span><span>按交易日统计</span></div>
+    </article>
+    <div class="mk-books" id="mk-books" hidden>
+      <div><h2>沪深资金汇总</h2><b id="mk-a"></b><p id="mk-a-text"></p></div>
+      <div><h2>南向资金汇总</h2><b id="mk-south"></b><p id="mk-south-text"></p></div>
+    </div>
+  </section>
+  <header class="mk-news">
+    <h2>历史快讯</h2>
+    <p id="scope">正在读取资讯进度…</p>
   </header>
 
   <section id="metrics" aria-label="进度统计" hidden>
@@ -76,6 +106,7 @@
   </section>
   <footer id="sampling"></footer>
 </main>
+  <script async type="module" fetchpriority="low" src="/festivals.js?v=14d1d2f4ba73c1b4"></script>
   <footer class="site-beian" style="text-align:center;padding:18px 12px 26px;font-size:11px;color:#8b97a5;"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">苏ICP备2026093550号</a></footer>
 </body>
 </html>

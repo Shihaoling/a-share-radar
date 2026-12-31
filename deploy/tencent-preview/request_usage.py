@@ -1603,6 +1603,11 @@ def main():
                 if not publish_interest(state,now,write_snapshot):
                     print("private document priorities unavailable",file=sys.stderr,flush=True)
                 next_publish = now+60
+                try:
+                    import collection_coverage
+                    collection_coverage.publish(state,write_snapshot,datetime.fromtimestamp(now,SHANGHAI))
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                    print("aggregate coverage deferred",file=sys.stderr,flush=True)
         except (OSError,ValueError,sqlite3.Error,TypeError,KeyError):
             print("request usage snapshot unavailable",file=sys.stderr,flush=True)
         watchdog.tick()

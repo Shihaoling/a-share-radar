@@ -36,6 +36,19 @@ def flow_waiting(now, gate):
         return False
 
 
+def share_night_slot(gate,clock,pause):
+    """Let an ongoing moneyflow page finish between background holder pages.
+
+    Never park a live or closing request, hold a relay lock while waiting, or
+    modify a provider reservation. Limit even a stuck hint to one 56s turn.
+    """
+    for _ in range(28):
+        when=clock()
+        if 8<=when.hour<19 or not flow_waiting(when,gate):
+            return
+        pause(2)
+
+
 def repair_turn(now, gate, gap=0, *, flows=False):
     """Defer background starts which would occupy a due closing repair.
 

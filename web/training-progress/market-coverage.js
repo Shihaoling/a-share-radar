@@ -1,0 +1,157 @@
+// Public aggregate receipts only. No polling of the one-file-per-stock data.
+(()=>{
+  'use strict';
+  const get=id=>document.getElementById('mk-'+id);
+  const text=(id,s)=>{if(get(id).textContent!==s)get(id).textContent=s;};
+  const day=d=>typeof d==='string'&&/^20\d\d-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+  const stamp=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/.test(d)&&Number.isFinite(Date.parse(d));
+  const nat=(n,max=100000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
+  const count=new Intl.NumberFormat('zh-CN');
+  const fmt=n=>count.format(n);
+  const when=s=>s.slice(5,10)+' '+s.slice(11,16);
+  const labels={published:'已发布',verified:'待发布',retry:'待重试',pending:'待补采'};
+  const track=get('dates');
+  let pointer=-1, days=[],timer=0,previous='',delay=90000,loading=false,failed=false,retryAt=0;
+  function valid(r){
+    if(r?.schema_version!==1||!r.minutes&&!r.history)return false;
+    const m=r.minutes,h=r.history,s=h?.stocks;
+    if(m&&(!day(m.day)||!stamp(m.checked_at)||m.per_day!==240||!nat(m.attempted)||m.attempted===0||
+      !nat(m.complete,m.attempted)||m.eligible!=null&&(!nat(m.eligible)||m.eligible<m.attempted||!nat(m.suspended))))return false;
+    if(h&&(!day(h.target)||!day(h.start)||h.start>h.target||h.goal!==60||
+       !nat(h.domestic,h.goal)||!nat(h.south,h.goal)||!nat(h.closed,h.south)))return false;
+    if(!s)return true;
+    return stamp(s.checked_at)&&nat(s.verified,h.goal)&&nat(s.published,s.verified)&&nat(s.records,6000000)
+      &&Array.isArray(s.sessions)&&s.sessions.length===h.goal
+      &&s.sessions.every((z,i)=>Array.isArray(z)&&z.length===2&&day(z[0])&&typeof z[1]==='string'&&
+        Object.hasOwn(labels,z[1])&&(!i||s.sessions[i-1][0]<z[0]))
+      &&s.sessions[0][0]===h.start&&s.sessions.at(-1)[0]===h.target
+      &&s.sessions.filter(z=>z[1]==='published').length===s.published
+      &&s.sessions.filter(z=>['published','verified'].includes(z[1])).length===s.verified;
+  }
+  function select(i){
+    if(!days.length||!Number.isInteger(i))return;
+    i=Math.max(0,Math.min(days.length-1,i));
+    if(i===pointer)return;
+    if(pointer!==-1)track.children[pointer]?.removeAttribute('data-current');
+    pointer=i;
+    track.children[i].setAttribute('data-current','');
+    const [d,status]=days[i],s=d+' '+labels[status];
+    track.setAttribute('aria-valuenow',String(i+1));
+    track.setAttribute('aria-valuetext',s);
+    text('sample',s);
+  }
+  function showTimeline(history){
+    const s=history.stocks;
+    text('fund-verified',fmt(s.verified));
+    text('fund-goal','/ '+history.goal+' 个交易日已核验');
+    text('fund-info','已发布 '+s.published+' 天 已核验 '+fmt(s.records)+' 条个股记录');
+    text('fund-check',when(s.checked_at)+' 核验');
+    text('start',history.start.slice(5));
+    text('end',history.target.slice(5));
+    const date=days[pointer]?.[0];
+    days=s.sessions;
+    track.replaceChildren(...days.map(([,status])=>{
+      const node=document.createElement('i');
+      node.dataset.mkState=status;
+      node.setAttribute('aria-hidden','true');
+      return node;
+    }));
+    const counters=[];
+    for(const [status,label] of Object.entries(labels)){
+      const n=days.filter(d=>d[1]===status).length;
+      if(!n)continue;
+      const item=document.createElement('li');
+      item.dataset.mkState=status;
+      item.textContent=label+' '+n;
+      counters.push(item);
+    }
+    get('legend').replaceChildren(...counters);
+    const i=days.findIndex(d=>d[0]===date);
+    pointer=-1;
+    select(i>=0?i:days.length-1);
+  }
+  function show(data){
+    const {minutes:m,history:h}=data;
+    get('grid').hidden=false;
+    get('minutes').hidden=!m;
+    get('funds').hidden=!h?.stocks;
+    get('books').hidden=!h;
+    if(m){
+      const total=m.eligible??m.attempted;
+      text('min-day',m.day);
+      text('min-count',fmt(m.complete));
+      text('min-total','/ '+fmt(total)+' 只'+(m.eligible==null?'已检查':''));
+      text('min-info','每只 240 个交易分钟 共 '+fmt(m.complete*240)+' 条');
+      get('min-fill').style.width=Math.min(100,100*m.complete/total)+'%';
+      text('min-detail',m.eligible==null?'应采股票总数待复核，当前仅统计已检查的股票。':
+        (m.eligible===m.complete?'已覆盖全部应采股票。':'还有 '+fmt(m.eligible-m.complete)+' 只待补齐。')+
+        (m.suspended?'全天停牌 '+fmt(m.suspended)+' 只单列。':''));
+      text('min-check',when(m.checked_at)+' 核验');
+    }
+    if(h){
+      const span=h.start+' 至 '+h.target;
+      text('fund-range',span);
+      get('stock-view').hidden=!h.stocks;
+      if(h.stocks)showTimeline(h);
+      text('a',h.domestic+' / '+h.goal+' 天');
+      text('a-text',span+' 按沪深交易日核对');
+      text('south',h.south+' / '+h.goal+' 天');
+      text('south-text','截至 '+h.target+' 有交易 '+(h.south-h.closed)+' 天，休市 '+h.closed+' 天');
+    }
+    const done=h?.stocks?.published===60&&m?.complete===m?.eligible&&m?.eligible&&h.domestic===60&&h.south===60;
+    delay=done?600000:90000;
+    text('note',done?'最近一期已核验。盘后继续复查，按北京时间显示。':
+      '盘后按缺口补采，分批发布。按北京时间显示。');
+  }
+  function pick(event){
+    if(!days.length)return;
+    const rect=track.getBoundingClientRect();
+    select(Math.floor((event.clientX-rect.left)/rect.width*days.length));
+  }
+  track.addEventListener('pointerdown',pick);
+  track.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons)pick(e);},{passive:true});
+  track.addEventListener('keydown',e=>{
+    const next={ArrowLeft:pointer-1,ArrowDown:pointer-1,ArrowRight:pointer+1,ArrowUp:pointer+1,
+      Home:0,End:days.length-1,PageDown:pointer-5,PageUp:pointer+5};
+    if(!Object.hasOwn(next,e.key))return;
+    e.preventDefault();select(next[e.key]);
+  });
+  get('ask').addEventListener('click',()=>window.dispatchEvent(new CustomEvent('guanlan:ask',
+    {detail:{question:'股票分钟行情和个股资金历史补齐了吗？还有多少天待发布？'}})));
+  async function load(){
+    clearTimeout(timer);
+    if(loading||document.hidden)return;
+    if(Date.now()<retryAt){
+      timer=setTimeout(load,Math.min(2147483647,retryAt-Date.now()));
+      return;
+    }
+    loading=true;
+    let wait=0;
+    try{
+      const r=await fetch('/data/market-coverage.json',{cache:'no-cache',signal:AbortSignal.timeout(6500)});
+      if(!r.ok){
+        const header=r.headers.get('Retry-After');
+        if(header)wait=/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
+        throw Error('unavailable');
+      }
+      const body=await r.text();
+      if(body!==previous||failed){
+        const data=JSON.parse(body);
+        if(!valid(data))throw Error('unconfirmed');
+        show(data);
+        previous=body;
+      }
+      failed=false;
+      retryAt=Date.now()+5000;
+    }catch{
+      failed=true;
+      retryAt=Date.now()+Math.max(120000,wait||0);
+      text('note',previous?'暂时无法更新，保留上一次核验结果。':'行情进度暂时无法读取，将自动重试。历史快讯可单独查看。');
+    }finally{
+      loading=false;
+      if(!document.hidden)timer=setTimeout(load,Math.min(2147483647,Math.max(failed?120000:delay,wait||0)));
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)void load();});
+  void load();
+})();
