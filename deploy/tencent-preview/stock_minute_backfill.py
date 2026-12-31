@@ -1,0 +1,350 @@
+"""Fill older intraday price books in spare night slots after all regular work.
+
+Only the existing primary minute source is used. Same-day recovery owns its
+entire live and repair horizon. A partial batch is never a public book.
+"""
+from collections import Counter
+from contextlib import closing
+from datetime import date,timedelta
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+from tempfile import TemporaryDirectory
+import time
+import zlib
+
+from pipeline.calendar import shanghai_now
+from pipeline.stock_api import _Failure
+from history_cadence import archive_interval,release_window_delay
+from relay_quotes import publish
+from stock_minute_recovery import BATCH_SIZE,checked_minutes
+import stock_minute_books as books
+
+API="stk_mins"
+FIELDS="ts_code,trade_time,close"
+DB="catchup.sqlite3"
+STATUS="catchup.json"
+MAX_REQUESTS=6
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS sessions(
+    day TEXT PRIMARY KEY,signature TEXT,eligible INTEGER,after INTEGER,reason TEXT
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS jobs(
+    day TEXT,code TEXT,settled REAL,prior REAL,attempt INTEGER,retry INTEGER,
+    checksum TEXT,body BLOB,
+    PRIMARY KEY(day,code)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS incomplete_minute_jobs ON jobs(day,retry,code) WHERE body IS NULL;
+CREATE TABLE IF NOT EXISTS pauses(
+    name TEXT PRIMARY KEY,until INTEGER,reason TEXT
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS starts(at REAL PRIMARY KEY) WITHOUT ROWID;
+"""
+
+
+def slot(now):
+    """Never compete with an open market, a fixed release or a closing repair."""
+    if not (now.hour>=22 or now.hour<7) or not 2<=now.second<40:
+        return False
+    if release_window_delay(now) or archive_interval(now)!=3:
+        return False
+    if now.minute%10==9 and 6<=now.second<25:
+        return False
+    # Scheduled flow repair starts at :12. It owns the whole turn when active.
+    cadence=10 if now.hour<7 else 3
+    if now.minute%cadence==1 and now.second<21:
+        return False
+    return True
+
+
+def candidates(state,now):
+    horizon=books.horizon(now)
+    sealed=books.books(state,now)
+    if (not horizon or not sealed or horizon[0] not in sealed
+            or sealed[horizon[0]].get("eligible")!=sealed[horizon[0]]["stocks"]):
+        return []
+    cutoff=(date.fromisoformat(horizon[0])-timedelta(days=7)).isoformat()
+    return [d for d in horizon if d<cutoff and (
+        d not in sealed or sealed[d]["stocks"]<sealed[d].get("eligible",0))]
+
+
+def reference(src,day):
+    """Rosters and prices must belong to the same independently complete daily source."""
+    with closing(books.read_only(src)) as db:
+        db.execute("BEGIN")
+        found=db.execute("""SELECT rows FROM coverage WHERE day=? AND kind='stock'
+                            AND complete=1 AND source='equity_cache'""",(day,)).fetchone()
+        if not found or type(found[0]) is not int or not 0<found[0]<=100000:
+            raise ValueError("missing_reference")
+        prices={}
+        fingerprint=hashlib.sha256((day+"/equity_cache/"+str(found[0])).encode())
+        for c,close,pre in db.execute("""SELECT code,close,pre_close FROM bars
+                WHERE kind='stock' AND day=? AND source='equity_cache' ORDER BY code""",(day,)):
+            if not isinstance(c,str) or not books.CODE.fullmatch(c) or c in prices or not books.positive(close):
+                raise ValueError("invalid_reference")
+            pre=pre if books.positive(pre) else None
+            prices[c]=(close,pre)
+            fingerprint.update(repr((c,close,pre)).encode("ascii"))
+        if len(prices)!=found[0]:
+            raise ValueError("inconsistent_size")
+        return fingerprint.hexdigest(),prices
+
+
+def drop(db,day):
+    db.execute("DELETE FROM jobs WHERE day=?",(day,))
+    db.execute("DELETE FROM sessions WHERE day=?",(day,))
+
+
+def seed(db,src,folder,day,stamp):
+    """Resume only prices which still agree with the independent daily snapshot."""
+    try:
+        signature,roster=reference(src,day)
+    except ValueError as exc:
+        with db:
+            db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?,?,?,?)",
+                       (day,"",0,stamp+21600,str(exc)))
+        return False
+    old=books.receipt(folder/(day+".sqlite3"),day)
+    if old and old["stocks"]>=len(roster):
+        return False
+    with db:
+        # Keep verified observations whose independent close and prior still match.
+        saved=[]
+        for code,blob,checksum in db.execute("SELECT code,body,checksum FROM jobs WHERE day=? AND body IS NOT NULL",(day,)):
+            try:
+                obj=books.decode(code,day,blob,checksum)
+            except (ValueError,TypeError,zlib.error):
+                continue
+            if roster.get(code)==(obj["close"],obj["previous_close"]):
+                saved.append((blob,checksum,day,code))
+        drop(db,day)
+        db.execute("INSERT INTO sessions VALUES(?,?,?,?,?)",(day,signature,len(roster),0,"reading"))
+        db.executemany("INSERT INTO jobs VALUES(?,?,?,?,0,0,NULL,NULL)",
+                       ((day,code,close,prior) for code,(close,prior) in roster.items()))
+        db.executemany("UPDATE jobs SET body=?,checksum=? WHERE day=? AND code=?",saved)
+        if old:
+            with closing(books.read_only(folder/(day+".sqlite3"),sealed=True)) as prior_db:
+                for code,blob,checksum in prior_db.execute("SELECT code,body,checksum FROM instrument"):
+                    try:
+                        obj=books.decode(code,day,blob,checksum)
+                    except (ValueError,TypeError,zlib.error):
+                        continue
+                    if roster.get(code)==(obj["close"],obj["previous_close"]):
+                        db.execute("UPDATE jobs SET body=?,checksum=? WHERE day=? AND code=?",
+                                   (blob,checksum,day,code))
+    return True
+
+
+def plan(db,src,folder,days,stamp):
+    existing=dict((d,(until,n)) for d,until,n in db.execute("SELECT day,after,eligible FROM sessions"))
+    for day in days:
+        until,n=existing.get(day,(0,0))
+        if stamp<until:
+            continue
+        if not n:
+            if day not in existing and sum(n>0 for _,n in existing.values())>=3:
+                return
+            if not seed(db,src,folder,day,stamp):
+                return
+        codes=db.execute("""SELECT code,settled,prior,attempt FROM jobs
+            WHERE day=? AND body IS NULL AND retry<=? ORDER BY retry,code LIMIT ?""",
+            (day,stamp,BATCH_SIZE)).fetchall()
+        if codes:
+            return day,codes
+        if not db.execute("SELECT 1 FROM jobs WHERE day=? AND body IS NULL LIMIT 1",(day,)).fetchone():
+            return day,[]
+
+
+
+def accept(db,day,batch,rows,stamp):
+    codes={r[0] for r in batch}
+    if not isinstance(rows,list) or len(rows)>len(codes)*245:
+        raise ValueError("invalid_packet_size")
+    bars=checked_minutes(rows,codes,day)
+    totals=Counter()
+    with db:
+        for code,settled,prior,attempt in batch:
+            prices=[bars.get((code,hm)) for hm in books.EXPECTED]
+            opening=bars.get((code,"09:30"))
+            if not all(map(books.positive,prices)):
+                reason="incomplete"
+            elif abs(prices[-1]-settled)>=.0001:
+                reason="close_mismatch"
+            else:
+                if not books.positive(opening):
+                    opening=None
+                blob=zlib.compress(json.dumps([prior,opening,settled,*prices],
+                                             separators=(",",":"),allow_nan=False).encode(),2)
+                db.execute("""UPDATE jobs SET attempt=attempt+1,retry=0,body=?,checksum=?
+                              WHERE day=? AND code=? AND body IS NULL""",
+                           (blob,books.digest(code,day,blob),day,code))
+                totals["verified"]+=1
+                continue
+            totals[reason]+=1
+            delay=(2100,21600,86400,259200)[min(attempt,3)]
+            db.execute("UPDATE jobs SET attempt=attempt+1,retry=? WHERE day=? AND code=? AND body IS NULL",
+                       (stamp+delay,day,code))
+    return totals
+
+
+def counts(db,day):
+    n,done=db.execute("SELECT count(*),count(body) FROM jobs WHERE day=?",(day,)).fetchone()
+    return n,done
+
+
+def seal(db,folder,src,day,now):
+    """Final pass compares every code, source digest and 15:00 close before public admission."""
+    receipt=db.execute("SELECT signature,eligible FROM sessions WHERE day=?",(day,)).fetchone()
+    if not receipt or counts(db,day)!=(receipt[1],receipt[1]) or not receipt[1] or day not in books.horizon(now):
+        raise ValueError("missing_jobs")
+    signature,roster=reference(src,day)
+    if (signature,len(roster))!=receipt:
+        raise ValueError("changed_roster")
+    path=folder/(day+".sqlite3")
+    old=books.receipt(path,day)
+    if old and old["stocks"]>=len(roster):
+        raise ValueError("existing_full_book")
+    meta=dict(schema=books.SCHEMA,day=day,source=books.MARKER,stocks=len(roster),minutes=240*len(roster),
+              eligible=len(roster),signature=signature,checked_at=now.isoformat(timespec="seconds"))
+    with TemporaryDirectory(prefix=".verify-",dir=folder) as td:
+        out=Path(td)/path.name
+        with closing(sqlite3.connect(out)) as writer:
+            writer.executescript(books.FORMAT)
+            with writer:
+                for code,blob,checksum in db.execute("SELECT code,body,checksum FROM jobs WHERE day=? ORDER BY code",(day,)):
+                    row=books.decode(code,day,blob,checksum)
+                    if roster.pop(code,None)!=(row["close"],row["previous_close"]):
+                        raise ValueError("settlement_disagrees")
+                    writer.execute("INSERT INTO instrument VALUES(?,?,?)",(code,blob,checksum))
+                if roster:
+                    raise ValueError("unseen_symbols")
+                writer.execute("INSERT INTO receipt VALUES (?)",(json.dumps(meta),))
+            if writer.execute("PRAGMA quick_check").fetchall()!=[("ok",)]:
+                raise ValueError("invalid_book")
+        out.chmod(0o600)
+        if books.receipt(out,day)!=meta:
+            raise ValueError("missing_book_receipt")
+        os.replace(out,path)
+    books.reconcile(folder,now)
+    with db:
+        drop(db,day)
+    print("completed minute archive",day,meta["stocks"],flush=True)
+    return meta
+
+def defer(db,now,reason,delay):
+    with db:
+        db.execute("INSERT OR REPLACE INTO pauses VALUES('archive',?,?)",
+                   (int(now.timestamp())+delay,reason))
+    print("minute archive deferred",reason,delay,flush=True)
+
+
+def report(db,folder,now):
+    items=[]
+    for day,eligible,reason in db.execute("SELECT day,eligible,reason FROM sessions ORDER BY day DESC"):
+        if not eligible:
+            continue
+        n,done=counts(db,day)
+        if n==eligible:
+            items.append(dict(day=day,verified=done,eligible=n,reason=reason))
+    publish(folder/STATUS,dict(version=1,checked_at=now.isoformat(timespec="seconds"),in_progress=items))
+
+
+def sweep(state,now,db,folder,request,gate,*,clock=shanghai_now,pause=time.sleep,budget=34):
+    """No retries inside a turn. Only ordinary shared admission can authorize a start."""
+    deadline=time.monotonic()+min(budget,34)
+    if db.execute("SELECT 1 FROM pauses WHERE until>?",(now.timestamp(),)).fetchone():
+        return
+    days=candidates(state,now)
+    if not days:
+        return
+    with db:
+        for d, in list(db.execute("SELECT day FROM sessions")):
+            if d not in days:
+                drop(db,d)
+        db.execute("DELETE FROM starts WHERE at<=?",(now.timestamp()-60,))
+    src=folder.parent/"research.sqlite3"
+    for attempt in range(MAX_REQUESTS):
+        if time.monotonic()>deadline-2:
+            break
+        entry=plan(db,src,folder,days,int(now.timestamp()))
+        if not entry:
+            break
+        day,batch=entry
+        if batch:
+            while True:
+                stamp=clock()
+                if (stamp.replace(second=0,microsecond=0)!=now.replace(second=0,microsecond=0)
+                        or not slot(stamp) or time.monotonic()>deadline-2):
+                    return
+                if db.execute("SELECT count(*) FROM starts WHERE at>?",(stamp.timestamp()-60,)).fetchone()[0]>=MAX_REQUESTS:
+                    return
+                cool,gap=gate(stamp)
+                if cool:
+                    return
+                if gap<=0:
+                    break
+                if not math.isfinite(gap) or gap>6.5 or time.monotonic()+gap+.25>deadline-2:
+                    return
+                pause(gap+.21)
+            args=dict(ts_code=",".join(code for code,*_ in batch),freq="1min",
+                      start_date=day+" 09:30:00",end_date=day+" 15:00:59")
+            # Account conservatively even if another process wins the next reservation.
+            with db:
+                db.execute("INSERT OR IGNORE INTO starts VALUES(?)",(stamp.timestamp(),))
+            try:
+                rows=request(stamp,args)
+            except _Failure as exc:
+                if not exc.deferred:
+                    base=240 if exc.code in ("transport_error","http_error","timeout") else 21600
+                    defer(db,clock(),exc.code,max(base,int(exc.retry_seconds or 0)))
+                return
+            try:
+                result=accept(db,day,batch,rows,int(stamp.timestamp()))
+            except ValueError:
+                defer(db,clock(),"malformed_batch",3600)
+                return
+            del rows
+            n,done=counts(db,day)
+            print("minute archive",day,done,n,dict(result),flush=True)
+            if not result["verified"] and len(batch)>=5:
+                defer(db,clock(),"empty_or_inconsistent",2100)
+                return
+            if done<n:
+                continue
+        try:
+            seal(db,folder,src,day,clock())
+        except (ValueError,TypeError,KeyError,zlib.error) as exc:
+            # Keep an existing public book untouched. A changed reference or a
+            # damaged local cache must be re-read from the independent source.
+            reason=str(exc) if str(exc) in ("changed_roster","missing_reference",
+                "settlement_disagrees","missing_jobs","existing_full_book") else "invalid_cache"
+            with db:
+                db.execute("UPDATE sessions SET after=?,eligible=0,reason=? WHERE day=?",
+                           (int(clock().timestamp())+21600,reason,day))
+            print("minute archive seal deferred",day,reason,flush=True)
+        return
+
+
+def run(state,now,request,gate,*,clock=shanghai_now,pause=time.sleep):
+    """Called under the existing low-priority history lock, never a new timer."""
+    state=Path(state)
+    folder=state/"asset-research"/books.FOLDER
+    if not slot(now) or not folder.is_dir() or folder.is_symlink():
+        return
+    if not (folder.parent/"research.sqlite3").is_file() or shutil.disk_usage(folder).free<books.MIN_FREE:
+        return
+    if gate(now)[0] or (folder/DB).is_symlink() or not candidates(state,now):
+        return
+    with closing(sqlite3.connect(folder/DB,timeout=.25)) as db:
+        (folder/DB).chmod(0o600)
+        db.executescript(SCHEMA)
+        before=db.total_changes
+        try:
+            sweep(state,now,db,folder,request,gate,clock=clock,pause=pause)
+        finally:
+            if db.total_changes>before:
+                report(db,folder,clock())

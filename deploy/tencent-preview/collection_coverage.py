@@ -152,6 +152,23 @@ def history(book,progress,public,header,now):
     return result
 
 
+def catchup(info,idx,now):
+    """Only the aggregate counters for an unfinished session can leave the staging area."""
+    if not isinstance(info,dict) or info.get("version")!=1:
+        return
+    rows=info.get("in_progress")
+    checked=timestamp(info.get("checked_at"),now)
+    if not checked or not isinstance(rows,list) or not 1<=len(rows)<=3:
+        return
+    for row in rows:
+        if not isinstance(row,dict):
+            continue
+        d,n,total=row.get("day"),row.get("verified"),row.get("eligible")
+        if (session(d,now) and d<max(idx) and d not in idx and natural(total) and total
+                and natural(n,total) and n<total and checked[:10]>=d):
+            return dict(day=d,verified=n,eligible=total,checked_at=checked)
+
+
 def project(state,now):
     state=Path(state)
     private=state/"asset-research"
@@ -164,6 +181,8 @@ def project(state,now):
         idx=archive.books(state,now)
         if idx:
             m["archive"]=dict(days=len(idx),first=min(idx),last=max(idx),capacity=archive.N)
+            if item:=catchup(load(private/archive.FOLDER/"catchup.json"),idx,now):
+                m["archive"]["progress"]=item
         data["minutes"]=m
     public=load(cache/"public.json")
     # Older publishers recorded only the count. All shards carry the same
@@ -224,7 +243,13 @@ def answer(store,text):
             if (isinstance(a,dict) and type(a.get("days")) is int and 1<=a["days"]<=60
                     and session(a.get("first"),store.now) and session(a.get("last"),store.now)):
                 line+=f"个股历史分时可回看 {a['days']} 个交易日，从 {a['first']} 至 {a['last']}。"
-            lines.append(line+f"核对时间为 {checked[5:10]} {checked[11:16]}。")
+            line+=f"当日核对时间为 {checked[5:10]} {checked[11:16]}。"
+            if isinstance(a,dict) and isinstance(p:=a.get("progress"),dict):
+                last=timestamp(p.get("checked_at"),store.now)
+                if (session(p.get("day"),store.now) and natural(p.get("eligible"))
+                        and natural(p.get("verified"),p["eligible"]) and p["verified"]<p["eligible"] and last):
+                    line+=f"截至 {last[5:10]} {last[11:16]}，{p['day']} 的历史分时已核验 {p['verified']:,} / {p['eligible']:,} 只，整日核齐后开放回看。"
+            lines.append(line)
             asof.append(day)
     if ((want_flows or not want_minutes) and session(h.get("target"),store.now)
             and session(h.get("start"),store.now) and h.get("goal")==SPAN):

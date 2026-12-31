@@ -48,6 +48,7 @@
     text('fund-check',when(s.checked_at)+' 核验');
     text('start',history.start.slice(5));
     text('end',history.target.slice(5));
+    if(days.length===s.sessions.length&&days.every(([d,k],i)=>d===s.sessions[i][0]&&k===s.sessions[i][1]))return;
     const date=days[pointer]?.[0];
     days=s.sessions;
     track.replaceChildren(...days.map(([,status])=>{
@@ -87,8 +88,14 @@
         (m.eligible===m.complete?'已覆盖全部应采股票。':'还有 '+fmt(m.eligible-m.complete)+' 只待补齐。')+
         (m.suspended?'全天停牌 '+fmt(m.suspended)+' 只单列。':''));
       const a=m.archive;
-      if(a&&Number.isInteger(a.days)&&a.days>0&&a.days<=60&&a.capacity===60){
-        get('min-detail').textContent+=' 历史分时可回看 '+a.days+' 个交易日，最多保留 60 日。';
+      const ok=!!(a&&nat(a.days,60)&&a.days&&a.capacity===60&&day(a.first)&&day(a.last)&&a.first<=a.last);
+      get('archive').hidden=!ok;
+      if(ok){
+        text('archive-dates','可回看 '+a.days+' / '+a.capacity+' 个交易日');
+        const z=a.progress;
+        text('archive-progress',z&&day(z.day)&&stamp(z.checked_at)&&nat(z.eligible)&&nat(z.verified,z.eligible)&&z.verified<z.eligible
+          ?z.day.slice(5)+' 已核对 '+fmt(z.verified)+' / '+fmt(z.eligible)+' 只 '+when(z.checked_at)+' 更新'
+          :a.first+' 至 '+a.last+(a.days<60?' 盘后继续核对早期记录':''));
       }
       text('min-check',when(m.checked_at)+' 核验');
     }
@@ -103,7 +110,9 @@
       text('south-text','截至 '+h.target+' 有交易 '+(h.south-h.closed)+' 天，休市 '+h.closed+' 天');
     }
     const done=h?.stocks?.published===60&&m?.complete===m?.eligible&&m?.eligible&&h.domestic===60&&h.south===60;
-    delay=done?600000:90000;
+    const checkedAt=m?.archive?.progress?.checked_at;
+    const advancing=stamp(checkedAt)&&Math.abs(Date.now()-Date.parse(checkedAt))<900000;
+    delay=done&&!advancing?600000:90000;
     text('note',done?'最近一期已核验。盘后继续复查，按北京时间显示。':
       '盘后按缺口补采，分批发布。按北京时间显示。');
   }

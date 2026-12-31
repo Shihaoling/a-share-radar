@@ -170,7 +170,10 @@ main #metrics {margin-top:13px}
 .mk-measure b {font-size:clamp(2.2rem,5vw,3rem);line-height:1.05;letter-spacing:-.035em}
 .mk-measure span {font-size:1rem;color:var(--muted);font-weight:550}
 .mk-card .mk-bottom {border-top:1px solid var(--line);margin-top:auto;padding-top:13px;flex-wrap:wrap;gap:4px}
-.mk-secondary {margin:6px 0 18px}
+.mk-secondary {margin:6px 0 12px}
+#mk-archive {padding:10px 0 13px;border-top:1px solid var(--line);font-size:.84rem;font-variant-numeric:tabular-nums}
+#mk-archive strong {color:var(--market-ink);font-weight:650}
+#mk-archive p {margin:5px 0 0;font-size:.8rem;line-height:1.55;text-wrap:pretty}
 .mk-rail {height:8px;background:var(--mk-wait);overflow:hidden;border-radius:6px;margin:18px 0 9px}
 .mk-rail i {display:block;height:100%;background:var(--mk-ok);border-radius:inherit}
 .mk-dates {display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:2px;cursor:crosshair;touch-action:pan-y;outline-offset:2px;padding:12px 0 6px}

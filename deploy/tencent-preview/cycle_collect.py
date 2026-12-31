@@ -1020,6 +1020,28 @@ def collect(db,seconds=52):
         identify(db,shanghai_now())
 
 
+def spare_stock_minutes(state,now):
+    """Share existing night worker, priority ledger, ordinary gate and admission locks."""
+    if not (now.hour>=22 or now.hour<7):
+        return
+    import stock_minute_backfill as backfill
+    path=os.environ.get("RADAR_SERVICE_GATE_FILE","")
+    if not path or not backfill.slot(now):
+        return
+    def gate(instant):
+        if archive_blocked(instant,state/"recovery/gaps.sqlite3") or flow_waiting(instant,Path(path)):
+            return True,0
+        cool,gap,_=gate_state(backfill.API,archive_interval(instant),bulk=True)
+        return cool,gap
+    def request(instant,args):
+        class MinuteClient(ArchiveClient):
+            request_fields={backfill.API:backfill.FIELDS}
+        client=MinuteClient("",{"max_requests":1,"timeout_seconds":9,"budget_seconds":12,
+                             "min_interval_seconds":archive_interval(instant)},instant)
+        return client.request_primary(backfill.API,args,bulk=True)
+    backfill.run(state,now,request,gate)
+
+
 def run():
     ARCHIVE.mkdir(parents=True,exist_ok=True)
     now=shanghai_now()
@@ -1057,6 +1079,13 @@ def run():
                     stock_minute_books.maintain(STATE,now)
                 except (OSError,sqlite3.Error,ValueError,TypeError) as exc:
                     print("minute book deferred",type(exc).__name__,flush=True)
+            # Archive only older days, only after the regular queue has yielded.
+            remaining=shanghai_now()
+            if remaining.replace(second=0,microsecond=0)==now.replace(second=0,microsecond=0):
+                try:
+                    spare_stock_minutes(STATE,remaining)
+                except (OSError,sqlite3.Error,ValueError,TypeError) as exc:
+                    print("minute archive unavailable",type(exc).__name__,flush=True)
     except _Failure as exc:
         print("defer",exc.code)
 

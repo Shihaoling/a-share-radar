@@ -63,6 +63,27 @@ class PublicReceipts(unittest.TestCase):
         self.assertEqual(s["sessions"][-1],[DAY,"published"])
         for secret in ("do_not_show","private_error","000001.SZ",str(int(NOW.timestamp()+86400)),"sha256"):
             self.assertNotIn(secret,self.dest.read_text())
+    def test_minutes_pending_projection_omits_private_job_values(self):
+        from unittest.mock import patch
+        path=self.root/"asset-research/minute-books/catchup.json"
+        row=dict(day="2026-12-23",eligible=5575,verified=146,reason="do_not_show",codes=["000001.SZ"])
+        def save():
+            write_snapshot(path,dict(version=1,checked_at=STAMP,in_progress=[row]))
+            with patch("stock_minute_books.books",return_value={"2026-12-31":{}}):
+                return self.show()["minutes"]["archive"]
+        a=save()
+        self.assertEqual(a["progress"],dict(day="2026-12-23",verified=146,eligible=5575,checked_at=STAMP))
+        reply=coverage.answer(Published(NOW,self.root,self.root/"site"),"股票分钟行情补齐了吗？")
+        self.assertIn("146 / 5,575",str(reply))
+        for key in ("do_not_show","000001.SZ"):
+            self.assertNotIn(key,self.dest.read_text())
+        for change in ({"day":DAY},{"verified":5576},{"verified":True},{"day":"2027-01-02"}):
+            old=row.copy()
+            row.update(change)
+            self.assertNotIn("progress",save())
+            row.clear()
+            row.update(old)
+
     def test_no_rewrite_when_stable(self):
         self.show()
         def skip(*a):
