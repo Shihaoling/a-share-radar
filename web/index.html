@@ -56,7 +56,7 @@
     #app>.opening-view[data-night]{
       --op-text:#fff0dc;--op-soft:#f5c4b8;--op-tint:#751b31;--op-base:#230d19;--op-face:#551023bc;
       --op-line:#ffda9a40;--op-accent:#ffda9a;--op-glow:#93283a69}
-    .opening-brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:650;color:var(--op-text);letter-spacing:.16em}
+    .opening-brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:650;color:var(--op-text);letter-spacing:.16em;position:relative;justify-content:center;flex:none;width:min(100%,550px)}
     .opening-brand svg{display:block;box-shadow:0 8px 26px -6px #7c1f3161;border-radius:13px}
     .opening-readings{display:flex;align-items:center;box-sizing:border-box;justify-content:center;width:min(100%,550px);
       min-height:130px;font-variant-numeric:tabular-nums;border:1px solid var(--op-line);border-radius:19px;
@@ -103,9 +103,36 @@
     @media(prefers-reduced-motion:reduce){.opening-track::after{animation:none}}
     #asset-retry{position:fixed;z-index:10000;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 18px;
       border-radius:20px;box-shadow:0 6px 19px #46102240;background:#7c1f31;color:white;white-space:nowrap;font:14px system-ui}
-    .opening-load{font-size:13px}
-    .opening-load a{display:block;margin-top:8px;color:inherit;text-underline-offset:4px;visibility:hidden;animation:op-retry 0s 9s forwards}
-    @keyframes op-retry{to{visibility:visible}}
+    .opening-load{font-size:13px;letter-spacing:.065em}
+    .opening-brand .opening-scene{position:absolute;width:100%;height:auto;left:0;bottom:-14px;color:var(--op-accent);border-radius:0;box-shadow:none;pointer-events:none}
+    .opening-moon,[data-night] .opening-scene circle{display:none}
+    [data-night] .opening-moon{display:block}
+    #opening-readings:empty{min-height:68px}
+    #opening-facts:empty{display:none}
+    .opening-track::after{transform:translateX(29%)}
+    @media(prefers-reduced-motion:no-preference){
+      .opening-boat{animation:op-sail .55s cubic-bezier(.2,.65,.3,1)}
+      @keyframes op-sail{from{opacity:.5;transform:translateX(-8px)}}
+    }
+    @media(forced-colors:active),(prefers-contrast:more),(max-height:440px){.opening-brand .opening-scene{display:none}}
+    @media(max-height:740px){.opening-brand .opening-scene{bottom:-7px}}
+    .opening-view>.opening-track{flex:none}
+    @media(max-height:520px){
+      #app>.opening-view{gap:10px;padding-block:12px}
+      #app .opening-readings{min-height:110px}
+      .opening-readings strong{font-size:clamp(16px,3.4vw,20px)}
+      #opening-facts{margin-top:-3px}
+      #app .opening-load{position:relative;min-height:24px}
+      #app .opening-load a{position:absolute;top:0;left:100%;margin:0 0 0 12px;white-space:nowrap}
+    }
+    @media(max-height:365px){
+      #app>.opening-view{gap:6px;padding-block:7px}
+      #app .opening-readings{min-height:96px}
+      #opening-key-data{padding-top:5px}
+      .opening-readings strong{font-size:18px}
+    }
+    .opening-load a{display:block;margin-top:8px;color:inherit;text-decoration:underline;text-underline-offset:4px;animation:op-retry 0s 9s backwards}
+    @keyframes op-retry{from{visibility:hidden}to{visibility:visible}}
     @media(max-width:360px){.opening-readings small{font-size:11px}}
   </style>
 </head>
@@ -114,6 +141,17 @@
   <div id="app">
     <div class="boot opening-view" role="status">
       <div class="opening-brand">
+        <svg class="opening-scene" aria-hidden="true" focusable="false" viewBox="0 0 550 67" fill="currentColor">
+          <circle cx="69" cy="23" r="13" fill="#ef673c" opacity=".75"/>
+          <path class="opening-moon" opacity=".86" d="M70 9a13 13 0 1 0 12 19A14 14 0 0 1 70 9M39 17l1-4 1 4 4 1-4 1-1 4-1-4-4-1zm53-9 1-3 1 3 3 1-3 1-1 3-1-3-3-1z"/>
+          <path opacity=".15" d="M4 46Q18 41 36 31T69 30Q84 39 105 35C127 32 138 48 162 48H4M388 48C406 48 416 31 440 34S474 35 493 26Q507 19 517 26C536 39 540 44 549 47"/>
+          <path opacity=".28" d="M0 48C24 41 26 32 49 36S85 49 139 48M409 48Q440 46 464 38T509 36Q522 40 545 48"/>
+          <path opacity=".44" d="M0 48Q28 40 48 44T97 48M480 48Q493 47 509 43T550 48"/>
+          <path stroke="currentColor" fill="none" stroke-linecap="round" opacity=".58" d="M15 53h38m8 0h28m-17 5h41m-79 1h18m61-6h44m238-1h54m9 2h23m16-1h37m-62 5h41m-101 1h22m-15 5h30"/>
+          <path d="M98 24q6 0 8 3 3-6 12-6m-3-6q4 0 6 2 2-4 9-5" fill="none" stroke="currentColor" stroke-linecap="round" opacity=".83" stroke-width="1.5"/>
+          <g class="opening-boat"><path d="M414 45h32l-7 4h-18zm18-24q-3 9-14 21h14z"/>
+          <path opacity=".74" d="M434 26v16h9q-3-9-9-16M421 52h18l-7 5z"/></g>
+        </svg>
         <svg width="43" height="43" viewBox="0 0 42 42" aria-hidden="true">
           <defs><linearGradient id="op-logo" x2=".85" y2="1"><stop stop-color="#d84438"/><stop offset="1" stop-color="#7c112a"/></linearGradient></defs>
           <rect x=".5" y=".5" width="41" height="41" rx="13" fill="url(#op-logo)" stroke="#ffcb89"/>

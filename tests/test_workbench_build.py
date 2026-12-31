@@ -162,6 +162,19 @@ class WorkbenchBuild(unittest.TestCase):
             self.assertLess(html.index('data-bundle="main"'),html.index('id="opening-style"'))
             self.assertLess(html.index('id="market-extra"'),html.index('id="fund-pane-listed"'))
             self.assertIn('<style id="opening-style">',html)
+            # The opening screen must work before any external style, including
+            # with animations disabled or when the full application fails.
+            opening=html.split('<style id="opening-style">',1)[1].split('</style>',1)[0]
+            brand=html.split('<div class="opening-brand">',1)[1].split('</div>',1)[0]
+            self.assertIn('class="opening-scene" aria-hidden="true"',brand)
+            self.assertNotIn('href=',brand)
+            self.assertNotIn('url(http',opening)
+            self.assertNotIn('infinite',opening)
+            self.assertIn('prefers-reduced-motion:no-preference',opening)
+            self.assertIn('.opening-view>.opening-track{flex:none}',opening)
+            self.assertIn('op-retry 0s 9s backwards',opening)
+            self.assertNotIn('visibility:hidden;animation:op-retry',opening)
+            self.assertIn('id="opening-reload"',html)
             self.assertLess(html.index('rel="preload" as="style"'),html.index('</head>'))
             self.assertLess(html.index('id="opening-readings"'),html.index('rel="stylesheet"'))
             self.assertLess(html.index('rel="stylesheet"'),html.index('</body>'))
