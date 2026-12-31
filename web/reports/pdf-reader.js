@@ -125,7 +125,16 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
   }
   return low;
  }
- let reading;
+ let reading,selection;
+ // Explicit page choices win until the reader scrolls away. A narrow
+ // viewport may contain three slides, or clamp several pages to the same
+ // bottom offset. Those still need distinct numbers for the assistant.
+ function chosenPage(){
+  if(!selection||Math.abs(selection.top-container.scrollTop)>1)return 0;
+  const page=pages[selection.number-1].element;
+  return page.offsetTop+page.offsetHeight>container.scrollTop&&
+   page.offsetTop<container.scrollTop+container.clientHeight?selection.number:0;
+ }
  function updatePage(explicit=false){
   const width=container.clientWidth,height=container.clientHeight;
   if(!width||!height)return;
@@ -134,10 +143,12 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
   if(!explicit&&reading&&(reading.width!==width||reading.height!==height))return;
   const anchor=container.scrollTop+container.clientHeight*.38;
   const atBottom=container.scrollTop>0&&container.scrollTop+container.clientHeight>=container.scrollHeight-1;
-  activePage=atBottom?pages.length:pageAt(anchor)+1;
+  const picked=chosenPage();
+  if(!picked)selection=null;
+  activePage=picked||(container.scrollTop<=0?1:atBottom?pages.length:pageAt(anchor)+1);
   const element=pages[activePage-1].element;
   if(element.offsetHeight&&element.offsetWidth){
-   reading={width,height,element,atBottom,atTop:container.scrollTop===0,
+   reading={width,height,element,picked,atBottom,atTop:container.scrollTop===0,
     y:(anchor-element.offsetTop)/element.offsetHeight,
     x:(container.scrollLeft+width/2-element.offsetLeft)/element.offsetWidth};
   }
@@ -150,12 +161,13 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
   next.disabled=activePage===pdf.numPages;
  }
  function schedulePage(){
-  if(scrollFrame)return;
+  if(scrollFrame||document.hidden)return;
   scrollFrame=requestAnimationFrame(()=>{scrollFrame=undefined;updatePage();});
  }
  function jump(number){
   const requested=Math.round(Math.max(1,Math.min(Number(number)||activePage,pdf.numPages)));
   container.scrollTop=requested===1?0:pages[requested-1].element.offsetTop;
+  selection={number:requested,top:container.scrollTop};
   updatePage(true);
   input.value=String(activePage);
  }
@@ -172,12 +184,15 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
    if(point.y>=bounds.top&&point.y<bounds.bottom)y=point.y-bounds.top;
   }
   const top=container.scrollTop;
+  const selected=!point&&chosenPage();
+  if(point)selection=null;
   const page=pages[pageAt(top+y)].element;
   const vertical=(top+y-page.offsetTop)/page.offsetHeight;
   const horizontal=(container.scrollLeft+x-page.offsetLeft)/page.offsetWidth;
   scale=nextScale;
   container.style.setProperty('--pdf-scale',String(scale/100));
-  container.scrollTop=!point&&top===0?0:page.offsetTop+vertical*page.offsetHeight-y;
+  if(selected)jump(selected);
+  else container.scrollTop=!point&&top===0?0:page.offsetTop+vertical*page.offsetHeight-y;
   container.scrollLeft=page.offsetLeft+horizontal*page.offsetWidth-x;
   zoomReset.textContent=`${Math.round(scale)}%`;
   zoomOut.disabled=scale===50;
@@ -192,16 +207,18 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
   }
   schedulePage();
  }
+ function cancelPending(view){
+  view.revision++;
+  view.task?.cancel();
+  view.task=undefined;
+  view.pending=0;
+ }
  async function render(view){
+  if(document.hidden)return;
   const width=view.element.clientWidth;
   if(!width||view.pending===width)return;
   if(view.width===width){
-   if(view.pending){
-    view.revision++;
-    view.task?.cancel();
-    view.task=undefined;
-    view.pending=0;
-   }
+   if(view.pending)cancelPending(view);
    return;
   }
   view.pending=width;
@@ -240,16 +257,24 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
    if(view.near){
     if(!zoomRenderTimer||!view.element.firstChild)render(view);
    }else if(view.width||view.pending||view.element.firstChild){
-    view.revision++;
-    view.task?.cancel();
-    view.task=undefined;
-    view.width=view.pending=0;
+    cancelPending(view);
+    view.width=0;
     view.element.replaceChildren();
    }
   }
   schedulePage();
- },{root:container,rootMargin:'420px 0px'});
+ },{root:container,rootMargin:container.clientWidth<=540?'200px 0px':'320px 0px'});
  pages.forEach(view=>observer.observe(view.element));
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+   if(scrollFrame)cancelAnimationFrame(scrollFrame);
+   scrollFrame=undefined;
+   for(const view of pages)if(view.pending)cancelPending(view);
+  }else{
+   renderNearby();
+   schedulePage();
+  }
+ });
  container.addEventListener('scroll',schedulePage,{passive:true});
  previous.addEventListener('click',()=>jump(activePage-1));
  next.addEventListener('click',()=>jump(activePage+1));
@@ -266,8 +291,9 @@ export async function mountPdf(url,{onProgress,initialPage=()=>1,port,signal}={}
  new ResizeObserver(()=>{
   const width=container.clientWidth,height=container.clientHeight;
   if(!width||!height||!reading||width===reading.width&&height===reading.height)return;
-  const {element,x,y,atTop,atBottom}=reading;
-  container.scrollTop=atTop?0:atBottom?container.scrollHeight:element.offsetTop+y*element.offsetHeight-height*.38;
+  const {element,x,y,picked,atTop,atBottom}=reading;
+  if(picked)jump(picked);
+  else container.scrollTop=atTop?0:atBottom?container.scrollHeight:element.offsetTop+y*element.offsetHeight-height*.38;
   container.scrollLeft=element.offsetLeft+x*element.offsetWidth-width/2;
   updatePage(true);
   if(!zoomRenderTimer)renderNearby();

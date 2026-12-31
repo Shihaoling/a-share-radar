@@ -11,11 +11,13 @@ from playwright.async_api import async_playwright
 IDENT = "a"*24
 
 
-async def fixture(browser):
+async def fixture(browser, *, landscape=False):
     page=await browser.new_page()
     await page.set_content("""<style>@page {size:A4;margin:20mm} article{break-after:page}
         body{font:20px sans-serif}</style>"""+"".join(
         f"<article>Test report &nbsp; | &nbsp; {i}<p>Quantities and dates</p></article>" for i in range(1,9)))
+    if landscape:
+        await page.add_style_tag(content="@page {size: 320mm 180mm; margin:20mm}")
     pdf=await page.pdf(prefer_css_page_size=True)
     await page.close()
     return pdf
@@ -134,6 +136,17 @@ async def check(browser,base,document,width,variant,shots):
             elif variant=="foreign":
                 assert await page.locator("#report-guide").is_hidden()
             else:
+                if variant=="landscape":
+                    # A tall phone can show several slides simultaneously.
+                    for control,number in [("pdf-next",8),("pdf-previous",7),("pdf-previous",6),
+                                           ("pdf-zoom-in",6),("pdf-zoom-reset",6)]:
+                        await page.locator("#"+control).click()
+                        await page.wait_for_timeout(100)
+                        assert await page.input_value("#pdf-page")==str(number)
+                        assert await page.locator("#report-pages").get_attribute("data-current-page")==str(number)
+                    await page.set_viewport_size({"width":320,"height":920})
+                    await page.wait_for_timeout(200)
+                    assert await page.input_value("#pdf-page")=="6"
                 if variant=="related":
                     await page.locator("#report-guide summary").click()
                     links=page.locator("#report-guide details button")
@@ -257,6 +270,7 @@ async def main():
                                   (1366,"linked"),(390,"linked"),(390,"range"),(390,"duplicate"),
                                   (1366,"inline"),(390,"no-guide"),(414,"empty-item"),(390,"wrong-id")]:
                 await check(browser,args.url,pdf,width,variant,args.screens)
+            await check(browser,args.url,await fixture(browser,landscape=True),390,"landscape",args.screens)
             for issue in ("module","worker","stall","timeout"):
                 await interrupted(browser,args.url,pdf,issue)
         finally:
