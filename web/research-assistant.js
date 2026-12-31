@@ -568,7 +568,8 @@
         views.enhance({message,plain,view,inline,node,choose:q=>{
           if(!request&&!loading&&mode&&turns.lastElementChild?.contains(message))submit(q,undefined,true);
         }});
-      } catch { /* Keep the original text and links when a visual is unavailable. */ }
+      // Keep the original text and links when a visual is unavailable.
+      } catch {}
     }
     const actions=node('div','assistant-reply-actions');
     if(views)enhance();
@@ -707,7 +708,18 @@
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
-  const guides=()=>import('/assistant-guide.js?v=5654a83d2b952e8d');
+  // Hint only when the user actually needs a guide. The guide owns loading and errors.
+  let guideHint;
+  const guides=()=>{
+    if(!guideHint){
+      guideHint=document.createElement('link');
+      guideHint.rel='preload';
+      guideHint.as='style';
+      guideHint.href='/assistant-guide.css?v=c0f18d43b05f1d5a';
+      document.head.append(guideHint);
+    }
+    return import('/assistant-guide.js?v=5654a83d2b952e8d');
+  };
   let incoming;
   const guideSession={
     read:()=>mode==='guest'&&!privatePage?guestTurns:null,
@@ -1125,7 +1137,8 @@
       const web_mode=privatePage?'off':searchMode.value;
       if(web_mode==='on')restoreSearch();
       let shortcut;
-      try { if(!skill&&web_mode!=='on')shortcut=window.GuanlanQuickReads?.read(question,page_context); }catch{/* use the regular query */}
+      // use the regular query
+      try { if(!skill&&web_mode!=='on')shortcut=window.GuanlanQuickReads?.read(question,page_context); }catch{}
       if(shortcut&&mode==='guest'){
         for(const step of shortcut.progress.steps)update(turn,{type:'step',...step});
         update(turn,shortcut);
