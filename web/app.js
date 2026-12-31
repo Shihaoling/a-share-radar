@@ -2369,9 +2369,9 @@ const agencyRibbon=(()=>{
  let widget,busy;
  function update(){
   if(widget){widget.update();return;}
-  if(busy||!state.agencyNews?.items?.length||!relayOnly||state.demo||state.page!=='overview')return;
-  busy=import('/agency-news.js?v=4ef739e54b0b8c27').then(({createRibbon})=>{
-   widget=createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state});
+  if(busy||!(state.agencyNews?.items?.length||state.agencyNews?.more?.length)||!relayOnly||state.demo||state.page!=='overview')return;
+  busy=import('/agency-news.js?v=5c2ab62d5ed0ca6c').then(({createRibbon})=>{
+   widget=createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,fundAsset});
    const anchor=document.getElementById('agency-anchor');
    if(anchor&&state.page==='overview'&&!state.demo)anchor.replaceWith(widget.mount());
   }).catch(()=>{}).finally(()=>{busy=null;});

@@ -28,6 +28,25 @@ class AgencyFocus(unittest.TestCase):
         self.assertFalse(gov.release(dict(O,url="https://www.gov.cn/1",source="上海市国资委")))
         self.assertEqual(gov.project([dict(O,date="2026-12-31"),dict(O,date="2026-12-27")],[],NOW),[])
 
+    def test_weekly_reader_is_bounded_uses_originals_and_does_not_repeat_the_ribbon(self):
+        prior=dict(O,title="有关政策执行的新要求",url=O["url"]+"2",date="2026-12-24",extra="private")
+        invalid=[dict(prior,date="2026-12-23"),dict(prior,date="2026-12-31"),
+                 dict(prior,url="https://www.pbc.gov.cn.bad.host/url"),None]
+        more=gov.additional_releases([*invalid,prior,prior,O,dict(O,url=O["url"]+"3")],[gov.release(O)],NOW)
+        self.assertEqual(len(more),1)
+        self.assertEqual(set(more[0]),{"title","source","agencies","date","url","kind"})
+        self.assertEqual(more[0]["url"],prior["url"])
+        items=[dict(O,title="今日发布公告"+str(i),url=O["url"]+str(i)) for i in range(39)]
+        items+=[dict(O,title="国务院国资委发布工作情况",date="2026-12-25",
+                     url="https://www.sasac.gov.cn/n1/n2/c3/content.html")]
+        front=gov.project(items,[],NOW)
+        self.assertEqual(len(front),12)
+        more=gov.additional_releases(items,front,NOW)
+        self.assertEqual(len(more),20)
+        self.assertTrue(any(gov.SASAC in r["agencies"] for r in more))
+        self.assertEqual(len({r["url"] for r in front+more}),32)
+        self.assertEqual(gov.additional_releases(invalid,[],NOW),[])
+
     def test_office_lists(self):
         data=[dict(docSubtitle="金融监管总局公布测试规定",docId=12344,publishDate=DAY+" 12:00:00"),
               dict(docSubtitle="忽略另一条",docId="../",publishDate=DAY)]
@@ -79,6 +98,9 @@ class AgencyFocus(unittest.TestCase):
                 self.assertIn(a,prior["answer"])
             self.assertTrue(all(c["ref_href"].startswith("https://www.") for c in prior["items"]))
             self.assertEqual(len(ask("金融监管总局最新消息")["items"]),1)
+            for agency in (*gov.AGENCIES,"四部门"):
+                answer=ask("最近"+agency+"有哪些重要动态？")
+                self.assertIn(gov.SHORT.get(agency,"央行"),answer["answer"])
             self.assertIn("暂未查到",ask("今天证监会有什么消息")["answer"])
             self.assertFalse(gov.bulletin(store,"央行的降准对房地产的影响是什么"))
             self.assertFalse(gov.bulletin(store,"欧洲央行最近有什么政策"))

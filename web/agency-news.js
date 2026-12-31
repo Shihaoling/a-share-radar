@@ -1,5 +1,5 @@
 // Four offices share one small publication. No ticker frame loop or network on a slide.
-export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}){
+export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state,fundAsset}){
  const offices=new Map([['国务院国资委','国务院国资委'],['国家金融监督管理总局','金融监管总局'],['中国证监会','证监会'],['中国人民银行','央行']]);
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  const economical=()=>Boolean(reduced?.matches||navigator.connection?.saveData);
@@ -20,7 +20,7 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}
    Array.isArray(r.agencies)&&r.agencies.length&&r.agencies.every(a=>offices.has(a))&&href(r));
  }
  function eligible(){
-  return !paused&&onScreen&&!hover&&!focus&&rows.length>1&&root?.isConnected&&!document.hidden&&state.page==='overview'&&!state.away;
+  return !expanded&&!paused&&onScreen&&!hover&&!focus&&rows.length>1&&root?.isConnected&&!document.hidden&&state.page==='overview'&&!state.away;
  }
  function arm(){
   stop();
@@ -31,6 +31,55 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}
   svg.append(s('path',{d:({back:'M12.3 4.8 7 10l5.3 5.2',next:'M7.7 4.8 13 10l-5.3 5.2',pause:'M7 5v10M13 5v10',play:'M6 4.5 15 10 6 15.5Z',
    radio:'M4 8v5h3l7 3.5v-13L7 8H4Zm3 0v5m.5 0L9 17H6l-1-4M17 7.5q2 2.5 0 5'})[name],'stroke-width':name==='pause'?2.6:1.7}));
   return svg;
+ }
+ const namesOf=row=>row.agencies.map(a=>offices.get(a)).join('、');
+ let label,box,library,folding,expanded=false,sequence=0;
+ function week(){
+  const today=chinaDay(new Date()),since=chinaDay(new Date(Date.now()-6*86400000)),data=state.agencyNews;
+  const extra=Array.isArray(data?.more)?data.more.slice(0,20).filter(x=>x?.kind==='original'):[];
+  const items=new Map();
+  for(const r of [...(data?.items||[]),...extra]){
+   if(valid(r)&&r.date>=since&&r.date<=today&&!items.has(href(r)))items.set(href(r),r);
+  }
+  return [...items.values()].sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+ }
+ function unfold(open){
+  const node=box,from=node.hidden?0:node.getBoundingClientRect().height;
+  folding?.cancel();folding=null;
+  node.hidden=false;
+  node.inert=!open;
+  const end=open?node.offsetHeight:0;
+  if(economical()||!node.animate||Math.abs(from-end)<2){node.hidden=!open;return;}
+  const playing=folding=node.animate([{height:from+'px',opacity:from?1:0},{height:end+'px',opacity:open?1:0}],
+   {duration:open?235:175,easing:'cubic-bezier(.19,.8,.24,1)'});
+  playing.onfinish=()=>{if(playing===folding){node.hidden=!open;folding=null;}};
+ }
+ async function expand(open,keyboard=false){
+  const seq=++sequence;
+  expanded=open;label.setAttribute('aria-expanded',String(open));
+  label.title=(open?'收起':'展开')+'四部门动态';
+  if(!open){
+   label.removeAttribute('aria-busy');
+   if(box.contains(document.activeElement)||keyboard)label.focus({preventScroll:true});
+   if(!box.hidden)unfold(false);
+   arm();return;
+  }
+  stop();
+  if(!library){
+   label.setAttribute('aria-busy','true');
+   try{
+    const [{createLibrary}]=await Promise.all([import('/agency-library.js?v=1adcd699f54cd87b'),
+     fundAsset('/agency-library.css?v=685f2fb08c5b3ec9',true)]);
+    if(seq!==sequence)return;
+    library=createLibrary({h,glyph,box,offices,href,names:namesOf,close:()=>expand(false,true)});
+   }catch{
+    if(seq!==sequence)return;
+    box.replaceChildren(h('a',{href:'#news-policy'},'暂时无法展开，查看政策观察 ↗'));
+   }finally{if(seq===sequence)label.removeAttribute('aria-busy');}
+  }
+  if(seq!==sequence)return;
+  library?.update(week());unfold(true);
+  if(keyboard)library?.focus();
  }
  function setPause(value){
   paused=value;
@@ -44,7 +93,7 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}
  function show(index,direction=0){
   if(!rows.length||!root)return;
   pos=(index+rows.length)%rows.length;
-  const row=rows[pos],names=row.agencies.map(a=>offices.get(a)).join('、');
+  const row=rows[pos],names=namesOf(row);
   const role=row.kind==='original'?'原文':row.source+'转述';
   const target=href(row);
   line.href=target;
@@ -66,6 +115,10 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}
   const today=chinaDay(new Date()),old=rows[pos];
   const since=chinaDay(new Date(Date.now()-2*86400000));
   rows=(state.agencyNews?.items||[]).filter(r=>valid(r)&&r.date>=since&&r.date<=today);
+  if(!rows.length)rows=week().slice(0,1);
+  if(expanded){
+   if(rows.length)library?.update(week());else expand(false);
+  }
   root.hidden=!rows.length;
   controls.hidden=rows.length<2;
   if(!rows.length){stop();line.replaceChildren();line.removeAttribute('href');return;}
@@ -73,6 +126,7 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}
   show(previous>=0?previous:0);
  }
  function reset(){
+  sequence++;folding?.cancel();folding=library=box=label=null;expanded=false;
   stop();watch?.disconnect();animation?.cancel();onScreen=hover=focus=false;
   root=line=count=controls=toggle=watch=animation=null;
  }
@@ -85,11 +139,15 @@ export function createRibbon({h,s,displayLabel,chinaDay,dateKey,relayOnly,state}
   toggle=button('暂停轮播','pause',()=>{focus=false;hover=false;setPause(!paused);});
   controls=h('div',{class:'agency-controls'},count,button('上一条部门动态','back',()=>show(pos-1,-1)),toggle,
    button('下一条部门动态','next',()=>show(pos+1,1)));
+  label=h('button',{class:'agency-label',type:'button','aria-expanded':'false','aria-controls':'agency-library',
+   title:'展开四部门动态',onClick:e=>expand(!expanded,e.detail===0)},glyph('radio'),'四部门动态');
+  box=h('div',{class:'agency-fold',id:'agency-library',hidden:true,role:'region','aria-label':'近期部门动态'});
   root=h('section',{class:'agency-ribbon',id:'agency-news','aria-label':'四部门动态','aria-roledescription':'轮播',
+   onKeyDown:e=>{if(e.key==='Escape'&&expanded){e.preventDefault();e.stopPropagation();expand(false,true);}},
    onPointerEnter:e=>{if(e.pointerType==='mouse'){hover=true;stop();}},
    onPointerLeave:()=>{hover=false;arm();},onMouseLeave:()=>{if(hover){hover=false;arm();}},onFocusIn:()=>{focus=true;stop();},
    onFocusOut:e=>{if(!root?.contains(e.relatedTarget)){focus=false;arm();}}},
-   h('span',{class:'agency-label'},glyph('radio'),'四部门动态'),line,controls);
+   label,line,controls,box);
   setPause(paused);update();
   if(typeof IntersectionObserver==='function'){
    watch=new IntersectionObserver(entries=>{

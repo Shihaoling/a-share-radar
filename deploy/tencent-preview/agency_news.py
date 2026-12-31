@@ -198,6 +198,27 @@ def project(originals,news,now):
     return ranked(rows,today.isoformat())
 
 
+def additional_releases(library,featured,now):
+    """Complement the three-day rotation with dated originals from this week.
+    Keep the reader projection bounded and free of internal source metadata.
+    """
+    today=now.date()
+    start=(today-timedelta(days=6)).isoformat()
+    seen={(r["date"],signature(r)) for r in featured}
+    links={r.get("url") for r in featured}
+    more=[]
+    for item in library:
+        row=release(item)
+        if not row or not start<=row["date"]<=today.isoformat() or row["url"] in links:
+            continue
+        key=row["date"],signature(row)
+        if key not in seen:
+            seen.add(key)
+            links.add(row["url"])
+            more.append({k:row[k] for k in ("title","source","agencies","date","url","kind")})
+    return ranked(more,today.isoformat(),20)
+
+
 def fetch_offices(now,known,fetch,bank_address,csrc_read):
     """No relay or model call. Retain good releases independently on partial outages."""
     from concurrent.futures import ThreadPoolExecutor
@@ -253,8 +274,10 @@ def refresh(now,output,fetch,bank_address,csrc_read,write):
         write(archive,dict(checked_at=stamp,sources=stats,items=library))
     rows=project(library,[*desk.get("articles",[]),*desk.get("recent_articles",[])],now)
     previous=read_packet(public)
-    if previous.get("items")!=rows or previous.get("generated_at","")[:10]!=stamp[:10]:
-        write(public,dict(schema_version=1,source="agency_news",generated_at=stamp,items=rows))
+    more=additional_releases(library,rows,now)
+    if (previous.get("items")!=rows or previous.get("more")!=more or
+            previous.get("generated_at","")[:10]!=stamp[:10]):
+        write(public,dict(schema_version=1,source="agency_news",generated_at=stamp,items=rows,more=more))
     print("agency public",len(rows),"library",len(library),{k:v["confirmed"] for k,v in stats.items()},flush=True)
     return rows
 
