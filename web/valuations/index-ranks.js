@@ -289,8 +289,84 @@ window.GuanlanMountRanks = host => {
   for(const name of ['pointerdown','focusin'])host.addEventListener(name,e=>{controlsActive=!root.contains(e.target);});
   let requested=false;
   window.GuanlanIndexRanks={show(visible,force=false){
-    root.hidden=!visible;
-    if(visible&&(!requested||force)){requested=true;load(force);}
+    function setupValuationLinks(root){
+        if(!root||root.querySelector('.vd-jump'))return;
+        const head=root.querySelector('.vd-title'),tail=root.querySelector('.vd-favorites');
+        const fold=root.querySelector('#ip-fold'),board=root.querySelector('#index-ranks'),content=root.querySelector('#ip-content');
+        if(fold&&board&&content){
+          let slide,frame=0;
+          const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+          const clear=()=>{
+            cancelAnimationFrame(frame);frame=0;
+            slide?.cancel();slide=null;
+            if(content.hasAttribute('data-vd-out')){
+              content.removeAttribute('data-vd-out');content.inert=false;
+            }
+            reduced.removeEventListener('change',clear);
+          };
+          fold.addEventListener('click',()=>{
+            const before=board.getBoundingClientRect().height;
+            clear();
+            if(!before||document.hidden||navigator.connection?.saveData||reduced.matches)return;
+            frame=requestAnimationFrame(()=>{
+              frame=0;
+              const after=board.getBoundingClientRect().height;
+              if(!after||Math.abs(before-after)<2||document.hidden||reduced.matches)return;
+              if(content.hidden){content.setAttribute('data-vd-out','');content.inert=true;}
+              slide=board.animate([{height:before+'px',overflow:'clip'},{height:after+'px',overflow:'clip'}],
+                {duration:210,easing:'cubic-bezier(.16,.71,.25,1)'});
+              slide.onfinish=clear;
+              reduced.addEventListener('change',clear);
+            });
+          },true);
+        }
+        const count=root.querySelector('#vd-count'),tabs=root.querySelector('#vd-tabs');
+        if(!head||!tail||!tabs||!count)return;
+        const make=(cls,label,control)=>{
+          const b=document.createElement('button');
+          b.className=cls;b.type='button';b.textContent=label;b.setAttribute('aria-controls',control);
+          return b;
+        };
+        const jump=make('vd-jump','看结果','vd-count'),back=make('vd-back','改筛选','vd-tabs');
+        tail.before(jump);count.after(back);
+        const sync=()=>{
+          const n=count.textContent.match(/筛选结果\s*([\d,]+)/)?.[1];
+          const now=n?'结果 '+n:'看结果';
+          if(jump.textContent!==now)jump.textContent=now;
+          jump.disabled=!n;
+          jump.setAttribute('aria-label',n?'前往 '+n+' 个筛选结果':'正在读取筛选结果');
+        };
+        sync();
+        new MutationObserver(sync).observe(count,{childList:true,characterData:true,subtree:true});
+        const go=(target,focus)=>{
+          const smooth=!document.hidden&&!navigator.connection?.saveData&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+          focus?.focus({preventScroll:true});
+          target.scrollIntoView({block:'start',behavior:smooth?'smooth':'instant'});
+        };
+        count.tabIndex=-1;
+        jump.addEventListener('click',()=>go(count.closest('.vd-card')||count,count));
+        back.addEventListener('click',()=>go(head,tabs.querySelector('button[aria-pressed=true]')));
+      }
+    const applyIndexVisibility=visible=>{
+      root.hidden=!visible;
+      if(visible&&(!requested||force)){requested=true;load(force);}
+    };
+    const shell=root.closest('.vd-root');
+    const switches=shell?.querySelector('#vd-tabs');
+    if(!switches)return applyIndexVisibility(visible);
+    if(!switches.hasAttribute('data-vd-ranks')){
+      switches.setAttribute('data-vd-ranks','');
+      setupValuationLinks(shell);
+      let showing;
+      const syncSection=()=>{
+        const active=!!switches.querySelector('[data-kind="index"][aria-pressed="true"]');
+        if(showing===active)return;
+        showing=active;
+        applyIndexVisibility(active);
+      };
+      new MutationObserver(syncSection).observe(switches,{attributes:true,attributeFilter:['aria-pressed'],subtree:true});
+      syncSection();
+    }
   },context(){
     if(!root.isConnected||root.hidden)return null;
     const box=root.getBoundingClientRect();

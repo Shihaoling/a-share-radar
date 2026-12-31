@@ -1310,8 +1310,8 @@ function loadScreen(){
  valuationTask=Promise.all([
   fetch('/valuations/?pane=1',{credentials:'omit',cache:'no-cache',signal:AbortSignal.timeout(15000)})
    .then(r=>{if(!r.ok)throw Error('screen template');return r.text();}),
-  fundAsset('/valuations/index-ranks.css?v=6fe3cf4eee8d7518',true),
-  fundAsset('/valuations/index-ranks.js?v=d9e62f1a4a89b8e9'),
+  fundAsset('/valuations/index-ranks.css?v=1e1d12f8347c1d38',true),
+  fundAsset('/valuations/index-ranks.js?v=eac06287c4dd6cfa'),
   fundAsset('/valuations/screen.js?v=754731fed745163b')
  ]).then(([markup])=>{
   const doc=new DOMParser().parseFromString(markup,'text/html');

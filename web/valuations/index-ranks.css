@@ -279,3 +279,76 @@ body:has(.vd-root) .masthead a.ip-favorites {display:inline-flex;align-items:cen
  #app .vd-root[data-kind=fund] :is(#vd-reset,#vd-presets button){font-size:12px;padding-inline:1px}
  #app .vd-root .vd-table-scroll tr{column-gap:5px}
 }
+
+/* Keep the active category and result count together. */
+.vd-root .vd-title:has(.vd-jump){
+  display:grid;grid-template-columns:auto auto 1fr auto;gap:12px 18px;align-items:center;
+  scroll-margin-top:82px
+}
+.vd-root .vd-title:has(.vd-jump)>*{margin:0;grid-column:auto;grid-row:auto}
+.vd-root .vd-title .vd-jump,.vd-root .vd-section-title .vd-back{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;white-space:nowrap;
+  padding:5px 12px;color:var(--ink);font:inherit;font-variant-numeric:tabular-nums;
+  font-size:13px;font-weight:650;line-height:1.4;cursor:pointer;
+  border:1px solid var(--line);border-radius:11px;
+  background:linear-gradient(158deg,color-mix(in srgb,var(--ink) 8%,transparent),transparent 77%);
+  justify-self:end
+}
+.vd-root .vd-jump:disabled{cursor:default;opacity:.66}
+.vd-root .vd-jump::after,.vd-root .vd-back::after{
+  content:"";width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;
+  transform:translateY(-2px) rotate(45deg);margin-inline:1px
+}
+.vd-root .vd-back::after{transform:translateY(2px) rotate(225deg)}
+.vd-root .vd-card:has(#vd-count){scroll-margin-top:83px}
+.vd-root .vd-section-title:has(.vd-back){display:flex;align-items:center;justify-content:flex-start;gap:9px;flex-wrap:wrap}
+.vd-root .vd-section-title>.vd-back{font-size:12px;min-height:32px;color:var(--muted)}
+.vd-root .vd-section-title>.vd-back+*{margin-left:auto}
+.vd-root :is(.vd-jump,.vd-back,#vd-count):focus-visible{
+  outline:2px solid currentColor;outline-offset:3px;border-radius:8px
+}
+.vd-root .vd-title #vd-tabs{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;min-width:268px}
+.vd-root .vd-title #vd-tabs>button{min-width:0;padding-inline:8px}
+.vd-root .vd-title #vd-tabs>button[aria-pressed=true]{
+  font-weight:750;
+  background-image:linear-gradient(166deg,color-mix(in srgb,var(--ink) 12%,transparent),transparent 65%);
+  box-shadow:inset 0 1px color-mix(in srgb,white 17%,transparent),inset 0 0 0 1px color-mix(in srgb,currentColor 18%,transparent)
+}
+@media(max-width:960px){
+  .vd-root .vd-title:has(.vd-jump){
+    grid-template-columns:1fr auto auto;gap:10px 14px;scroll-margin-top:126px
+  }
+  .vd-root .vd-title:has(.vd-jump) #vd-tabs{grid-column:1/-1;grid-row:2;width:100%;min-width:0}
+  .vd-root .vd-title:has(.vd-jump)>.vd-jump{grid-column:2;grid-row:1}
+  .vd-root .vd-title:has(.vd-jump)>.vd-favorites{grid-column:3;grid-row:1}
+  .vd-root .vd-card:has(#vd-count){scroll-margin-top:125px}
+}
+@media(max-width:720px){
+  .vd-root .vd-title:has(.vd-jump){column-gap:9px}
+  .vd-root .vd-title .vd-jump{font-size:12px;min-height:32px;padding-inline:9px}
+  .vd-root .vd-title:has(.vd-jump)>h2{white-space:nowrap}
+  .vd-root .vd-section-title:has(.vd-back){justify-content:space-between;gap:10px 8px}
+  .vd-root .vd-section-title>.vd-back+*{margin:0}
+  .vd-root #vd-sectors:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .vd-root #vd-sectors>button{min-width:0;padding:12px 9px;white-space:normal;overflow-wrap:anywhere;text-align:start;display:flex;flex-direction:column;gap:4px;align-items:flex-start;justify-content:flex-start}
+  .vd-root #vd-sectors>button>*{max-width:100%;white-space:normal;font-size:12px;margin:0;line-height:1.45}
+  .vd-root #vd-sectors>button>:nth-child(2){font-size:16px;font-weight:750;line-height:1.45;font-variant-numeric:tabular-nums}
+  .vd-root #vd-sectors>button>strong{font-size:13px;white-space:nowrap}
+}
+@media(max-width:383px){
+  .vd-root .vd-title:has(.vd-jump){column-gap:6px}
+  .vd-root .vd-title .vd-jump{gap:5px;padding-inline:6px}
+  .vd-root #vd-sectors>button{padding-inline:7px}
+  .vd-root #vd-sectors>button>strong{font-size:12px}
+}
+@media(max-width:359px){
+  .vd-root #vd-sectors:not([hidden]){grid-template-columns:1fr;gap:5px}
+  .vd-root #vd-sectors>button{
+    padding:8px 12px;display:grid;align-items:center;grid-template-columns:auto auto;justify-content:space-between;
+    row-gap:1px
+  }
+  .vd-root #vd-sectors>button>strong{font-size:13px}
+  .vd-root #vd-sectors>button>:nth-child(2){font-size:14px;justify-self:end}
+  .vd-root #vd-sectors>button>small{grid-column:1/-1;font-size:12px;white-space:normal}
+}
+.vd-root #index-ranks #ip-content[data-vd-out][hidden]{display:block!important;pointer-events:none}
