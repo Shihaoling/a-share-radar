@@ -1184,7 +1184,7 @@
       clearTimeout(timer);
       request = undefined;
       sync();
-      if (!document.hidden && !dock.hidden && (document.activeElement === stop || document.activeElement === document.body)) input.focus({preventScroll:true});
+      if (!document.hidden && !dock.hidden && (document.activeElement === stop || document.activeElement === document.body)) (input.value ? input : thread).focus({preventScroll:true});
       compressHistory();
     }
   }

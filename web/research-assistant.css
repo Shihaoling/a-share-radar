@@ -366,3 +366,6 @@
 }
 #research-assistant .assistant-toggle:active{cursor:grabbing}
 #research-assistant .assistant-snow {display:none}
+
+/* Keep the blinking caret in its own layer only while editing. */
+#assistant-input:focus{will-change:opacity}
